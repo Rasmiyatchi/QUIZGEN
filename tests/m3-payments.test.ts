@@ -1,367 +1,319 @@
-import { test, describe } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'crypto';
-
-import { 
-  initDatabase, 
-  upsertUser, 
-  getOrder,
-  createOrder, 
-  completeOrder,
-  cancelUserSubscription,
-  submitOrderProof,
-  approveManualOrder,
-  rejectManualOrder,
-  getPaymeTransaction,
-  getClickTransaction
-} from '../src/lib/db.ts';
-
-import { 
-  getEffectiveEntitlements, 
-  clearEntitlementsCache 
-} from '../src/lib/entitlements.ts';
-
-import { 
-  verifyClickSignature, 
-  handleClickPrepare, 
-  handleClickComplete, 
-  generateClickPaymentUrl,
-  CLICK_ERRORS 
+import crypto from 'node:crypto';
+import { initDatabase, getDatabase, upsertUser, createOrder, getOrder, completeOrder } from '../src/lib/db.ts';
+import { getEffectiveEntitlements } from '../src/lib/entitlements.ts';
+import {
+  verifyClickSignature,
+  handleClickPrepare,
+  handleClickComplete,
+  CLICK_ERRORS,
+  type ClickRequestBody,
 } from '../src/services/payments/click.ts';
+import { verifyPaymeAuth, handlePaymeRpc, generatePaymePaymentUrl } from '../src/services/payments/payme.ts';
+import { handleApproveManualPayment, handleRejectManualPayment } from '../src/services/payments/manual.ts';
+import { validatePreCheckout, handleSuccessfulPayment, buildInvoice } from '../src/services/payments/telegram.ts';
+import { PROVIDERS, getProvider } from '../src/services/payments/providers.ts';
+import { startTestServer, api, demoLogin, type TestServer } from './helpers/server.ts';
 
-import { 
-  verifyPaymeAuth, 
-  handlePaymeRpc, 
-  generatePaymePaymentUrl,
-  PAYME_ERRORS 
-} from '../src/services/payments/payme.ts';
+const SECRET = 'click_test_secret_key_123';
+const SERVICE = '1234';
+const DAY = 86_400_000;
+let n = 0;
 
-import { 
-  handleApproveManualPayment, 
-  handleRejectManualPayment 
-} from '../src/services/payments/manual.ts';
+function newUser(): string {
+  const id = `pay_${Date.now()}_${++n}`;
+  upsertUser({ id, first_name: 'Payer', role: 'student' });
+  return id;
+}
 
-describe('M3 — To\'lov Tizimlari Testlari (Click, Payme, Manual)', () => {
-  const CLICK_SECRET = 'click_test_secret_key_123';
-  const PAYME_SECRET = 'payme_test_secret_key_456';
+function clickBody(o: { transId: string; orderId: string; amount: number; action: 0 | 1; prepareId?: string; secret?: string; service?: string; error?: number }): ClickRequestBody {
+  const signTime = '2026-11-17 12:00:00';
+  const service = o.service ?? SERVICE;
+  const raw = `${o.transId}${service}${o.secret ?? SECRET}${o.orderId}${o.action === 1 ? (o.prepareId ?? '') : ''}${o.amount}${o.action}${signTime}`;
+  return {
+    click_trans_id: o.transId,
+    service_id: service,
+    merchant_trans_id: o.orderId,
+    ...(o.action === 1 ? { merchant_prepare_id: o.prepareId } : {}),
+    amount: o.amount,
+    action: o.action,
+    error: o.error ?? 0,
+    sign_time: signTime,
+    sign_string: crypto.createHash('md5').update(raw).digest('hex'),
+  };
+}
 
-  test('Click: MD5 imzo generatsiyasi va tekshiruvi', () => {
-    const clickTransId = '11223344';
-    const serviceId = '9999';
-    const merchantTransId = 'ORD-CLICK-1';
-    const amount = 29999;
-    const action = 0;
-    const signTime = '2026-11-17 12:00:00';
+describe('M3 — Click Shop API (md5 imzo, Prepare → Complete)', () => {
+  before(() => initDatabase());
 
-    // To'g'ri imzo
-    const raw = `${clickTransId}${serviceId}${CLICK_SECRET}${merchantTransId}${amount}${action}${signTime}`;
-    const validSign = crypto.createHash('md5').update(raw).digest('hex');
-
-    const validBody = {
-      click_trans_id: clickTransId,
-      service_id: serviceId,
-      merchant_trans_id: merchantTransId,
-      amount,
-      action,
-      error: 0,
-      sign_time: signTime,
-      sign_string: validSign
-    };
-
-    assert.equal(verifyClickSignature(validBody, CLICK_SECRET), true, "To'g'ri imzo tasdiqlanishi kerak");
-
-    // Noto'g'ri imzo
-    const invalidBody = { ...validBody, sign_string: 'invalid_hash_value' };
-    assert.equal(verifyClickSignature(invalidBody, CLICK_SECRET), false, "Soxta imzo rad etilishi kerak");
+  test('imzo: Prepare va Complete formulalari; soxta imzo rad etiladi', () => {
+    const p = clickBody({ transId: '1', orderId: 'o1', amount: 29999, action: 0 });
+    assert.equal(verifyClickSignature(p, SECRET), true);
+    assert.equal(verifyClickSignature({ ...p, sign_string: 'x'.repeat(32) }, SECRET), false);
+    assert.equal(verifyClickSignature(p, 'boshqa_sir'), false);
+    const c = clickBody({ transId: '1', orderId: 'o1', amount: 29999, action: 1, prepareId: '1' });
+    assert.equal(verifyClickSignature(c, SECRET), true);
+    // merchant_prepare_id imzoga kiradi: uni olib tashlab (fallback) bo'lmaydi
+    assert.equal(verifyClickSignature({ ...c, merchant_prepare_id: undefined }, SECRET), false);
+    assert.equal(verifyClickSignature(p, ''), false);
   });
 
-  test('Click Prepare: muvaffaqiyatli tekshiruv, noto\'g\'ri summa va soxta imzo rad etilishi', () => {
-    initDatabase();
-    const userId = 'user_click_' + Date.now();
-    upsertUser({ id: userId, first_name: 'Click Testchi', role: 'student' });
-
-    // 29 999 so'mlik Pro buyurtma
-    const order = createOrder({ userId, plan: 'pro', paymentMethod: 'click' });
-    const clickTransId = 'CT_' + Date.now();
-    const signTime = '2026-11-17 12:05:00';
-
-    // 1. Soxta imzo bilan so'rov
-    const badSignRes = handleClickPrepare({
-      click_trans_id: clickTransId,
-      service_id: 1234,
-      merchant_trans_id: order.id,
-      amount: order.amount,
-      action: 0,
-      error: 0,
-      sign_time: signTime,
-      sign_string: 'bad_signature'
-    }, CLICK_SECRET);
-    assert.equal(badSignRes.error, CLICK_ERRORS.SIGN_CHECK_FAILED, "Soxta imzo SIGN_CHECK_FAILED (-1) berishi kerak");
-
-    // 2. Noto'g'ri summa bilan so'rov
-    const wrongAmountRaw = `${clickTransId}1234${CLICK_SECRET}${order.id}99990${signTime}`;
-    const wrongAmountSign = crypto.createHash('md5').update(wrongAmountRaw).digest('hex');
-    const wrongAmountRes = handleClickPrepare({
-      click_trans_id: clickTransId,
-      service_id: 1234,
-      merchant_trans_id: order.id,
-      amount: 9999, // Noto'g'ri summa
-      action: 0,
-      error: 0,
-      sign_time: signTime,
-      sign_string: wrongAmountSign
-    }, CLICK_SECRET);
-    assert.equal(wrongAmountRes.error, CLICK_ERRORS.INCORRECT_AMOUNT, "Noto'g'ri summa INCORRECT_AMOUNT (-2) berishi kerak");
-
-    // 3. To'g'ri so'rov
-    const correctRaw = `${clickTransId}1234${CLICK_SECRET}${order.id}${order.amount}0${signTime}`;
-    const correctSign = crypto.createHash('md5').update(correctRaw).digest('hex');
-    const successRes = handleClickPrepare({
-      click_trans_id: clickTransId,
-      service_id: 1234,
-      merchant_trans_id: order.id,
-      amount: order.amount,
-      action: 0,
-      error: 0,
-      sign_time: signTime,
-      sign_string: correctSign
-    }, CLICK_SECRET);
-
-    assert.equal(successRes.error, CLICK_ERRORS.SUCCESS, "To'g'ri so'rovda xato 0 bo'lishi kerak");
-    assert.equal(successRes.merchant_trans_id, order.id);
+  test("imzosiz 'error<0' so'rov holatni o'zgartirmaydi (avval imzo tekshiriladi)", () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'click' });
+    const ok = handleClickPrepare(clickBody({ transId: 'T-A' + n, orderId: order.id, amount: order.amount, action: 0 }), SECRET, SERVICE);
+    assert.equal(ok.error, 0);
+    const forged = { ...clickBody({ transId: 'T-A' + n, orderId: order.id, amount: order.amount, action: 1, prepareId: 'T-A' + n }), sign_string: 'f'.repeat(32), error: -5 };
+    const r = handleClickComplete(forged, SECRET, SERVICE);
+    assert.equal(r.error, CLICK_ERRORS.SIGN_CHECK_FAILED);
+    const tx: any = getDatabase().prepare('SELECT status FROM click_transactions WHERE click_trans_id = ?').get('T-A' + n);
+    assert.equal(tx.status, 'prepare', 'imzosiz so\'rov tranzaksiyani bekor qilmasligi kerak');
   });
 
-  test('Click Complete: to\'lovni yakunlash, obunani faollashtirish va idempotentlik', () => {
-    initDatabase();
-    const userId = 'user_click_complete_' + Date.now();
-    upsertUser({ id: userId, first_name: 'Click Complete Test', role: 'student' });
-
-    const order = createOrder({ userId, plan: 'pro', paymentMethod: 'click' });
-    const clickTransId = 'CT_COMP_' + Date.now();
-    const signTime = '2026-11-17 12:10:00';
-
-    const raw = `${clickTransId}1234${CLICK_SECRET}${order.id}${order.amount}1${signTime}`;
-    const sign = crypto.createHash('md5').update(raw).digest('hex');
-
-    // Birinchi Complete chaqiruvi
-    const completeRes = handleClickComplete({
-      click_trans_id: clickTransId,
-      service_id: 1234,
-      merchant_trans_id: order.id,
-      amount: order.amount,
-      action: 1,
-      error: 0,
-      sign_time: signTime,
-      sign_string: sign
-    }, CLICK_SECRET);
-
-    assert.equal(completeRes.error, CLICK_ERRORS.SUCCESS);
-
-    // Foydalanuvchi obunasi Pro ga o'tganini tekshirish
-    const ent = getEffectiveEntitlements(userId);
-    assert.equal(ent.plan, 'pro');
-    assert.equal(ent.is_active, true);
-    assert.equal(ent.entitlements.editor, true);
-
-    // Ikkinchi (idempotent) Complete chaqiruvi — xato bermasdan SUCCESS qaytarishi shart
-    const secondCompleteRes = handleClickComplete({
-      click_trans_id: clickTransId,
-      service_id: 1234,
-      merchant_trans_id: order.id,
-      amount: order.amount,
-      action: 1,
-      error: 0,
-      sign_time: signTime,
-      sign_string: sign
-    }, CLICK_SECRET);
-
-    assert.equal(secondCompleteRes.error, CLICK_ERRORS.SUCCESS, "Idempotent chaqiruv muvaffaqiyatli bo'lishi kerak");
+  test("Prepare: noto'g'ri summa -2, mavjud emas -5, service_id mos emas -8", () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'click' });
+    assert.equal(handleClickPrepare(clickBody({ transId: 'B1' + n, orderId: order.id, amount: 9999, action: 0 }), SECRET, SERVICE).error, CLICK_ERRORS.INCORRECT_AMOUNT);
+    assert.equal(handleClickPrepare(clickBody({ transId: 'B2' + n, orderId: 'yoq-buyurtma', amount: 100, action: 0 }), SECRET, SERVICE).error, CLICK_ERRORS.ORDER_NOT_FOUND);
+    assert.equal(handleClickPrepare(clickBody({ transId: 'B3' + n, orderId: order.id, amount: order.amount, action: 0, service: '777' }), SECRET, SERVICE).error, CLICK_ERRORS.ERROR_IN_REQUEST);
   });
 
-  test('Payme: Basic Auth tekshiruvi', () => {
-    // To'g'ri auth header: Basic base64(Paycom:PAYME_SECRET)
-    const validCredentials = Buffer.from(`Paycom:${PAYME_SECRET}`).toString('base64');
-    const validHeader = `Basic ${validCredentials}`;
-    assert.equal(verifyPaymeAuth(validHeader, PAYME_SECRET), true);
+  test("Complete Prepare siz o'tmaydi; to'g'ri oqim obunani bir marta beradi; qayta Complete -4 va uzaytirmaydi", () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'click' });
+    const id = 'C' + Date.now() + n;
 
-    // Noto'g'ri parol
-    const invalidCredentials = Buffer.from(`Paycom:wrong_secret`).toString('base64');
-    assert.equal(verifyPaymeAuth(`Basic ${invalidCredentials}`, PAYME_SECRET), false);
+    const noPrepare = handleClickComplete(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 1, prepareId: id }), SECRET, SERVICE);
+    assert.equal(noPrepare.error, CLICK_ERRORS.TRANSACTION_NOT_FOUND);
+    assert.equal(getEffectiveEntitlements(user).plan, 'free');
 
-    // Noto'g'ri login
-    const wrongUser = Buffer.from(`User:${PAYME_SECRET}`).toString('base64');
-    assert.equal(verifyPaymeAuth(`Basic ${wrongUser}`, PAYME_SECRET), false);
+    assert.equal(handleClickPrepare(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 0 }), SECRET, SERVICE).error, 0);
+    // Prepare ni takrorlash idempotent
+    assert.equal(handleClickPrepare(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 0 }), SECRET, SERVICE).error, 0);
+
+    // merchant_prepare_id mos kelmasa
+    assert.equal(handleClickComplete(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 1, prepareId: 'boshqa' }), SECRET, SERVICE).error, CLICK_ERRORS.TRANSACTION_NOT_FOUND);
+
+    const done = handleClickComplete(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 1, prepareId: id }), SECRET, SERVICE);
+    assert.equal(done.error, 0);
+    const ent1 = getEffectiveEntitlements(user);
+    assert.equal(ent1.plan, 'pro');
+    assert.equal(getOrder(order.id)?.status, 'completed');
+
+    for (let i = 0; i < 5; i++) {
+      const again = handleClickComplete(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 1, prepareId: id }), SECRET, SERVICE);
+      assert.equal(again.error, CLICK_ERRORS.ALREADY_PAID);
+    }
+    assert.equal(getEffectiveEntitlements(user).expires_at, ent1.expires_at, 'obuna qayta uzaytirilmasligi kerak');
+    const pay: any = getDatabase().prepare("SELECT status FROM payments WHERE provider='click' AND provider_tx_id = ?").get(id);
+    assert.equal(pay.status, 'paid');
   });
 
-  test('Payme RPC: CheckPerformTransaction summani va buyurtmani tekshiradi', async () => {
-    initDatabase();
-    const userId = 'user_payme_' + Date.now();
-    upsertUser({ id: userId, first_name: 'Payme Testchi', role: 'student' });
-
-    // 7 999 so'mlik Start tarifi -> Payme tiyinda: 799900 tiyin
-    const order = createOrder({ userId, plan: 'start', paymentMethod: 'payme' });
-
-    // 1. To'g'ri summa (tiyinda)
-    const validRes = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'CheckPerformTransaction',
-      params: {
-        amount: order.amount * 100, // tiyin
-        account: { order_id: order.id }
-      }
-    });
-    assert.equal(validRes.result?.allow, true);
-
-    // 2. Noto'g'ri summa
-    const wrongRes = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'CheckPerformTransaction',
-      params: {
-        amount: 500000, // Noto'g'ri summa
-        account: { order_id: order.id }
-      }
-    });
-    assert.equal(wrongRes.error?.code, -31001);
-
-    // 3. Mavjud bo'lmagan buyurtma
-    const notFoundRes = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'CheckPerformTransaction',
-      params: {
-        amount: 799900,
-        account: { order_id: 'ORD-NOT-EXIST' }
-      }
-    });
-    assert.equal(notFoundRes.error?.code, -31001);
+  test('Click xato bilan bekor qilsa (error<0, to\'g\'ri imzo) buyurtma to\'lanmaydi', () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'start', paymentMethod: 'click' });
+    const id = 'X' + Date.now() + n;
+    handleClickPrepare(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 0 }), SECRET, SERVICE);
+    const r = handleClickComplete(clickBody({ transId: id, orderId: order.id, amount: order.amount, action: 1, prepareId: id, error: -5017 }), SECRET, SERVICE);
+    assert.equal(r.error, CLICK_ERRORS.TRANSACTION_CANCELLED);
+    assert.equal(getOrder(order.id)?.status, 'pending');
+    assert.equal(getEffectiveEntitlements(user).plan, 'free');
   });
-
-  test('Payme RPC: CreateTransaction va PerformTransaction to\'liq oqimi', async () => {
-    initDatabase();
-    const userId = 'user_payme_full_' + Date.now();
-    upsertUser({ id: userId, first_name: 'Payme Oqim', role: 'student' });
-
-    // 59 900 so'mlik Grand Master buyurtma
-    const order = createOrder({ userId, plan: 'master', paymentMethod: 'payme' });
-    const paymeTransId = 'payme_tx_' + Date.now();
-    const now = Date.now();
-
-    // 1. CreateTransaction
-    const createRes = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 101,
-      method: 'CreateTransaction',
-      params: {
-        id: paymeTransId,
-        time: now,
-        amount: order.amount * 100,
-        account: { order_id: order.id }
-      }
-    });
-
-    assert.equal(createRes.result?.state, 1, "Yaratilgan tranzaksiya holati 1 bo'lishi kerak");
-    assert.equal(createRes.result?.transaction, paymeTransId);
-
-    // 2. PerformTransaction
-    const performRes = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 102,
-      method: 'PerformTransaction',
-      params: { id: paymeTransId }
-    });
-
-    assert.equal(performRes.result?.state, 2, "Bajarilgan tranzaksiya holati 2 bo'lishi kerak");
-
-    // Foydalanuvchi Grand Master bo'lganini tekshirish
-    const ent = getEffectiveEntitlements(userId);
-    assert.equal(ent.plan, 'master');
-    assert.equal(ent.is_active, true);
-    assert.equal(ent.entitlements.ai_daily_limit, 300);
-
-    // 3. Idempotent Perform chaqiruvi
-    const secondPerform = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 103,
-      method: 'PerformTransaction',
-      params: { id: paymeTransId }
-    });
-    assert.equal(secondPerform.result?.state, 2);
-    assert.equal(secondPerform.result?.perform_time, performRes.result?.perform_time);
-
-    // 4. CheckTransaction
-    const checkTx = await handlePaymeRpc({
-      jsonrpc: '2.0',
-      id: 104,
-      method: 'CheckTransaction',
-      params: { id: paymeTransId }
-    });
-    assert.equal(checkTx.result?.state, 2);
-    assert.equal(checkTx.result?.transaction, paymeTransId);
-  });
-
-  test('Qo\'lda to\'lov (Manual Payment): chek yuklash, admin tasdiqlashi va rad etishi', async () => {
-    initDatabase();
-    const adminId = 'admin_super_1';
-    const userId = 'user_manual_' + Date.now();
-    upsertUser({ id: userId, first_name: 'Chek Yuklovchi', role: 'student' });
-
-    // 1. Foydalanuvchi buyurtma yaratadi va chek yuklaydi
-    const order = createOrder({ userId, plan: 'pro', paymentMethod: 'manual' });
-    const proofSubmitted = submitOrderProof(order.id, '/uploads/proofs/test_chek.jpg');
-    assert.equal(proofSubmitted, true);
-
-    const updatedOrder = getOrder(order.id);
-    assert.equal(updatedOrder?.status, 'pending_review');
-    assert.equal(updatedOrder?.proof_image, '/uploads/proofs/test_chek.jpg');
-
-    // 2. Admin tasdiqlaydi (Approve)
-    const approveRes = await handleApproveManualPayment(order.id, adminId, "Chekdagi summa mos keldi");
-    assert.equal(approveRes.success, true);
-
-    const ent = getEffectiveEntitlements(userId);
-    assert.equal(ent.plan, 'pro');
-    assert.equal(ent.is_active, true);
-
-    // 3. Rad etish oqimi uchun yangi buyurtma
-    const order2 = createOrder({ userId, plan: 'start', paymentMethod: 'manual' });
-    submitOrderProof(order2.id, '/uploads/proofs/fake_chek.jpg');
-
-    const rejectRes = await handleRejectManualPayment(order2.id, adminId, "Chek soxta");
-    assert.equal(rejectRes.success, true);
-
-    const rejectedOrder = getOrder(order2.id);
-    assert.equal(rejectedOrder?.status, 'cancelled');
-    assert.equal(rejectedOrder?.admin_note, 'Chek soxta');
-  });
-
-  test('To\'lov havolalari (Click va Payme URL) to\'g\'ri generatsiya qilinadi', () => {
-    const clickUrl = generateClickPaymentUrl({
-      serviceId: '12345',
-      merchantId: '67890',
-      amount: 29999,
-      orderId: 'ORD-999',
-      returnUrl: 'https://quizgen.uz/pricing?paid=1'
-    });
-    assert.ok(clickUrl.includes('https://my.click.uz/services/pay'));
-    assert.ok(clickUrl.includes('service_id=12345'));
-    assert.ok(clickUrl.includes('transaction_param=ORD-999'));
-
-    const paymeUrl = generatePaymePaymentUrl({
-      merchantId: 'pm_merchant_1',
-      orderId: 'ORD-888',
-      amount: 7999,
-      callbackUrl: 'https://quizgen.uz/pricing'
-    });
-    assert.ok(paymeUrl.startsWith('https://checkout.paycom.uz/'));
-    // Base64 parametrini qayta o'qib tekshiramiz
-    const encoded = paymeUrl.replace('https://checkout.paycom.uz/', '');
-    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    assert.ok(decoded.includes('m=pm_merchant_1'));
-    assert.ok(decoded.includes('ac.order_id=ORD-888'));
-    assert.ok(decoded.includes('a=799900')); // tiyin
-  });
-
 });
 
+describe('M3 — Payme Merchant API (JSON-RPC)', () => {
+  before(() => initDatabase());
+  const rpc = (method: string, params: any, id = 1) => handlePaymeRpc({ jsonrpc: '2.0', id, method, params });
+
+  test("Basic Auth: Paycom:KEY; noto'g'ri login/parol rad etiladi", () => {
+    const hdr = (c: string) => `Basic ${Buffer.from(c).toString('base64')}`;
+    assert.equal(verifyPaymeAuth(hdr('Paycom:KEY123'), 'KEY123'), true);
+    assert.equal(verifyPaymeAuth(hdr('Paycom:xxx'), 'KEY123'), false);
+    assert.equal(verifyPaymeAuth(hdr('User:KEY123'), 'KEY123'), false);
+    assert.equal(verifyPaymeAuth(undefined, 'KEY123'), false);
+  });
+
+  test('CheckPerform: summa TIYINDA; xato kodlari spetsifikatsiyaga mos va xabarlar ru/uz/en', async () => {
+    const order = createOrder({ userId: newUser(), plan: 'start', paymentMethod: 'payme' });
+    assert.equal(order.amount, 7999);
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 799900, account: { order_id: order.id } })).result?.allow, true);
+
+    const wrong = await rpc('CheckPerformTransaction', { amount: 7999, account: { order_id: order.id } }); // so'mda yuborilgan
+    assert.equal(wrong.error?.code, -31001);
+    const nf = await rpc('CheckPerformTransaction', { amount: 799900, account: { order_id: 'yoq' } });
+    assert.equal(nf.error?.code, -31050);
+    assert.equal(nf.error?.data, 'order_id');
+    for (const l of ['ru', 'uz', 'en']) assert.ok((nf.error!.message as any)[l], `message.${l}`);
+  });
+
+  test("to'liq oqim: Create → Perform (idempotent) → Check; ikkinchi tranzaksiya -31099; obuna 1 marta", async () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'master', paymentMethod: 'payme' });
+    const tx = 'pm_' + Date.now() + n;
+    const amount = order.amount * 100;
+    const c = await rpc('CreateTransaction', { id: tx, time: Date.now(), amount, account: { order_id: order.id } });
+    assert.equal(c.result?.state, 1);
+    // takroriy Create — o'sha tranzaksiya
+    assert.equal((await rpc('CreateTransaction', { id: tx, time: Date.now(), amount, account: { order_id: order.id } })).result?.transaction, tx);
+    // boshqa tranzaksiya shu buyurtmaga
+    const other = await rpc('CreateTransaction', { id: tx + 'b', time: Date.now(), amount, account: { order_id: order.id } });
+    assert.equal(other.error?.code, -31099);
+
+    const p1 = await rpc('PerformTransaction', { id: tx });
+    assert.equal(p1.result?.state, 2);
+    const e1 = getEffectiveEntitlements(user);
+    assert.equal(e1.plan, 'master');
+    const p2 = await rpc('PerformTransaction', { id: tx });
+    assert.equal(p2.result?.perform_time, p1.result?.perform_time);
+    assert.equal(getEffectiveEntitlements(user).expires_at, e1.expires_at);
+    assert.equal((await rpc('CheckTransaction', { id: tx })).result?.state, 2);
+    assert.equal((await rpc('CheckPerformTransaction', { amount, account: { order_id: order.id } })).error?.code, -31051);
+
+    const st = await rpc('GetStatement', { from: Date.now() - DAY, to: Date.now() + DAY });
+    assert.ok(st.result?.transactions.some((t: any) => t.id === tx));
+  });
+
+  test("bekor qilish: bajarilmagan -1; bajarilgan (qaytarish) -2 → buyurtma 'refunded', obuna bekor", async () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'payme' });
+    const tx = 'pc_' + Date.now() + n;
+    const amount = order.amount * 100;
+    await rpc('CreateTransaction', { id: tx, time: Date.now(), amount, account: { order_id: order.id } });
+    await rpc('PerformTransaction', { id: tx });
+    assert.equal(getEffectiveEntitlements(user).plan, 'pro');
+    const cancel = await rpc('CancelTransaction', { id: tx, reason: 5 });
+    assert.equal(cancel.result?.state, -2);
+    assert.equal(getEffectiveEntitlements(user).plan, 'free');
+    assert.equal(getOrder(order.id)?.status, 'refunded');
+    // qaytarilgan buyurtmani qayta "to'langan" qilib bo'lmaydi
+    assert.equal(completeOrder(order.id, 'payme').success, false);
+
+    const order2 = createOrder({ userId: newUser(), plan: 'start', paymentMethod: 'payme' });
+    const tx2 = 'pd_' + Date.now() + n;
+    await rpc('CreateTransaction', { id: tx2, time: Date.now(), amount: order2.amount * 100, account: { order_id: order2.id } });
+    assert.equal((await rpc('CancelTransaction', { id: tx2, reason: 3 })).result?.state, -1);
+    assert.equal((await rpc('PerformTransaction', { id: tx2 })).error?.code, -31008);
+  });
+
+  test("payme havolasi: tiyinda summa", () => {
+    const url = generatePaymePaymentUrl({ merchantId: 'M1', orderId: 'ORD', amount: 7999 });
+    const decoded = Buffer.from(url.split('/').pop()!, 'base64').toString();
+    assert.match(decoded, /a=799900/);
+  });
+});
+
+describe('M3 — Telegram invoice', () => {
+  before(() => initDatabase());
+
+  test('invoice summasi tiyinda, valyuta UZS, payload = buyurtma ID', () => {
+    const order = createOrder({ userId: newUser(), plan: 'pro', paymentMethod: 'telegram' });
+    const inv = buildInvoice(order);
+    assert.equal(inv.currency, 'UZS');
+    assert.equal(inv.prices[0].amount, 2_999_900);
+    assert.equal(inv.payload, order.id);
+  });
+
+  test("pre_checkout: summa, valyuta, egasi tekshiriladi", () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'telegram' });
+    const base = { id: 'q1', from: { id: user }, currency: 'UZS', total_amount: 2_999_900, invoice_payload: order.id };
+    assert.equal(validatePreCheckout(base).ok, true);
+    assert.equal(validatePreCheckout({ ...base, total_amount: 29999 }).ok, false, "so'mda yuborilgan summa");
+    assert.equal(validatePreCheckout({ ...base, currency: 'USD' }).ok, false);
+    assert.equal(validatePreCheckout({ ...base, from: { id: 'boshqa' } }).ok, false, 'begona buyurtma');
+    assert.equal(validatePreCheckout({ ...base, invoice_payload: 'yoq' }).ok, false);
+  });
+
+  test("successful_payment: buyurtmani yopadi, qayta kelsa obunani uzaytirmaydi, noto'g'ri summa rad", () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'start', paymentMethod: 'telegram' });
+    const sp = { currency: 'UZS', total_amount: 799_900, invoice_payload: order.id, telegram_payment_charge_id: 'ch_' + Date.now() + n };
+    assert.equal(handleSuccessfulPayment(user, { ...sp, total_amount: 100 }).success, false);
+    assert.equal(handleSuccessfulPayment('boshqa', sp).success, false);
+    assert.equal(getEffectiveEntitlements(user).plan, 'free');
+
+    assert.equal(handleSuccessfulPayment(user, sp).success, true);
+    const e1 = getEffectiveEntitlements(user);
+    assert.equal(e1.plan, 'start');
+    for (let i = 0; i < 4; i++) assert.equal(handleSuccessfulPayment(user, sp).already, true);
+    assert.equal(getEffectiveEntitlements(user).expires_at, e1.expires_at);
+    assert.equal(validatePreCheckout({ id: 'q', from: { id: user }, currency: 'UZS', total_amount: 799_900, invoice_payload: order.id }).ok, false, "to'langan buyurtmaga ikkinchi to'lov");
+  });
+});
+
+describe("M3 — Qo'lda to'lov (karta + chek) va provayderlar", () => {
+  before(() => initDatabase());
+
+  test("admin tasdiqlashi idempotent; rad etilgan buyurtma tasdiqlanmaydi; to'lov yozuvi bor", async () => {
+    const user = newUser();
+    const order = createOrder({ userId: user, plan: 'pro', paymentMethod: 'manual' });
+    getDatabase().prepare("UPDATE orders SET status = 'pending_review', proof_image = 'x.jpg' WHERE id = ?").run(order.id);
+    assert.equal((await handleApproveManualPayment(order.id, 'admin1', 'ok')).success, true);
+    const e1 = getEffectiveEntitlements(user);
+    for (let i = 0; i < 3; i++) assert.equal((await handleApproveManualPayment(order.id, 'admin1')).success, false);
+    assert.equal(getEffectiveEntitlements(user).expires_at, e1.expires_at);
+    const pay: any = getDatabase().prepare("SELECT status, amount_tiyin FROM payments WHERE provider='manual' AND order_id = ?").get(order.id);
+    assert.equal(pay.status, 'paid');
+    assert.equal(pay.amount_tiyin, 2_999_900);
+
+    const o2 = createOrder({ userId: newUser(), plan: 'start', paymentMethod: 'manual' });
+    getDatabase().prepare("UPDATE orders SET status = 'pending_review' WHERE id = ?").run(o2.id);
+    assert.equal((await handleRejectManualPayment(o2.id, 'admin1', 'summa mos emas')).success, true);
+    assert.equal((await handleApproveManualPayment(o2.id, 'admin1')).success, false);
+  });
+
+  test("provayder interfeysi: 4 ta usul reyestrda; sozlanmagan Click/Payme/Telegram ishlamaydi", () => {
+    assert.deepEqual(PROVIDERS.map((p) => p.id), ['manual', 'payme', 'click', 'telegram']);
+    assert.equal(getProvider('click')?.isConfigured(), false);
+    assert.equal(getProvider('payme')?.isConfigured(), false);
+    assert.equal(getProvider('telegram')?.isConfigured(), false);
+    assert.equal(getProvider('yoq'), undefined);
+  });
+});
+
+describe('M3 — HTTP: webhooklar sirsiz ishlamaydi, buyurtmani klient "paid" qila olmaydi', () => {
+  let srv: TestServer;
+  before(async () => {
+    srv = await startTestServer();
+  });
+  after(async () => {
+    await srv?.stop();
+  });
+
+  test('sir sozlanmagan bo\'lsa Click/Payme webhook 503 (standart sir yo\'q)', async () => {
+    const anon = api(srv.url);
+    const c = await anon('POST', '/api/payments/click', { click_trans_id: '1', action: 0 });
+    assert.equal(c.status, 503);
+    const p = await anon('POST', '/api/payments/payme', { jsonrpc: '2.0', id: 1, method: 'CheckPerformTransaction', params: {} });
+    assert.equal(p.status, 503);
+  });
+
+  test("klient buyurtmani to'langan qila olmaydi: pay-demo faqat dev; boshqa yo'l yo'q; checkout provayder tekshiradi", async () => {
+    const u = await demoLogin(srv.url);
+    const U = api(srv.url, u.token);
+    const order = await U('POST', '/api/subscriptions/order', { plan: 'pro', paymentMethod: 'click' });
+    assert.equal(order.status, 200);
+    const id = order.json.order.id;
+    assert.equal((await U('POST', '/api/subscriptions/order', { plan: 'hacker' })).status, 400);
+    assert.equal((await U('POST', '/api/payments/checkout/click', { orderId: id })).status, 503, 'Click sozlanmagan');
+    assert.equal((await U('POST', '/api/payments/checkout/yoq', { orderId: id })).status, 404);
+    assert.equal((await U('POST', '/api/payments/checkout/manual', { orderId: id })).status, 503, 'karta sozlanmagan');
+    const cfg = await api(srv.url)('GET', '/api/payments/config');
+    assert.deepEqual(cfg.json.providers, []);
+    assert.equal(cfg.json.manualConfig, null);
+    // buyurtma hali to'lanmagan
+    assert.equal((await U('GET', '/api/me/entitlements')).json.entitlements.plan, 'free');
+  });
+
+  test("begona buyurtma uchun checkout 403", async () => {
+    const a = await demoLogin(srv.url);
+    const b = await demoLogin(srv.url);
+    const o = await api(srv.url, a.token)('POST', '/api/subscriptions/order', { plan: 'start' });
+    // sozlanmagan provayder 503 beradi; egalik tekshiruvi sozlangan provayderlarda ishlaydi (qo'lda to'lov)
+    const r = await api(srv.url, b.token)('POST', '/api/payments/checkout/click', { orderId: o.json.order.id });
+    assert.ok([403, 503].includes(r.status));
+    const proof = await api(srv.url, b.token)('POST', `/api/orders/${o.json.order.id}/proof`, {});
+    assert.equal(proof.status, 403, "begona buyurtmaga chek yuklab bo'lmaydi");
+  });
+});

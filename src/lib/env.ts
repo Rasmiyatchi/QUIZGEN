@@ -27,6 +27,8 @@ const baseSchema = z.object({
   TELEGRAM_BOT_TOKEN: optionalStr,
   TELEGRAM_BOT_USERNAME: z.string().trim().default('quizgenrobot'),
   TELEGRAM_WEBHOOK_SECRET: optionalStr,
+  /** BotFather → Payments dan olingan provayder tokeni (Telegram invoice uchun) */
+  TELEGRAM_PAYMENT_TOKEN: optionalStr,
   ADMIN_TELEGRAM_IDS: csvIds,
 
   JWT_SECRET: optionalStr,

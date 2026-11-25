@@ -149,6 +149,7 @@ import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
+import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
@@ -714,66 +715,36 @@ async function startServer() {
 
   // To'lov konfiguratsiyasi (ochiq)
   app.get('/api/payments/config', (req, res) => {
+    const providers = listConfiguredProviders();
+    const ids = providers.map((p) => p.id);
     res.json({
       success: true,
-      click: Boolean(env.CLICK_SERVICE_ID && env.CLICK_SECRET_KEY),
-      payme: Boolean(env.PAYME_KEY),
-      manual: true,
-      manualConfig: {
-        cardNumber: MANUAL_PAYMENT_CONFIG.cardNumber,
-        cardHolder: MANUAL_PAYMENT_CONFIG.cardHolder,
-        bankName: MANUAL_PAYMENT_CONFIG.bankName
-      }
+      providers,
+      click: ids.includes('click'),
+      payme: ids.includes('payme'),
+      telegram: ids.includes('telegram'),
+      manual: ids.includes('manual'),
+      demoEnabled: isDev && env.ENABLE_DEMO_AUTH,
+      manualConfig: ids.includes('manual')
+        ? { cardNumber: MANUAL_PAYMENT_CONFIG.cardNumber, cardHolder: MANUAL_PAYMENT_CONFIG.cardHolder, bankName: MANUAL_PAYMENT_CONFIG.bankName }
+        : null
     });
   });
 
-  // Click Checkout havolasini olish
-  app.post('/api/payments/checkout/click', requireAuth, (req, res) => {
+  // Checkout: provayder reyestri orqali (click | payme | manual | telegram). Buyurtmani "paid" qilmaydi — faqat to'lov ma'lumotini beradi.
+  app.post('/api/payments/checkout/:provider', requireAuth, validateBody(z.object({ orderId: z.string().min(1).max(100) })), (req, res) => {
     try {
-      const { orderId } = req.body;
-      const order = getOrder(orderId);
+      const provider = getProvider(req.params.provider);
+      if (!provider) return res.status(404).json({ error: "To'lov usuli topilmadi." });
+      if (!provider.isConfigured()) return res.status(503).json({ error: "Bu to'lov usuli hozircha sozlanmagan.", code: 'PROVIDER_NOT_CONFIGURED' });
+      const order = getOrder(req.body.orderId);
       if (!order) return res.status(404).json({ error: "Buyurtma topilmadi." });
       if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Ruxsat yo'q." });
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
+      if (order.status === 'cancelled' || order.status === 'refunded') return res.status(400).json({ error: "Buyurtma bekor qilingan." });
 
-      const serviceId = env.CLICK_SERVICE_ID || '';
-      const merchantId = env.CLICK_MERCHANT_ID || '';
-      const returnUrl = `${APP_URL}/pricing?paid=1&order=${order.id}`;
-
-      const redirectUrl = generateClickPaymentUrl({
-        serviceId,
-        merchantId,
-        amount: order.amount,
-        orderId: order.id,
-        returnUrl
-      });
-
-      res.json({ success: true, redirectUrl });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // Payme Checkout havolasini olish
-  app.post('/api/payments/checkout/payme', requireAuth, (req, res) => {
-    try {
-      const { orderId } = req.body;
-      const order = getOrder(orderId);
-      if (!order) return res.status(404).json({ error: "Buyurtma topilmadi." });
-      if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Ruxsat yo'q." });
-      if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
-
-      const merchantId = env.PAYME_MERCHANT_ID || '';
-      const callbackUrl = `${APP_URL}/pricing?paid=1&order=${order.id}`;
-
-      const redirectUrl = generatePaymePaymentUrl({
-        merchantId,
-        orderId: order.id,
-        amount: order.amount,
-        callbackUrl
-      });
-
-      res.json({ success: true, redirectUrl });
+      const co = provider.createCheckout(order, `${APP_URL}/pricing?paid=1&order=${order.id}`);
+      res.json({ success: true, ...co, redirectUrl: co.url });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -786,10 +757,10 @@ async function startServer() {
     const action = Number(req.body?.action);
 
     if (action === 0) {
-      const result = handleClickPrepare(req.body, secretKey);
+      const result = handleClickPrepare(req.body, secretKey, env.CLICK_SERVICE_ID);
       return res.json(result);
     } else if (action === 1) {
-      const result = handleClickComplete(req.body, secretKey);
+      const result = handleClickComplete(req.body, secretKey, env.CLICK_SERVICE_ID);
       return res.json(result);
     } else {
       return res.json({
@@ -805,12 +776,12 @@ async function startServer() {
   app.post('/api/payments/click/prepare', express.urlencoded({ extended: true }), express.json(), (req, res) => {
     const secretKey = env.CLICK_SECRET_KEY;
     if (!secretKey) return res.status(503).json({ error: -9, error_note: "Click sozlanmagan" });
-    res.json(handleClickPrepare(req.body, secretKey));
+    res.json(handleClickPrepare(req.body, secretKey, env.CLICK_SERVICE_ID));
   });
   app.post('/api/payments/click/complete', express.urlencoded({ extended: true }), express.json(), (req, res) => {
     const secretKey = env.CLICK_SECRET_KEY;
     if (!secretKey) return res.status(503).json({ error: -9, error_note: "Click sozlanmagan" });
-    res.json(handleClickComplete(req.body, secretKey));
+    res.json(handleClickComplete(req.body, secretKey, env.CLICK_SERVICE_ID));
   });
 
   // Payme Webhook (JSON-RPC 2.0)

@@ -567,15 +567,15 @@ export default function Pricing() {
                         <div>
                           <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Karta Raqami:</span>
                           <span className="text-base font-black text-white tracking-widest font-mono">
-                            {paymentConfig?.manualConfig?.cardNumber || '9860 1201 3456 7890'}
+                            {paymentConfig?.manualConfig?.cardNumber || ''}
                           </span>
                           <span className="text-[11px] text-slate-400 block mt-0.5">
-                            {paymentConfig?.manualConfig?.cardHolder || 'QUIZGEN PLATFORMASI'} ({paymentConfig?.manualConfig?.bankName || 'Humo / Uzcard'})
+                            {paymentConfig?.manualConfig?.cardHolder || ''} ({paymentConfig?.manualConfig?.bankName || ''})
                           </span>
                         </div>
                         <button
                           type="button"
-                          onClick={() => copyCardNumber(paymentConfig?.manualConfig?.cardNumber || '9860 1201 3456 7890')}
+                          onClick={() => copyCardNumber(paymentConfig?.manualConfig?.cardNumber || '')}
                           className="p-2.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 font-bold text-xs flex items-center gap-1.5 transition-all"
                         >
                           {copySuccess ? <CheckCheck className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
@@ -601,7 +601,7 @@ export default function Pricing() {
                   )}
 
                   {/* Demo Sinov To'lovi (faqat dev/sinov uchun) */}
-                  {Boolean(paymentConfig?.manualConfig) && (
+                  {Boolean(paymentConfig?.demoEnabled) && (
                     <label 
                       onClick={() => setPaymentMethod('demo')}
                       className={cn(

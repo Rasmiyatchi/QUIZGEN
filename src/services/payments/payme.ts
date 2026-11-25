@@ -15,20 +15,30 @@ import {
   getPaymeTransactionByOrderId,
   updatePaymeTransaction,
   getPaymeStatements,
+  recordPayment,
+  markPayment,
+  markOrderRefunded,
   PaymeTxRecord
 } from '../../lib/db.ts';
+import { inTransaction } from '../../lib/entitlements.ts';
+
+/** Payme xato xabarlari ru/uz/en da bo'lishi shart. -31050..-31099 — buyurtma (account) xatolari. */
+function E(code: number, ru: string, uz: string, en: string, data?: string) {
+  return { code, message: { ru, uz, en } as any, ...(data ? { data } : {}) };
+}
 
 export const PAYME_ERRORS = {
-  AUTH_ERROR: { code: -32504, message: "Kirish huquqi yo'q (Avtorizatsiya xatosi)" },
-  INTERNAL_ERROR: { code: -32400, message: "Tizim ichki xatosi" },
-  INVALID_JSON_RPC: { code: -32600, message: "Noto'g'ri JSON-RPC so'rovi" },
-  METHOD_NOT_FOUND: { code: -32601, message: "Bunday metod mavjud emas" },
-  ORDER_NOT_FOUND: { code: -31001, message: "Buyurtma topilmadi" },
-  INCORRECT_AMOUNT: { code: -31001, message: "Summa noto'g'ri ko'rsatilgan" },
-  TRANSACTION_NOT_FOUND: { code: -31003, message: "Tranzaksiya topilmadi" },
-  CANT_CANCEL_TRANSACTION: { code: -31007, message: "Tranzaksiyani bekor qilib bo'lmaydi" },
-  CANT_PERFORM_TRANSACTION: { code: -31008, message: "Tranzaksiyani bajarib bo'lmaydi" },
-  ORDER_ALREADY_PAID: { code: -31008, message: "Buyurtma allaqachon bajarilgan" }
+  AUTH_ERROR: E(-32504, 'Недостаточно привилегий', "Kirish huquqi yo'q", 'Insufficient privileges'),
+  INTERNAL_ERROR: E(-32400, 'Внутренняя ошибка', 'Tizim ichki xatosi', 'Internal error'),
+  INVALID_JSON_RPC: E(-32600, 'Неверный запрос', "Noto'g'ri JSON-RPC so'rovi", 'Invalid request'),
+  METHOD_NOT_FOUND: E(-32601, 'Метод не найден', 'Bunday metod mavjud emas', 'Method not found'),
+  INCORRECT_AMOUNT: E(-31001, 'Неверная сумма', "Summa noto'g'ri", 'Incorrect amount'),
+  TRANSACTION_NOT_FOUND: E(-31003, 'Транзакция не найдена', 'Tranzaksiya topilmadi', 'Transaction not found'),
+  CANT_CANCEL_TRANSACTION: E(-31007, 'Невозможно отменить транзакцию', "Tranzaksiyani bekor qilib bo'lmaydi", 'Cannot cancel transaction'),
+  CANT_PERFORM_TRANSACTION: E(-31008, 'Невозможно выполнить операцию', "Amalni bajarib bo'lmaydi", 'Cannot perform operation'),
+  ORDER_NOT_FOUND: E(-31050, 'Заказ не найден', 'Buyurtma topilmadi', 'Order not found', 'order_id'),
+  ORDER_ALREADY_PAID: E(-31051, 'Заказ уже оплачен или отменён', "Buyurtma allaqachon to'langan yoki bekor qilingan", 'Order already paid or cancelled', 'order_id'),
+  ORDER_BUSY: E(-31099, 'Заказ ожидает оплаты по другой транзакции', "Buyurtma boshqa tranzaksiya bo'yicha to'lov kutmoqda", 'Order is awaiting payment in another transaction', 'order_id'),
 };
 
 // 12 soatlik tranzaksiya amal qilish muddati (millisekundlarda)
@@ -124,8 +134,8 @@ async function handleCheckPerformTransaction(id: number | string, params: any): 
     return { jsonrpc: '2.0', id, error: PAYME_ERRORS.ORDER_ALREADY_PAID };
   }
 
-  if (order.status === 'cancelled') {
-    return { jsonrpc: '2.0', id, error: PAYME_ERRORS.CANT_PERFORM_TRANSACTION };
+  if (order.status === 'cancelled' || order.status === 'refunded') {
+    return { jsonrpc: '2.0', id, error: PAYME_ERRORS.ORDER_ALREADY_PAID };
   }
 
   // Payme summani tiyinda beradi (1 so'm = 100 tiyin)
@@ -165,7 +175,8 @@ async function handleCreateTransaction(id: number | string, params: any): Promis
       // Muddati o'tgan bo'lsa (12 soat)
       if (now - existingTx.create_time > PAYME_TIMEOUT_MS) {
         updatePaymeTransaction(paymeTransId, { state: -1, cancel_time: now, reason: 4 });
-        return { jsonrpc: '2.0', id, error: { ...PAYME_ERRORS.CANT_PERFORM_TRANSACTION, message: "Tranzaksiya vaqti tugagan" } };
+        markPayment('payme', paymeTransId, 'cancelled');
+        return { jsonrpc: '2.0', id, error: PAYME_ERRORS.CANT_PERFORM_TRANSACTION };
       }
       return {
         jsonrpc: '2.0',
@@ -183,7 +194,7 @@ async function handleCreateTransaction(id: number | string, params: any): Promis
   // Ushbu buyurtma bo'yicha boshqa faol tranzaksiya bormi?
   const existingOrderTx = getPaymeTransactionByOrderId(orderId);
   if (existingOrderTx && existingOrderTx.id !== paymeTransId && (existingOrderTx.state === 1 || existingOrderTx.state === 2)) {
-    return { jsonrpc: '2.0', id, error: { ...PAYME_ERRORS.CANT_PERFORM_TRANSACTION, message: "Bu buyurtma bo'yicha boshqa tranzaksiya faol" } };
+    return { jsonrpc: '2.0', id, error: PAYME_ERRORS.ORDER_BUSY };
   }
 
   // Yangi tranzaksiya saqlash
@@ -197,6 +208,8 @@ async function handleCreateTransaction(id: number | string, params: any): Promis
     cancel_time: 0
   };
   savePaymeTransaction(newTx);
+  const ord = getOrder(orderId);
+  if (ord) recordPayment({ orderId, userId: ord.user_id, provider: 'payme', providerTxId: paymeTransId, amountTiyin: amountTiyin, status: 'created' });
 
   return {
     jsonrpc: '2.0',
@@ -242,15 +255,19 @@ async function handlePerformTransaction(id: number | string, params: any): Promi
       return { jsonrpc: '2.0', id, error: PAYME_ERRORS.CANT_PERFORM_TRANSACTION };
     }
 
-    // Buyurtmani bajarish
-    const compRes = completeOrder(tx.order_id, 'payme');
-    if (!compRes.success) {
-      return { jsonrpc: '2.0', id, error: { ...PAYME_ERRORS.CANT_PERFORM_TRANSACTION, message: compRes.message } };
-    }
-
-    // Tranzaksiyani yangilash
+    // Buyurtmani bajarish + tranzaksiya holati — bitta tranzaksiyada
     const performTime = now;
-    updatePaymeTransaction(paymeTransId, { state: 2, perform_time: performTime });
+    const compRes = inTransaction(() => {
+      const r = completeOrder(tx.order_id, 'payme');
+      if (r.success) {
+        updatePaymeTransaction(paymeTransId, { state: 2, perform_time: performTime });
+        markPayment('payme', paymeTransId, 'paid');
+      }
+      return r;
+    });
+    if (!compRes.success) {
+      return { jsonrpc: '2.0', id, error: PAYME_ERRORS.CANT_PERFORM_TRANSACTION };
+    }
 
     return {
       jsonrpc: '2.0',
@@ -296,6 +313,7 @@ async function handleCancelTransaction(id: number | string, params: any): Promis
   // Yaratilgan (bajarilmagan) to'lov bekor qilinmoqda
   if (tx.state === 1) {
     updatePaymeTransaction(paymeTransId, { state: -1, cancel_time: now, reason });
+    markPayment('payme', paymeTransId, 'cancelled');
     return {
       jsonrpc: '2.0',
       id,
@@ -309,12 +327,16 @@ async function handleCancelTransaction(id: number | string, params: any): Promis
 
   // Bajarilgan to'lov bekor qilinmoqda (refund)
   if (tx.state === 2) {
-    updatePaymeTransaction(paymeTransId, { state: -2, cancel_time: now, reason });
-    // Foydalanuvchi obunasini bekor qilish
-    const order = getOrder(tx.order_id);
-    if (order) {
-      cancelUserSubscription(order.user_id, `Payme tranzaksiya bekor qilindi (Sabab kodi: ${reason})`);
-    }
+    inTransaction(() => {
+      updatePaymeTransaction(paymeTransId, { state: -2, cancel_time: now, reason });
+      markPayment('payme', paymeTransId, 'refunded');
+      // Pul qaytarildi: buyurtma "qaytarilgan", obuna bekor qilinadi
+      const order = getOrder(tx.order_id);
+      if (order) {
+        markOrderRefunded(order.id);
+        cancelUserSubscription(order.user_id, `Payme tranzaksiya bekor qilindi (Sabab kodi: ${reason})`);
+      }
+    });
 
     return {
       jsonrpc: '2.0',

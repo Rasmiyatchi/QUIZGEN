@@ -35,6 +35,7 @@ import {
 import { generateClickPaymentUrl } from './payments/click.ts';
 import { generatePaymePaymentUrl } from './payments/payme.ts';
 import { QuizCreationService } from './quiz-creation.service.ts';
+import { answerPreCheckout, handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
 
 let botPollingActive = false;
 let botOffset = 0;
@@ -159,7 +160,11 @@ export async function startTelegramBot(botToken: string, appUrl: string) {
         for (const update of data.result) {
           botOffset = update.update_id + 1;
 
-          if (update.callback_query) {
+          if (update.pre_checkout_query) {
+            await answerPreCheckout(botToken, update.pre_checkout_query);
+          } else if (update.message?.successful_payment) {
+            await onTelegramPaid(botToken, update.message);
+          } else if (update.callback_query) {
             console.log(`[Telegram Update] Callback: ${update.callback_query.data} from ${update.callback_query.from?.first_name}`);
             await handleCallbackQuery(botToken, appUrl, update.callback_query);
           } else if (update.inline_query) {
@@ -253,6 +258,11 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
       paymentButtons.push([{ text: "🅿️ Payme orqali to'lash", url: paymeUrl }]);
     }
 
+    // Telegram invoice (bot ichida, faqat sozlangan bo'lsa)
+    if (isTelegramPaymentsConfigured()) {
+      paymentButtons.push([{ text: "💬 Telegram orqali to'lash", callback_data: `pay_tg_${order.id}` }]);
+    }
+
     // Karta orqali to'lov (qo'lda)
     paymentButtons.push([{ text: "🏦 Karta orqali o'tkazma (Chek bilan)", callback_data: `manual_pay_${order.id}` }]);
 
@@ -323,6 +333,12 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
         ]
       ]
     });
+  }
+
+  // Telegram invoice yuborish
+  if (data.startsWith('pay_tg_')) {
+    const r = await sendInvoice(botToken, chatId, data.replace('pay_tg_', ''), String(user.id));
+    return answerCallbackQuery(botToken, queryId, r.ok ? 'Hisob-faktura yuborildi' : (r.message || 'Xatolik'), !r.ok);
   }
 
   // 3. Tariflar ro'yxatini ko'rsatish
@@ -835,4 +851,17 @@ Faqat o'zingiz ochgan bo'lsangiz tasdiqlang. So'rov 5 daqiqa amal qiladi.`,
     `• /status — Shaxsiy hisob holati\n\n` +
     `Yoki HEMIS test Word (<b>.docx</b>) faylini shu yerga yuboring!`
   );
+}
+
+
+/** successful_payment: server tekshirib, buyurtmani yopadi va foydalanuvchiga xabar beradi. */
+async function onTelegramPaid(botToken: string, msg: any) {
+  const res = handleSuccessfulPayment(msg.from?.id, msg.successful_payment);
+  const chatId = msg.chat?.id ?? msg.from?.id;
+  if (!res.success) {
+    console.warn('[Telegram Payment] rad etildi:', res.message);
+    return sendTelegramMessage(botToken, chatId, `⚠️ To'lov qayta ishlanmadi: ${escapeHtml(res.message || 'xatolik')}. Savol bo'lsa administratorga murojaat qiling.`);
+  }
+  const plan = res.order ? PRICING_PLANS[res.order.plan] : null;
+  return sendTelegramMessage(botToken, chatId, `🎉 <b>To'lov qabul qilindi!</b>${plan ? `\nTarif: <b>${escapeHtml(plan.name)}</b> (${plan.durationDays} kun)` : ''}\n\nObunangiz faollashtirildi.`);
 }

@@ -7,6 +7,7 @@ import {
   approveManualOrder, 
   rejectManualOrder, 
   submitOrderProof,
+  recordPayment,
   addAuditLog
 } from '../../lib/db.ts';
 import { env } from '../../lib/env.ts';
@@ -89,8 +90,9 @@ export async function handleApproveManualPayment(
   const res = approveManualOrder(orderId, adminId, note);
   if (!res.success) return res;
 
-  // Audit log
+  // Audit log + to'lov yozuvi
   addAuditLog(adminId, 'approve_manual_payment', 'order', orderId, { note });
+  recordPayment({ orderId, userId: order.user_id, provider: 'manual', providerTxId: orderId, amountTiyin: Math.round(order.amount * 100), status: 'paid', raw: { approvedBy: adminId } });
 
   // Foydalanuvchiga xushxabar yuborish
   if (botToken && !order.user_id.startsWith('demo_')) {

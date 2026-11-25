@@ -87,3 +87,10 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - Promo: `percent/fixed` — buyurtma yaratishda narxdan ayriladi (minimal 1 000 so'm qoladi), ishlatilish to'lov MUVAFFAQIYATLI bo'lganda yoziladi; `free_days` — `/api/promos/redeem` orqali `activateSubscription(source=promo)`. Har foydalanuvchi har promokodni bir marta ishlatadi (`promo_redemptions`).
 - Dashboard: faol obunalar endi har foydalanuvchi uchun BITTA (eng yuqori) tarif bo'yicha sanaladi (avval qator soni edi). Yangi foydalanuvchi, daromad (bugun/7/30 kun), AI sarfi, kutilayotgan chek/shikoyat qo'shildi.
 - Ban: har so'rovda bazadan tekshiriladi (DEC-007), shu sababli eski token bilan ham darhol 403.
+
+## [DEC-013] v3/M3: To'lovlar
+- Provayder interfeysi `payments/providers.ts` (manual, payme, click, telegram); sozlanmagan provayder 503. Buyurtmani faqat server hodisasi "paid" qiladi (Click Complete, Payme PerformTransaction, Telegram successful_payment, admin tasdig'i). Barchasi `payments` jadvaliga yoziladi.
+- Click: HAR so'rovda avval imzo (avval `error<0` imzosiz holatni o'zgartira olardi), `merchant_prepare_id` imzoga kiradi (fallback olib tashlandi), Complete faqat oldingi Prepare bilan, service_id tekshiriladi; qayta Complete -4 va obunani uzaytirmaydi.
+- Payme: xato kodlari spetsifikatsiyaga (-31050 buyurtma yo'q, -31051 to'langan, -31099 band), xabarlar ru/uz/en; summa tiyinda; qaytarish (-2) buyurtmani `refunded` qiladi va obunani bekor qiladi.
+- Telegram invoice: UZS, summa tiyinda, pre_checkout va successful_payment da qayta tekshiruv (egasi, valyuta, summa); `TELEGRAM_PAYMENT_TOKEN` kerak.
+- Frontenddagi uydirma karta raqami va doim ko'rinadigan "demo" to'lov olib tashlandi.

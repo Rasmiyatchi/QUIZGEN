@@ -1,18 +1,21 @@
 /**
- * M3 — Click Shop API xizmati
- * 
- * Click orqali to'lovlarni qabul qilish, MD5 imzosini tekshirish,
- * Prepare va Complete so'rovlarini qayta ishlash.
+ * M3 — Click Shop API (Prepare / Complete), MD5 imzo.
+ *
+ * Xavfsizlik tartibi: HAR QANDAY so'rovda avval imzo tekshiriladi (imzosiz so'rov holatni o'zgartira olmaydi),
+ * keyin service_id, buyurtma, summa. Complete faqat oldin Prepare qilingan tranzaksiya uchun ishlaydi.
+ * Buyurtma FAQAT shu webhook (server) orqali "to'langan" bo'ladi.
  */
 import crypto from 'crypto';
-import { 
-  getOrder, 
-  completeOrder, 
-  saveClickTransaction, 
+import {
+  getOrder,
+  completeOrder,
+  saveClickTransaction,
   getClickTransaction,
   updateClickTransaction,
-  OrderRecord
+  recordPayment,
+  markPayment,
 } from '../../lib/db.ts';
+import { inTransaction } from '../../lib/entitlements.ts';
 
 export const CLICK_ERRORS = {
   SUCCESS: 0,
@@ -24,7 +27,7 @@ export const CLICK_ERRORS = {
   TRANSACTION_NOT_FOUND: -6,
   UPDATE_FAILED: -7,
   ERROR_IN_REQUEST: -8,
-  TRANSACTION_CANCELLED: -9
+  TRANSACTION_CANCELLED: -9,
 };
 
 export interface ClickRequestBody {
@@ -50,239 +53,134 @@ export interface ClickResponse {
   error_note: string;
 }
 
-/**
- * Click MD5 imzosini tekshirish
- */
-export function verifyClickSignature(body: ClickRequestBody, secretKey: string): boolean {
-  const {
-    click_trans_id,
-    service_id,
-    merchant_trans_id,
-    merchant_prepare_id,
-    amount,
-    action,
-    sign_time,
-    sign_string
-  } = body;
+function md5(s: string): string {
+  return crypto.createHash('md5').update(s).digest('hex');
+}
 
-  const actionNum = Number(action);
-
-  // Prepare: md5(click_trans_id + service_id + secret_key + merchant_trans_id + amount + action + sign_time)
-  // Complete: md5(click_trans_id + service_id + secret_key + merchant_trans_id + (merchant_prepare_id || '') + amount + action + sign_time)
-  let rawString = `${click_trans_id}${service_id}${secretKey}${merchant_trans_id}`;
-  if (actionNum === 1 && merchant_prepare_id !== undefined && merchant_prepare_id !== null && merchant_prepare_id !== '') {
-    rawString += `${merchant_prepare_id}`;
-  }
-  rawString += `${amount}${action}${sign_time}`;
-
-  const expectedHash = crypto.createHash('md5').update(rawString).digest('hex').toLowerCase();
-  
-  // Ba'zi hollarda merchant_prepare_id siz ham kelishi mumkin
-  if (expectedHash === sign_string?.toLowerCase()) {
-    return true;
-  }
-
-  // Muqobil tekshiruv (agar complete da merchant_prepare_id qo'shilmagan bo'lsa)
-  if (actionNum === 1) {
-    const fallbackRaw = `${click_trans_id}${service_id}${secretKey}${merchant_trans_id}${amount}${action}${sign_time}`;
-    const fallbackHash = crypto.createHash('md5').update(fallbackRaw).digest('hex').toLowerCase();
-    if (fallbackHash === sign_string?.toLowerCase()) {
-      return true;
-    }
-  }
-
-  return false;
+function safeEqHex(a: string, b: string): boolean {
+  const ba = Buffer.from(String(a || '').toLowerCase());
+  const bb = Buffer.from(String(b || '').toLowerCase());
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
 /**
- * Click Prepare so'rovini qayta ishlash (action = 0)
+ * Click MD5 imzosi:
+ *  Prepare : md5(click_trans_id + service_id + SECRET + merchant_trans_id + amount + action + sign_time)
+ *  Complete: md5(click_trans_id + service_id + SECRET + merchant_trans_id + merchant_prepare_id + amount + action + sign_time)
  */
-export function handleClickPrepare(body: ClickRequestBody, secretKey: string): ClickResponse {
-  const { click_trans_id, merchant_trans_id, amount, action, error } = body;
+export function verifyClickSignature(body: ClickRequestBody, secretKey: string): boolean {
+  if (!secretKey || !body) return false;
+  const { click_trans_id, service_id, merchant_trans_id, merchant_prepare_id, amount, action, sign_time, sign_string } = body;
+  const isComplete = Number(action) === 1;
+  const raw =
+    `${click_trans_id}${service_id}${secretKey}${merchant_trans_id}` +
+    `${isComplete ? (merchant_prepare_id ?? '') : ''}${amount}${action}${sign_time}`;
+  return safeEqHex(md5(raw), String(sign_string));
+}
 
-  // 1. Click tomonidan kelgan xatolik bormi?
-  if (Number(error) < 0) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: Number(error),
-      error_note: body.error_note || "Click tizimida xatolik"
-    };
+function fail(body: ClickRequestBody, error: number, note: string, extra: Partial<ClickResponse> = {}): ClickResponse {
+  return { click_trans_id: body?.click_trans_id, merchant_trans_id: body?.merchant_trans_id, ...extra, error, error_note: note };
+}
+
+function precheck(body: ClickRequestBody, secretKey: string, expectedServiceId?: string, expectedAction?: number) {
+  if (!body || body.click_trans_id === undefined || !body.merchant_trans_id || body.amount === undefined || body.sign_time === undefined) {
+    return fail(body, CLICK_ERRORS.ERROR_IN_REQUEST, "So'rovda xatolik (majburiy maydon yo'q)");
+  }
+  if (!verifyClickSignature(body, secretKey)) return fail(body, CLICK_ERRORS.SIGN_CHECK_FAILED, 'Imzo mos kelmadi (SIGN CHECK FAILED)');
+  if (expectedAction !== undefined && Number(body.action) !== expectedAction) return fail(body, CLICK_ERRORS.ACTION_NOT_FOUND, "Noma'lum amal (action)");
+  if (expectedServiceId && String(body.service_id) !== String(expectedServiceId)) return fail(body, CLICK_ERRORS.ERROR_IN_REQUEST, 'service_id mos kelmadi');
+  return null;
+}
+
+/** Prepare (action = 0) */
+export function handleClickPrepare(body: ClickRequestBody, secretKey: string, expectedServiceId?: string): ClickResponse {
+  const bad = precheck(body, secretKey, expectedServiceId, 0);
+  if (bad) return bad;
+
+  const clickTransId = String(body.click_trans_id);
+  const order = getOrder(body.merchant_trans_id);
+  if (!order) return fail(body, CLICK_ERRORS.ORDER_NOT_FOUND, 'Buyurtma topilmadi');
+
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || Math.abs(Number(order.amount) - amount) > 0.001) {
+    return fail(body, CLICK_ERRORS.INCORRECT_AMOUNT, "Summa noto'g'ri");
   }
 
-  // 2. Imzoni tekshirish
-  if (!verifyClickSignature(body, secretKey)) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.SIGN_CHECK_FAILED,
-      error_note: "Imzo mos kelmadi (Sign check failed)"
-    };
+  // Takroriy Prepare (Click qayta yuborishi mumkin) — idempotent
+  const existing = getClickTransaction(clickTransId);
+  if (existing) {
+    if (existing.status === 'cancelled') return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, 'Tranzaksiya bekor qilingan');
+    if (existing.status === 'complete') return fail(body, CLICK_ERRORS.ALREADY_PAID, "Allaqachon to'langan");
+    return { click_trans_id: body.click_trans_id, merchant_trans_id: body.merchant_trans_id, merchant_prepare_id: clickTransId, error: 0, error_note: 'Success' };
   }
 
-  // 3. Buyurtma mavjudligini tekshirish
-  const order = getOrder(merchant_trans_id);
-  if (!order) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.ORDER_NOT_FOUND,
-      error_note: "Buyurtma topilmadi"
-    };
-  }
+  if (order.status === 'completed') return fail(body, CLICK_ERRORS.ALREADY_PAID, "Buyurtma allaqachon to'langan");
+  if (order.status === 'cancelled' || order.status === 'refunded') return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, 'Buyurtma bekor qilingan');
 
-  // 4. Buyurtma holati tekshiruvi (Idempotentlik: agar allaqachon to'langan bo'lsa)
-  if (order.status === 'completed') {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      merchant_prepare_id: click_trans_id,
-      error: CLICK_ERRORS.ALREADY_PAID,
-      error_note: "Buyurtma allaqachon to'langan"
-    };
-  }
-
-  if (order.status === 'cancelled') {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.TRANSACTION_CANCELLED,
-      error_note: "Buyurtma bekor qilingan"
-    };
-  }
-
-  // 5. Narx (summa) to'g'riligini tekshirish
-  const orderAmount = Number(order.amount);
-  const clickAmount = Number(amount);
-  if (Math.abs(orderAmount - clickAmount) > 0.01) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.INCORRECT_AMOUNT,
-      error_note: `Summa mos kelmadi. Kutilgan: ${orderAmount}, Kelgan: ${clickAmount}`
-    };
-  }
-
-  // 6. Tranzaksiyani saqlash
   saveClickTransaction({
-    click_trans_id: String(click_trans_id),
+    click_trans_id: clickTransId,
     service_id: Number(body.service_id),
     click_paydoc_id: body.click_paydoc_id ? String(body.click_paydoc_id) : undefined,
-    merchant_trans_id,
-    amount: clickAmount,
+    merchant_trans_id: body.merchant_trans_id,
+    amount,
     action: 0,
     error: 0,
     sign_time: body.sign_time,
-    status: 'prepare'
+    status: 'prepare',
   });
+  recordPayment({ orderId: order.id, userId: order.user_id, provider: 'click', providerTxId: clickTransId, amountTiyin: Math.round(amount * 100), status: 'created' });
 
-  return {
-    click_trans_id,
-    merchant_trans_id,
-    merchant_prepare_id: click_trans_id,
-    error: CLICK_ERRORS.SUCCESS,
-    error_note: "Success"
-  };
+  return { click_trans_id: body.click_trans_id, merchant_trans_id: body.merchant_trans_id, merchant_prepare_id: clickTransId, error: 0, error_note: 'Success' };
 }
 
-/**
- * Click Complete so'rovini qayta ishlash (action = 1)
- */
-export function handleClickComplete(body: ClickRequestBody, secretKey: string): ClickResponse {
-  const { click_trans_id, merchant_trans_id, merchant_prepare_id, amount, error } = body;
+/** Complete (action = 1) */
+export function handleClickComplete(body: ClickRequestBody, secretKey: string, expectedServiceId?: string): ClickResponse {
+  const bad = precheck(body, secretKey, expectedServiceId, 1);
+  if (bad) return bad;
 
-  // 1. Click xatoligi tekshiruvi
-  if (Number(error) < 0) {
-    // Agar to'lov bekor qilingan bo'lsa
-    updateClickTransaction(String(click_trans_id), { status: 'cancelled', error: Number(error), error_note: body.error_note });
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: Number(error),
-      error_note: body.error_note || "To'lov rad etildi"
-    };
+  const clickTransId = String(body.click_trans_id);
+  const tx = getClickTransaction(clickTransId);
+  if (!tx) return fail(body, CLICK_ERRORS.TRANSACTION_NOT_FOUND, 'Tranzaksiya topilmadi (Prepare bajarilmagan)');
+  if (String(body.merchant_prepare_id ?? '') !== clickTransId) return fail(body, CLICK_ERRORS.TRANSACTION_NOT_FOUND, 'merchant_prepare_id mos kelmadi');
+  if (tx.merchant_trans_id !== body.merchant_trans_id) return fail(body, CLICK_ERRORS.ORDER_NOT_FOUND, 'Buyurtma mos kelmadi');
+
+  const order = getOrder(body.merchant_trans_id);
+  if (!order) return fail(body, CLICK_ERRORS.ORDER_NOT_FOUND, 'Buyurtma topilmadi');
+
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || Math.abs(Number(order.amount) - amount) > 0.001 || Math.abs(Number(tx.amount) - amount) > 0.001) {
+    return fail(body, CLICK_ERRORS.INCORRECT_AMOUNT, "Summa noto'g'ri");
   }
 
-  // 2. Imzoni tekshirish
-  if (!verifyClickSignature(body, secretKey)) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.SIGN_CHECK_FAILED,
-      error_note: "Imzo mos kelmadi (Sign check failed)"
-    };
+  // Click o'zi xato bilan bekor qilmoqda (to'lov o'tmadi)
+  if (Number(body.error) < 0) {
+    if (tx.status !== 'complete') {
+      updateClickTransaction(clickTransId, { status: 'cancelled', error: Number(body.error), error_note: body.error_note ?? null } as any);
+      markPayment('click', clickTransId, 'cancelled');
+    }
+    return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, body.error_note || 'Tranzaksiya bekor qilindi');
   }
 
-  // 3. Buyurtma mavjudligi
-  const order = getOrder(merchant_trans_id);
-  if (!order) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.ORDER_NOT_FOUND,
-      error_note: "Buyurtma topilmadi"
-    };
+  if (tx.status === 'cancelled') return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, 'Tranzaksiya bekor qilingan');
+  if (tx.status === 'complete' || order.status === 'completed') {
+    // Idempotent: Click qayta yuborsa — muvaffaqiyat, obuna QAYTA uzaytirilmaydi
+    return { click_trans_id: body.click_trans_id, merchant_trans_id: body.merchant_trans_id, merchant_confirm_id: clickTransId, error: CLICK_ERRORS.ALREADY_PAID, error_note: "Allaqachon to'langan" };
   }
 
-  // 4. Idempotentlik tekshiruvi: Agar allaqachon to'langan bo'lsa muvaffaqiyatli deb qaytaramiz
-  if (order.status === 'completed') {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      merchant_confirm_id: click_trans_id,
-      error: CLICK_ERRORS.SUCCESS,
-      error_note: "Already completed"
-    };
-  }
-
-  // 5. Summani tekshirish
-  const orderAmount = Number(order.amount);
-  const clickAmount = Number(amount);
-  if (Math.abs(orderAmount - clickAmount) > 0.01) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.INCORRECT_AMOUNT,
-      error_note: "Summa mos kelmadi"
-    };
-  }
-
-  // 6. Buyurtmani bajarish va obunani faollashtirish
-  const compResult = completeOrder(merchant_trans_id, 'click');
-  if (!compResult.success) {
-    return {
-      click_trans_id,
-      merchant_trans_id,
-      error: CLICK_ERRORS.UPDATE_FAILED,
-      error_note: compResult.message || "Buyurtmani yangilashda xatolik"
-    };
-  }
-
-  // 7. Click tranzaksiya holatini yangilash
-  saveClickTransaction({
-    click_trans_id: String(click_trans_id),
-    service_id: Number(body.service_id),
-    click_paydoc_id: body.click_paydoc_id ? String(body.click_paydoc_id) : undefined,
-    merchant_trans_id,
-    amount: clickAmount,
-    action: 1,
-    error: 0,
-    sign_time: body.sign_time,
-    status: 'complete'
+  const done = inTransaction(() => {
+    const r = completeOrder(order.id, 'click');
+    if (r.success) {
+      updateClickTransaction(clickTransId, { status: 'complete', action: 1, error: 0 });
+      markPayment('click', clickTransId, 'paid');
+    }
+    return r;
   });
+  if (!done.success) return fail(body, CLICK_ERRORS.UPDATE_FAILED, done.message || 'Buyurtmani yangilab bo\'lmadi');
 
-  return {
-    click_trans_id,
-    merchant_trans_id,
-    merchant_confirm_id: click_trans_id,
-    error: CLICK_ERRORS.SUCCESS,
-    error_note: "Success"
-  };
+  return { click_trans_id: body.click_trans_id, merchant_trans_id: body.merchant_trans_id, merchant_confirm_id: clickTransId, error: 0, error_note: 'Success' };
 }
 
-/**
- * Click to'lov havolasini generatsiya qilish
- */
+/** Click to'lov havolasi */
 export function generateClickPaymentUrl(options: {
   serviceId: string | number;
   merchantId: string | number;
@@ -296,9 +194,6 @@ export function generateClickPaymentUrl(options: {
   url.searchParams.set('merchant_id', String(merchantId));
   url.searchParams.set('amount', String(amount));
   url.searchParams.set('transaction_param', orderId);
-  if (returnUrl) {
-    url.searchParams.set('return_url', returnUrl);
-  }
+  if (returnUrl) url.searchParams.set('return_url', returnUrl);
   return url.toString();
 }
-

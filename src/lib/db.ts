@@ -31,7 +31,7 @@ export interface OrderRecord {
   user_id: string;
   plan: 'start' | 'pro' | 'master';
   amount: number;
-  status: 'pending' | 'pending_review' | 'completed' | 'cancelled';
+  status: 'pending' | 'pending_review' | 'completed' | 'cancelled' | 'refunded';
   payment_method: 'click' | 'payme' | 'telegram' | 'manual' | 'demo';
   proof_image?: string;
   admin_note?: string;
@@ -1804,4 +1804,30 @@ export function updatePromoCode(id: string, patch: { isActive?: boolean; maxUses
   if (!sets.length) return false;
   vals.push(id);
   return Number(dbInstance.prepare(`UPDATE promo_codes SET ${sets.join(', ')} WHERE id = ?`).run(...vals).changes) > 0;
+}
+
+
+/** To'lov hodisasini `payments` jadvaliga yozadi (audit/solishtirish uchun). Dublikat (provider, tx) e'tiborsiz. */
+export function recordPayment(data: {
+  orderId: string;
+  userId: string;
+  provider: 'click' | 'payme' | 'telegram' | 'manual';
+  providerTxId?: string | null;
+  amountTiyin: number;
+  status: 'created' | 'paid' | 'cancelled' | 'refunded' | 'failed';
+  raw?: unknown;
+}): void {
+  dbInstance.prepare(`
+    INSERT OR IGNORE INTO payments (id, order_id, user_id, provider, provider_tx_id, amount_tiyin, status, raw)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(crypto.randomUUID(), data.orderId, data.userId, data.provider, data.providerTxId ?? null, data.amountTiyin, data.status,
+    data.raw === undefined ? null : JSON.stringify(data.raw).slice(0, 4000));
+}
+
+export function markPayment(provider: string, providerTxId: string, status: string): void {
+  dbInstance.prepare('UPDATE payments SET status = ? WHERE provider = ? AND provider_tx_id = ?').run(status, provider, providerTxId);
+}
+
+export function markOrderRefunded(orderId: string): boolean {
+  return Number(dbInstance.prepare(`UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'completed'`).run(orderId).changes) === 1;
 }
