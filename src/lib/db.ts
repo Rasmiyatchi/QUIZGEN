@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { activateSubscription } from './entitlements.ts';
+import { activateSubscription, cancelSubscription, getSubscriptionStatus, inTransaction } from './entitlements.ts';
+import { PRICING_PLANS } from './plan-defaults.ts';
+import { runMigrations } from './migrations.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -125,7 +127,6 @@ export interface AttemptRecord {
 }
 
 let dbInstance: any = null;
-let useJsonFallback = false;
 
 export function getDatabase() {
   return dbInstance;
@@ -136,26 +137,7 @@ export function generateId(): string {
 }
 
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), 'data');
-const JSON_DB_FILE = path.join(DATA_DIR, 'quizgen_store.json');
 const SQLITE_DB_FILE = path.join(DATA_DIR, 'quizgen.db');
-
-interface JsonStore {
-  users: Record<string, UserRecord>;
-  quizzes: Record<string, QuizRecord>;
-  questions: Record<string, QuestionRecord[]>;
-  attempts: Record<string, AttemptRecord>;
-  orders: Record<string, OrderRecord>;
-  authTokens: Record<string, AuthTokenRecord>;
-}
-
-let memoryStore: JsonStore = {
-  users: {},
-  quizzes: {},
-  questions: {},
-  attempts: {},
-  orders: {},
-  authTokens: {}
-};
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -163,348 +145,29 @@ function ensureDataDir() {
   }
 }
 
-function loadJsonStore() {
-  try {
-    ensureDataDir();
-    if (fs.existsSync(JSON_DB_FILE)) {
-      const content = fs.readFileSync(JSON_DB_FILE, 'utf8');
-      memoryStore = JSON.parse(content);
-    }
-  } catch (err) {
-    console.warn("JSON store load error:", err);
-  }
-}
-
-function saveJsonStore() {
-  try {
-    ensureDataDir();
-    fs.writeFileSync(JSON_DB_FILE, JSON.stringify(memoryStore, null, 2), 'utf8');
-  } catch (err) {
-    console.warn("JSON store save error:", err);
-  }
-}
-
-// Database inicializatsiyasi
+// Database inicializatsiyasi (SQLite + versiyalangan migratsiyalar). JSON fallback yo'q: baza ochilmasa server ishga tushmaydi.
 export function initDatabase() {
+  if (dbInstance) return dbInstance;
   ensureDataDir();
 
-  try {
-    const { DatabaseSync } = require('node:sqlite');
-    dbInstance = new DatabaseSync(SQLITE_DB_FILE);
+  const { DatabaseSync } = require('node:sqlite');
+  dbInstance = new DatabaseSync(SQLITE_DB_FILE);
 
-    // WAL rejimi va busy_timeout bir nechta ulanishlar bloklanishini oldini oladi
-    dbInstance.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA busy_timeout = 5000;
-    `);
+  // WAL rejimi, tashqi kalitlar va busy_timeout
+  dbInstance.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA foreign_keys = ON;
+  `);
 
-    dbInstance.exec(`
-      CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        first_name TEXT NOT NULL,
-        last_name TEXT,
-        username TEXT,
-        photo_url TEXT,
-        role TEXT DEFAULT 'student',
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS quizzes (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        subject TEXT DEFAULT 'Umumiy',
-        source_type TEXT DEFAULT 'hemis',
-        total_questions INTEGER DEFAULT 0,
-        time_limit_minutes INTEGER DEFAULT 0,
-        is_public INTEGER DEFAULT 1,
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (user_id) REFERENCES users(id)
-      );
-
-      CREATE TABLE IF NOT EXISTS questions (
-        id TEXT PRIMARY KEY,
-        quiz_id TEXT NOT NULL,
-        question_text TEXT NOT NULL,
-        options TEXT NOT NULL,
-        correct_answer INTEGER NOT NULL,
-        explanation TEXT,
-        order_num INTEGER DEFAULT 0,
-        FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
-      );
-
-      CREATE TABLE IF NOT EXISTS attempts (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        quiz_id TEXT NOT NULL,
-        score INTEGER NOT NULL,
-        total INTEGER NOT NULL,
-        percentage REAL NOT NULL,
-        time_spent_seconds INTEGER DEFAULT 0,
-        answers_given TEXT NOT NULL,
-        mode TEXT DEFAULT 'exam',
-        status TEXT DEFAULT 'completed',
-        started_at TEXT DEFAULT (datetime('now')),
-        deadline_at TEXT DEFAULT NULL,
-        question_order TEXT DEFAULT NULL,
-        wrong_questions TEXT DEFAULT NULL,
-        completed_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (user_id) REFERENCES users(id),
-        FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
-      );
-
-      CREATE TABLE IF NOT EXISTS orders (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        plan TEXT NOT NULL,
-        amount INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        payment_method TEXT NOT NULL DEFAULT 'demo',
-        created_at TEXT DEFAULT (datetime('now')),
-        completed_at TEXT
-      );
-
-      CREATE TABLE IF NOT EXISTS auth_tokens (
-        token TEXT PRIMARY KEY,
-        secret_hash TEXT,
-        user_id TEXT,
-        status TEXT NOT NULL DEFAULT 'pending',
-        user_data TEXT,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS plans (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT,
-        price_tiyin INTEGER NOT NULL,
-        duration_days INTEGER NOT NULL,
-        entitlements TEXT NOT NULL,
-        is_active INTEGER DEFAULT 1,
-        is_public INTEGER DEFAULT 1,
-        sort INTEGER DEFAULT 0
-      );
-
-      CREATE TABLE IF NOT EXISTS saved_quizzes (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        quiz_id TEXT NOT NULL,
-        folder_id TEXT DEFAULT NULL,
-        created_at TEXT DEFAULT (datetime('now')),
-        UNIQUE(user_id, quiz_id),
-        FOREIGN KEY (user_id) REFERENCES users(id),
-        FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
-      );
-
-      CREATE TABLE IF NOT EXISTS library_folders (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        color TEXT DEFAULT '#3b82f6',
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (user_id) REFERENCES users(id)
-      );
-
-      CREATE TABLE IF NOT EXISTS quiz_reports (
-        id TEXT PRIMARY KEY,
-        reporter_id TEXT NOT NULL,
-        quiz_id TEXT NOT NULL,
-        reason TEXT NOT NULL,
-        status TEXT DEFAULT 'pending',
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
-      );
-
-      CREATE TABLE IF NOT EXISTS subscriptions (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        plan_id TEXT NOT NULL,
-        starts_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'active',
-        source TEXT NOT NULL DEFAULT 'payment',
-        order_id TEXT,
-        granted_by TEXT,
-        note TEXT,
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS usage_counters (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        feature TEXT NOT NULL,
-        day TEXT NOT NULL,
-        count INTEGER NOT NULL DEFAULT 0,
-        UNIQUE(user_id, feature, day)
-      );
-
-      CREATE TABLE IF NOT EXISTS audit_log (
-        id TEXT PRIMARY KEY,
-        actor_id TEXT,
-        action TEXT NOT NULL,
-        target_type TEXT,
-        target_id TEXT,
-        details TEXT,
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS payme_transactions (
-        id TEXT PRIMARY KEY,
-        order_id TEXT NOT NULL,
-        state INTEGER NOT NULL DEFAULT 1,
-        amount INTEGER NOT NULL,
-        create_time INTEGER NOT NULL,
-        perform_time INTEGER DEFAULT 0,
-        cancel_time INTEGER DEFAULT 0,
-        reason INTEGER,
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (order_id) REFERENCES orders(id)
-      );
-
-      CREATE TABLE IF NOT EXISTS click_transactions (
-        click_trans_id TEXT PRIMARY KEY,
-        service_id INTEGER NOT NULL,
-        click_paydoc_id TEXT,
-        merchant_trans_id TEXT NOT NULL,
-        amount REAL NOT NULL,
-        action INTEGER NOT NULL,
-        error INTEGER DEFAULT 0,
-        error_note TEXT,
-        sign_time TEXT,
-        status TEXT NOT NULL DEFAULT 'prepare',
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS broadcasts (
-        id TEXT PRIMARY KEY,
-        admin_id TEXT NOT NULL,
-        message TEXT NOT NULL,
-        segment TEXT NOT NULL DEFAULT 'all',
-        status TEXT NOT NULL DEFAULT 'completed',
-        total_count INTEGER NOT NULL DEFAULT 0,
-        sent_count INTEGER NOT NULL DEFAULT 0,
-        failed_count INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT DEFAULT (datetime('now')),
-        completed_at TEXT DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS promo_codes (
-        id TEXT PRIMARY KEY,
-        code TEXT UNIQUE NOT NULL,
-        type TEXT NOT NULL DEFAULT 'percent',
-        value REAL NOT NULL DEFAULT 10,
-        plan_id TEXT DEFAULT NULL,
-        max_uses INTEGER NOT NULL DEFAULT 100,
-        current_uses INTEGER NOT NULL DEFAULT 0,
-        expires_at INTEGER DEFAULT 0,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-    `);
-
-    // Foydalanuvchilar jadvaliga obuna ustunlarini qo'shish (agar bo'lmasa)
-    const userCols = [
-      'subscription_plan TEXT DEFAULT "free"',
-      'subscription_expires_at INTEGER DEFAULT 0',
-      'ai_tests_today INTEGER DEFAULT 0',
-      'last_ai_date TEXT DEFAULT ""',
-      'is_banned INTEGER DEFAULT 0',
-      'ban_reason TEXT DEFAULT NULL'
-    ];
-    for (const col of userCols) {
-      try {
-        dbInstance.exec(`ALTER TABLE users ADD COLUMN ${col}`);
-      } catch (e) {
-        // Ustun allaqachon mavjud bo'lsa xatolik e'tiborga olinmaydi
-      }
-    }
-
-    // Buyurtmalar jadvaliga chek/moderatsiya ustunlarini qo'shish (agar bo'lmasa)
-    const orderCols = [
-      'proof_image TEXT DEFAULT NULL',
-      'admin_note TEXT DEFAULT NULL',
-      'reviewed_by TEXT DEFAULT NULL',
-      'reviewed_at TEXT DEFAULT NULL'
-    ];
-    for (const col of orderCols) {
-      try {
-        dbInstance.exec(`ALTER TABLE orders ADD COLUMN ${col}`);
-      } catch (e) {}
-    }
-
-    // Urinishlar jadvaliga rejim, holat va taymer ustunlarini qo'shish (M5)
-    const attemptCols = [
-      'mode TEXT DEFAULT "exam"',
-      'status TEXT DEFAULT "completed"',
-      'started_at TEXT DEFAULT NULL',
-      'deadline_at TEXT DEFAULT NULL',
-      'question_order TEXT DEFAULT NULL',
-      'wrong_questions TEXT DEFAULT NULL'
-    ];
-    for (const col of attemptCols) {
-      try {
-        dbInstance.exec(`ALTER TABLE attempts ADD COLUMN ${col}`);
-      } catch (e) {}
-    }
-
-    // Foydalanuvchilarga streak va XP ustunlarini qo'shish (M5)
-    const gamificationCols = [
-      'streak_days INTEGER DEFAULT 0',
-      'streak_updated_on TEXT DEFAULT NULL',
-      'xp INTEGER DEFAULT 0'
-    ];
-    for (const col of gamificationCols) {
-      try {
-        dbInstance.exec(`ALTER TABLE users ADD COLUMN ${col}`);
-      } catch (e) {}
-    }
-
-    // Testlar jadvaliga slug, visibility, category, views ustunlarini qo'shish (M6)
-    const quizCols = [
-      'slug TEXT DEFAULT NULL',
-      'visibility TEXT DEFAULT "public"',
-      'status TEXT DEFAULT "published"',
-      'category TEXT DEFAULT "Umumiy"',
-      'views_count INTEGER DEFAULT 0',
-      'forked_from TEXT DEFAULT NULL',
-      'is_featured INTEGER DEFAULT 0'
-    ];
-    for (const col of quizCols) {
-      try {
-        dbInstance.exec(`ALTER TABLE quizzes ADD COLUMN ${col}`);
-      } catch (e) {}
-    }
-
-    try {
-      dbInstance.exec(`ALTER TABLE auth_tokens ADD COLUMN secret_hash TEXT`);
-    } catch (e) {}
-
-    try {
-      dbInstance.exec(`ALTER TABLE library_folders ADD COLUMN color TEXT DEFAULT '#3b82f6'`);
-    } catch (e) {}
-
-    console.log("SQLite ma'lumotlar bazasi muvaffaqiyatli ulandi: " + SQLITE_DB_FILE);
-  } catch (err) {
-    console.warn("node:sqlite xatosi, JSON fallback faollashtirildi:", err);
-    useJsonFallback = true;
-    loadJsonStore();
-  }
+  const { applied } = runMigrations(dbInstance);
+  if (applied.length) console.log(`Migratsiyalar qo'llandi: ${applied.join(', ')}`);
+  console.log("SQLite ma'lumotlar bazasi muvaffaqiyatli ulandi: " + SQLITE_DB_FILE);
+  return dbInstance;
 }
 
 // 1. FOYDALANUVCHILAR (Users)
 export function upsertUser(user: UserRecord): UserRecord {
-  if (useJsonFallback || !dbInstance) {
-    const existing: Partial<UserRecord> = memoryStore.users[user.id] || {};
-    const updated: UserRecord = {
-      ...existing,
-      ...user,
-      created_at: existing.created_at || new Date().toISOString()
-    };
-    memoryStore.users[user.id] = updated;
-    saveJsonStore();
-    return updated;
-  }
 
   const stmt = dbInstance.prepare(`
     INSERT INTO users (id, first_name, last_name, username, photo_url, role, created_at)
@@ -528,9 +191,6 @@ export function upsertUser(user: UserRecord): UserRecord {
 }
 
 export function getUser(id: string): UserRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.users[id] || null;
-  }
   const row = dbInstance.prepare('SELECT * FROM users WHERE id = ?').get(id);
   return (row as UserRecord) || null;
 }
@@ -554,25 +214,6 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
   const category = quiz.category || quiz.subject || 'Umumiy';
   const visibility = quiz.visibility || (quiz.is_public === 0 ? 'private' : 'public');
 
-  if (useJsonFallback || !dbInstance) {
-    const record: QuizRecord = {
-      ...quiz,
-      id: quizId,
-      slug,
-      category,
-      visibility,
-      total_questions: questions.length,
-      created_at: now
-    };
-    memoryStore.quizzes[quizId] = record;
-    memoryStore.questions[quizId] = questions.map((q, idx) => ({
-      ...q,
-      order_num: idx,
-      quiz_id: quizId
-    }));
-    saveJsonStore();
-    return { ...record, questions };
-  }
 
   const insertQuiz = dbInstance.prepare(`
     INSERT INTO quizzes (
@@ -621,14 +262,6 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
 }
 
 export function getQuiz(id: string): QuizRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    const q = memoryStore.quizzes[id];
-    if (!q) return null;
-    return {
-      ...q,
-      questions: memoryStore.questions[id] || []
-    };
-  }
 
   const quiz = dbInstance.prepare('SELECT * FROM quizzes WHERE id = ?').get(id) as QuizRecord;
   if (!quiz) return null;
@@ -652,9 +285,6 @@ export function getQuiz(id: string): QuizRecord | null {
 
 // Testdagi savollarni alohida olish (quiz bilan birgalikda emas)
 export function getQuizQuestions(quizId: string): QuestionRecord[] {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.questions[quizId] || [];
-  }
 
   const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_num ASC').all(quizId) as any[];
   return rows.map(r => ({
@@ -669,22 +299,12 @@ export function getQuizQuestions(quizId: string): QuestionRecord[] {
 }
 
 export function getUserQuizzes(userId: string): QuizRecord[] {
-  if (useJsonFallback || !dbInstance) {
-    return Object.values(memoryStore.quizzes)
-      .filter(q => q.user_id === userId)
-      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-  }
 
   const rows = dbInstance.prepare('SELECT * FROM quizzes WHERE user_id = ? ORDER BY created_at DESC').all(userId) as QuizRecord[];
   return rows;
 }
 
 export function getPublicQuizzes(limit = 20): QuizRecord[] {
-  if (useJsonFallback || !dbInstance) {
-    return Object.values(memoryStore.quizzes)
-      .filter(q => q.is_public === 1)
-      .slice(0, limit);
-  }
 
   const rows = dbInstance.prepare('SELECT * FROM quizzes WHERE is_public = 1 ORDER BY created_at DESC LIMIT ?').all(limit) as QuizRecord[];
   return rows;
@@ -694,18 +314,6 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
   const existing = getQuiz(id);
   if (!existing) return null;
 
-  if (useJsonFallback || !dbInstance) {
-    memoryStore.quizzes[id] = {
-      ...existing,
-      ...quizData,
-      total_questions: questions ? questions.length : existing.total_questions
-    };
-    if (questions) {
-      memoryStore.questions[id] = questions;
-    }
-    saveJsonStore();
-    return getQuiz(id);
-  }
 
   if (quizData.title || quizData.subject || quizData.time_limit_minutes !== undefined) {
     dbInstance.prepare(`
@@ -752,16 +360,6 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
 }
 
 export function deleteQuiz(id: string, userId: string): boolean {
-  if (useJsonFallback || !dbInstance) {
-    const q = memoryStore.quizzes[id];
-    if (q && q.user_id === userId) {
-      delete memoryStore.quizzes[id];
-      delete memoryStore.questions[id];
-      saveJsonStore();
-      return true;
-    }
-    return false;
-  }
 
   const result = dbInstance.prepare('DELETE FROM quizzes WHERE id = ? AND user_id = ?').run(id, userId);
   dbInstance.prepare('DELETE FROM questions WHERE quiz_id = ?').run(id);
@@ -774,18 +372,15 @@ export function deleteQuiz(id: string, userId: string): boolean {
 
 // 1. Kutubxonaga saqlash
 export function saveQuizToLibrary(userId: string, quizId: string, folderId?: string): { success: boolean; message?: string } {
-  if (useJsonFallback || !dbInstance) {
-    return { success: true };
-  }
 
   // Allaqachon saqlanganmi?
-  const existing = dbInstance.prepare('SELECT id FROM saved_quizzes WHERE user_id = ? AND quiz_id = ?').get(userId, quizId);
+  const existing = dbInstance.prepare('SELECT id FROM library WHERE user_id = ? AND quiz_id = ?').get(userId, quizId);
   if (existing) {
     return { success: true, message: "Test allaqachon kutubxonangizda mavjud." };
   }
 
   // Saqlash limiti (Tarif bo'yicha)
-  const countRow = dbInstance.prepare('SELECT COUNT(*) as count FROM saved_quizzes WHERE user_id = ?').get(userId) as any;
+  const countRow = dbInstance.prepare('SELECT COUNT(*) as count FROM library WHERE user_id = ?').get(userId) as any;
   const currentCount = countRow ? countRow.count : 0;
   
   const user = getUser(userId);
@@ -804,7 +399,7 @@ export function saveQuizToLibrary(userId: string, quizId: string, folderId?: str
 
   const id = generateId();
   dbInstance.prepare(`
-    INSERT INTO saved_quizzes (id, user_id, quiz_id, folder_id, created_at)
+    INSERT INTO library (id, user_id, quiz_id, folder_id, created_at)
     VALUES (?, ?, ?, ?, datetime('now'))
   `).run(id, userId, quizId, folderId || null);
 
@@ -813,21 +408,18 @@ export function saveQuizToLibrary(userId: string, quizId: string, folderId?: str
 
 // 2. Kutubxonadan olib tashlash
 export function removeQuizFromLibrary(userId: string, quizId: string): boolean {
-  if (useJsonFallback || !dbInstance) return true;
-  const res = dbInstance.prepare('DELETE FROM saved_quizzes WHERE user_id = ? AND quiz_id = ?').run(userId, quizId);
+  const res = dbInstance.prepare('DELETE FROM library WHERE user_id = ? AND quiz_id = ?').run(userId, quizId);
   return res.changes > 0;
 }
 
 // 3. Test foydalanuvchi tomonidan saqlanganmi tekshirish
 export function isQuizSavedByUser(userId: string, quizId: string): boolean {
-  if (useJsonFallback || !dbInstance) return false;
-  const row = dbInstance.prepare('SELECT id FROM saved_quizzes WHERE user_id = ? AND quiz_id = ?').get(userId, quizId);
+  const row = dbInstance.prepare('SELECT id FROM library WHERE user_id = ? AND quiz_id = ?').get(userId, quizId);
   return Boolean(row);
 }
 
 // 4. Foydalanuvchi saqlagan barcha testlar
 export function getUserSavedQuizzes(userId: string): any[] {
-  if (useJsonFallback || !dbInstance) return [];
   const rows = dbInstance.prepare(`
     SELECT s.id as save_id, s.folder_id, s.created_at as saved_at,
            q.id, q.title, q.subject, q.category, q.total_questions, q.time_limit_minutes,
@@ -835,7 +427,7 @@ export function getUserSavedQuizzes(userId: string): any[] {
            u.first_name as author_name, u.username as author_username,
            f.name as folder_name,
            (SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id) as attempts_count
-    FROM saved_quizzes s
+    FROM library s
     JOIN quizzes q ON s.quiz_id = q.id
     LEFT JOIN users u ON q.user_id = u.id
     LEFT JOIN library_folders f ON s.folder_id = f.id
@@ -854,9 +446,6 @@ export function searchPublicQuizzes(params: {
   limit?: number;
   offset?: number;
 }): any[] {
-  if (useJsonFallback || !dbInstance) {
-    return Object.values(memoryStore.quizzes).filter(q => q.is_public === 1);
-  }
 
   const limit = params.limit || 20;
   const offset = params.offset || 0;
@@ -904,7 +493,6 @@ export function searchPublicQuizzes(params: {
 
 // 6. Tanlangan (Featured) testlar
 export function getFeaturedQuizzes(limit = 6): any[] {
-  if (useJsonFallback || !dbInstance) return [];
   const rows = dbInstance.prepare(`
     SELECT q.*, u.first_name as author_name,
            (SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id) as attempts_count
@@ -921,9 +509,6 @@ export function getFeaturedQuizzes(limit = 6): any[] {
 
 // 7. Slug yoki ID bo'yicha testni olish
 export function getQuizBySlug(slugOrId: string): QuizRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.quizzes[slugOrId] || null;
-  }
 
   let quiz = dbInstance.prepare(`
     SELECT q.*, u.first_name as author_name, u.username as author_username
@@ -1010,7 +595,6 @@ export function forkQuiz(arg1: string, arg2: string): QuizRecord | null {
 
 // 9. Shikoyat qilish (Report) — 5 ta shikoyatdan so'ng test avtomatik yashiriladi
 export function reportQuiz(arg1: string, arg2: string, reason: string, details?: string): { success: boolean; hidden: boolean } {
-  if (useJsonFallback || !dbInstance) return { success: true, hidden: false };
 
   const q1 = getQuiz(arg1);
   const q2 = getQuiz(arg2);
@@ -1045,7 +629,6 @@ export function reportQuiz(arg1: string, arg2: string, reason: string, details?:
 
 // 10. Papkalar boshqaruvi
 export function createLibraryFolder(userId: string, name: string, color = '#3b82f6'): any {
-  if (useJsonFallback || !dbInstance) return { id: generateId(), user_id: userId, name, color };
   const id = generateId();
   try {
     dbInstance.prepare(`
@@ -1062,18 +645,16 @@ export function createLibraryFolder(userId: string, name: string, color = '#3b82
 }
 
 export function getUserLibraryFolders(userId: string): any[] {
-  if (useJsonFallback || !dbInstance) return [];
   return dbInstance.prepare('SELECT * FROM library_folders WHERE user_id = ? ORDER BY created_at ASC').all(userId) as any[];
 }
 
 export function deleteLibraryFolder(arg1: string, arg2: string): boolean {
-  if (useJsonFallback || !dbInstance) return true;
   const stmt = dbInstance.prepare(`
     DELETE FROM library_folders 
     WHERE (user_id = ? AND id = ?) OR (id = ? AND user_id = ?)
   `);
   dbInstance.prepare(`
-    UPDATE saved_quizzes SET folder_id = NULL 
+    UPDATE library SET folder_id = NULL 
     WHERE folder_id = ? OR folder_id = ?
   `).run(arg1, arg2);
   const res = stmt.run(arg1, arg2, arg1, arg2);
@@ -1086,20 +667,6 @@ export function saveAttempt(attempt: AttemptRecord): AttemptRecord {
   const mode = attempt.mode || 'exam';
   const status = attempt.status || 'completed';
 
-  if (useJsonFallback || !dbInstance) {
-    const q = memoryStore.quizzes[attempt.quiz_id];
-    const record: AttemptRecord = {
-      ...attempt,
-      id: attemptId,
-      mode,
-      status,
-      quiz_title: q ? q.title : undefined,
-      completed_at: attempt.completed_at || new Date().toISOString()
-    };
-    memoryStore.attempts[attemptId] = record;
-    saveJsonStore();
-    return record;
-  }
 
   const stmt = dbInstance.prepare(`
     INSERT INTO attempts (
@@ -1148,28 +715,6 @@ export function createAttempt(data: {
     deadlineAt = deadline.toISOString();
   }
 
-  if (useJsonFallback || !dbInstance) {
-    const q = memoryStore.quizzes[data.quiz_id];
-    const record: AttemptRecord = {
-      id: attemptId,
-      user_id: data.user_id,
-      quiz_id: data.quiz_id,
-      mode,
-      status: 'in_progress',
-      started_at: startedAt,
-      deadline_at: deadlineAt || undefined,
-      score: 0,
-      total: data.total,
-      percentage: 0,
-      time_spent_seconds: 0,
-      answers_given: initialAnswers,
-      question_order: data.question_order,
-      quiz_title: q ? q.title : undefined
-    };
-    memoryStore.attempts[attemptId] = record;
-    saveJsonStore();
-    return record;
-  }
 
   const stmt = dbInstance.prepare(`
     INSERT INTO attempts (
@@ -1194,9 +739,6 @@ export function createAttempt(data: {
 }
 
 export function getAttempt(id: string): AttemptRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.attempts[id] || null;
-  }
 
   const row = dbInstance.prepare(`
     SELECT a.*, q.title as quiz_title
@@ -1228,12 +770,6 @@ export function getAttempt(id: string): AttemptRecord | null {
 }
 
 export function getActiveAttempt(userId: string, quizId: string): AttemptRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    const found = Object.values(memoryStore.attempts).find(
-      a => a.user_id === userId && a.quiz_id === quizId && a.status === 'in_progress'
-    );
-    return found || null;
-  }
 
   const row = dbInstance.prepare(`
     SELECT a.*, q.title as quiz_title
@@ -1265,16 +801,6 @@ export function getActiveAttempt(userId: string, quizId: string): AttemptRecord 
 }
 
 export function updateAttemptAnswers(id: string, answers: (number | null)[], timeSpentSeconds?: number): boolean {
-  if (useJsonFallback || !dbInstance) {
-    const a = memoryStore.attempts[id];
-    if (!a) return false;
-    a.answers_given = answers;
-    if (typeof timeSpentSeconds === 'number') {
-      a.time_spent_seconds = timeSpentSeconds;
-    }
-    saveJsonStore();
-    return true;
-  }
 
   let stmt;
   if (typeof timeSpentSeconds === 'number') {
@@ -1307,20 +833,6 @@ export function finishAttempt(id: string, updates: {
 }): AttemptRecord | null {
   const status = updates.status || 'completed';
 
-  if (useJsonFallback || !dbInstance) {
-    const a = memoryStore.attempts[id];
-    if (!a) return null;
-    a.score = updates.score;
-    a.total = updates.total;
-    a.percentage = updates.percentage;
-    a.time_spent_seconds = updates.time_spent_seconds;
-    a.answers_given = updates.answers_given;
-    a.wrong_questions = updates.wrong_questions;
-    a.status = status;
-    a.completed_at = new Date().toISOString();
-    saveJsonStore();
-    return a;
-  }
 
   const stmt = dbInstance.prepare(`
     UPDATE attempts
@@ -1344,11 +856,6 @@ export function finishAttempt(id: string, updates: {
 }
 
 export function getUserAttempts(userId: string): AttemptRecord[] {
-  if (useJsonFallback || !dbInstance) {
-    return Object.values(memoryStore.attempts)
-      .filter(a => a.user_id === userId)
-      .sort((a, b) => (b.completed_at || b.started_at || '').localeCompare(a.completed_at || a.started_at || ''));
-  }
 
   const rows = dbInstance.prepare(`
     SELECT a.*, q.title as quiz_title
@@ -1407,14 +914,7 @@ export function updateUserGamification(userId: string, xpEarned: number): {
 
   const newXp = (user.xp || 0) + xpEarned;
 
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.users[userId]) {
-      memoryStore.users[userId].streak_days = currentStreak;
-      memoryStore.users[userId].streak_updated_on = today;
-      memoryStore.users[userId].xp = newXp;
-      saveJsonStore();
-    }
-  } else {
+{
     dbInstance.prepare(`
       UPDATE users 
       SET streak_days = ?, streak_updated_on = ?, xp = ?
@@ -1440,9 +940,7 @@ export function getUserStats(userId: string) {
   const bestScore = completedAttempts.reduce((max, a) => Math.max(max, a.percentage || 0), 0);
 
   let quizzesCreated = 0;
-  if (useJsonFallback || !dbInstance) {
-    quizzesCreated = Object.values(memoryStore.quizzes).filter(q => q.user_id === userId).length;
-  } else {
+{
     const row = dbInstance.prepare('SELECT COUNT(*) as count FROM quizzes WHERE user_id = ?').get(userId) as any;
     quizzesCreated = row ? row.count : 0;
   }
@@ -1491,27 +989,6 @@ export function getUserStats(userId: string) {
 }
 
 export function getQuizLeaderboard(quizId: string, limit = 10) {
-  if (useJsonFallback || !dbInstance) {
-    const list = Object.values(memoryStore.attempts)
-      .filter(a => a.quiz_id === quizId && (a.status === 'completed' || !a.status))
-      .sort((a, b) => b.percentage - a.percentage || a.time_spent_seconds - b.time_spent_seconds)
-      .slice(0, limit);
-
-    return list.map(a => {
-      const u = memoryStore.users[a.user_id];
-      return {
-        user_id: a.user_id,
-        first_name: u?.first_name || 'Foydalanuvchi',
-        username: u?.username,
-        photo_url: u?.photo_url,
-        score: a.score,
-        total: a.total,
-        percentage: a.percentage,
-        time_spent_seconds: a.time_spent_seconds,
-        completed_at: a.completed_at || ''
-      };
-    });
-  }
 
   const rows = dbInstance.prepare(`
     SELECT a.user_id, a.score, a.total, a.percentage, a.time_spent_seconds, a.completed_at,
@@ -1537,304 +1014,88 @@ export function getQuizLeaderboard(quizId: string, limit = 10) {
 }
 
 // 4. OBUNA VA TARIFLAR TIZIMI (Subscriptions & Plans)
-export const PRICING_PLANS = {
-  start: {
-    id: 'start',
-    name: 'Talaba Start',
-    subtitle: 'Ekspress tayyorgarlik',
-    price: 7999,
-    priceFormatted: "7 999 so'm",
-    durationDays: 7,
-    dailyAiLimit: 10,
-    features: [
-      "7 kunlik to'liq kirish",
-      "Cheksiz HEMIS Word (.docx) test yuklash",
-      "Kuniga 10 tagacha Gemini AI test",
-      "Natijalar va xatoliklar tahlili",
-      "Mobil va Telegram TMA qulayligi"
-    ],
-    badge: "Tezkor"
-  },
-  pro: {
-    id: 'pro',
-    name: 'Sessiya Pro',
-    subtitle: 'Butun sessiya uchun a\'lo',
-    price: 29999,
-    priceFormatted: "29 999 so'm",
-    durationDays: 30,
-    dailyAiLimit: 50,
-    popular: true,
-    features: [
-      "30 kunlik (1 oy) to'liq obuna",
-      "Cheksiz HEMIS test yuklash (Tezkor)",
-      "Kuniga 50 tagacha Gemini AI test",
-      "3D Interaktiv Flashcardlar",
-      "Test Muharriri (Editor) & HEMIS .txt eksport",
-      "Faqat xatolar ustida qayta ishlash",
-      "Guruhlarga 10 tagacha test ulashish"
-    ],
-    badge: "Eng Ommabop"
-  },
-  master: {
-    id: 'master',
-    name: 'Grand Master',
-    subtitle: 'VIP va Cheksiz Imkoniyat',
-    price: 59900,
-    priceFormatted: "59 900 so'm",
-    durationDays: 90,
-    dailyAiLimit: 99999,
-    features: [
-      "90 kunlik (1 semestr) to'liq obuna",
-      "CHEKSIZ Gemini AI test generatsiyasi",
-      "CHEKSIZ HEMIS va erkin matn yuklash",
-      "Barcha formatlarda eksport (HEMIS, Word, Excel)",
-      "Cheksiz ochiq guruh havolalari",
-      "VIP ustuvor server tezligi",
-      "24/7 Shaxsiy Telegram yordam"
-    ],
-    badge: "VIP & Cheksiz"
-  }
-};
+// Tariflar `plans` jadvalidan jonli yuklanadi (plan-defaults.ts). Moslik uchun shu yerdan ham eksport qilinadi.
+export { PRICING_PLANS };
 
+/** Moslik: eski nom. Haqiqiy ish — entitlements.activateSubscription (muddat qoidalari bitta joyda). */
 export function updateUserSubscription(userId: string, plan: 'start' | 'pro' | 'master', durationDays: number): UserRecord | null {
-  let user = getUser(userId);
-  if (!user) {
-    user = upsertUser({
-      id: userId,
-      first_name: 'Foydalanuvchi',
-      role: 'student'
-    });
-  }
-
-  const now = Date.now();
-  const currentExpiry = Number(user.subscription_expires_at) || 0;
-  // Agar foydalanuvchida hali muddati tugamagan obuna bo'lsa, ustiga qo'shiladi
-  const baseTime = currentExpiry > now ? currentExpiry : now;
-  const newExpiry = baseTime + (durationDays * 24 * 60 * 60 * 1000);
-
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.users[userId]) {
-      memoryStore.users[userId].subscription_plan = plan;
-      memoryStore.users[userId].subscription_expires_at = newExpiry;
-      saveJsonStore();
-      return memoryStore.users[userId];
-    }
-    return null;
-  }
-
-  const stmt = dbInstance.prepare(`
-    UPDATE users 
-    SET subscription_plan = ?, subscription_expires_at = ?
-    WHERE id = ?
-  `);
-  stmt.run(plan, newExpiry, userId);
-
+  activateSubscription(userId, plan, { source: 'admin_grant', customDays: durationDays });
   return getUser(userId);
 }
 
 export function getUserSubscription(userId: string) {
-  const user = getUser(userId);
-  if (!user) {
-    return {
-      plan: 'free',
-      is_active: false,
-      expires_at: 0,
-      days_left: 0,
-      daily_ai_limit: 3,
-      ai_tests_today: 0,
-      ai_tests_remaining: 3
-    };
-  }
-
-  const now = Date.now();
-  const expiresAt = Number(user.subscription_expires_at) || 0;
-  const isActive = expiresAt > now && Boolean(user.subscription_plan) && user.subscription_plan !== 'free';
-  const plan = isActive ? (user.subscription_plan as 'start' | 'pro' | 'master') : 'free';
-  const daysLeft = isActive ? Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24)) : 0;
-
-  // AI kunlik limit hisobi
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const testsToday = user.last_ai_date === todayStr ? (user.ai_tests_today || 0) : 0;
-  const limit = plan === 'master' ? 99999 : plan === 'pro' ? 50 : plan === 'start' ? 10 : 3;
-  const remaining = Math.max(0, limit - testsToday);
-
-  return {
-    plan,
-    is_active: isActive,
-    expires_at: expiresAt,
-    days_left: daysLeft,
-    daily_ai_limit: limit,
-    ai_tests_today: testsToday,
-    ai_tests_remaining: remaining
-  };
-}
-
-export function canGenerateAiTest(userId: string): { allowed: boolean; reason?: string; remaining: number } {
-  const status = getUserSubscription(userId);
-  if (status.ai_tests_remaining <= 0) {
-    return {
-      allowed: false,
-      reason: `Bugungi AI test generatsiya limitingiz (${status.daily_ai_limit} ta) tugadi. Qo'shimcha testlar uchun obuna tarifini oshiring yoki HEMIS testlaridan mutlaqo BEPUL foydalaning!`,
-      remaining: 0
-    };
-  }
-  return {
-    allowed: true,
-    remaining: status.ai_tests_remaining
-  };
+  return getSubscriptionStatus(userId);
 }
 
 export function cancelUserSubscription(userId: string, reason: string = 'Admin tomonidan bekor qilindi'): boolean {
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.users[userId]) {
-      memoryStore.users[userId].subscription_plan = 'free';
-      memoryStore.users[userId].subscription_expires_at = 0;
-      saveJsonStore();
-    }
-    return true;
-  }
-
-  dbInstance.prepare(`
-    UPDATE subscriptions 
-    SET status = 'cancelled', note = ? 
-    WHERE user_id = ? AND status = 'active'
-  `).run(reason, userId);
-
-  dbInstance.prepare(`
-    UPDATE users 
-    SET subscription_plan = 'free', subscription_expires_at = 0 
-    WHERE id = ?
-  `).run(userId);
-
+  cancelSubscription(userId, reason);
   return true;
-}
-
-export function recordAiTest(userId: string) {
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const user = getUser(userId);
-  if (!user) return;
-
-  const currentToday = user.last_ai_date === todayStr ? (user.ai_tests_today || 0) + 1 : 1;
-
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.users[userId]) {
-      memoryStore.users[userId].ai_tests_today = currentToday;
-      memoryStore.users[userId].last_ai_date = todayStr;
-      saveJsonStore();
-    }
-    return;
-  }
-
-  const stmt = dbInstance.prepare(`
-    UPDATE users 
-    SET ai_tests_today = ?, last_ai_date = ?
-    WHERE id = ?
-  `);
-  stmt.run(currentToday, todayStr, userId);
 }
 
 // 5. TO'LOV VA BUYURTMALAR (Orders)
 export function createOrder(data: {
   userId: string;
   plan: 'start' | 'pro' | 'master';
-  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo';
+  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo' | 'pending';
 }): OrderRecord {
   const planInfo = PRICING_PLANS[data.plan];
-  const orderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
-  const now = new Date().toISOString();
+  if (!planInfo || !planInfo.isActive) throw new Error("Bu tarif hozir sotuvda emas.");
+  const orderId = crypto.randomUUID();
+  const method = (data.paymentMethod === 'pending' ? 'demo' : data.paymentMethod) || 'demo';
 
-  const record: OrderRecord = {
-    id: orderId,
-    user_id: data.userId,
-    plan: data.plan,
-    amount: planInfo.price,
-    status: 'pending',
-    payment_method: data.paymentMethod || 'demo',
-    created_at: now
-  };
-
-  if (useJsonFallback || !dbInstance) {
-    memoryStore.orders[orderId] = record;
-    saveJsonStore();
-    return record;
-  }
-
-  const stmt = dbInstance.prepare(`
+  dbInstance.prepare(`
     INSERT INTO orders (id, user_id, plan, amount, status, payment_method, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-  `);
-  stmt.run(orderId, data.userId, data.plan, planInfo.price, 'pending', data.paymentMethod || 'demo');
+    VALUES (?, ?, ?, ?, 'pending', ?, datetime('now'))
+  `).run(orderId, data.userId, data.plan, planInfo.price, method);
 
-  return record;
+  return getOrder(orderId)!;
 }
 
 export function getOrder(orderId: string): OrderRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.orders[orderId] || null;
-  }
   const row = dbInstance.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   return (row as OrderRecord) || null;
 }
 
-export function completeOrder(orderId: string, paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo'): { success: boolean; user?: UserRecord; order?: OrderRecord; message?: string } {
+/**
+ * Buyurtmani "to'langan" qiladi. IDEMPOTENT: holat o'tishi bitta UPDATE ... WHERE status IN (pending, pending_review)
+ * bilan bajariladi va obuna shu tranzaksiya ichida beriladi — buyurtmani 10 marta "to'landi" qilsangiz ham
+ * obuna faqat bir marta uzaytiriladi.
+ */
+export function completeOrder(
+  orderId: string,
+  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo'
+): { success: boolean; user?: UserRecord; order?: OrderRecord; message?: string; alreadyCompleted?: boolean } {
   const order = getOrder(orderId);
-  if (!order) {
-    return { success: false, message: "Buyurtma topilmadi" };
-  }
-
-  // S5 fix — Allaqachon bajarilgan buyurtmani qayta bajartirish mumkin emas
+  if (!order) return { success: false, message: "Buyurtma topilmadi" };
   if (order.status === 'completed') {
-    return { success: false, message: "Bu buyurtma allaqachon bajarilgan. Ikki marta to'lov mumkin emas." };
+    return { success: false, alreadyCompleted: true, message: "Bu buyurtma allaqachon bajarilgan. Ikki marta to'lov mumkin emas." };
   }
+  if (order.status === 'cancelled') return { success: false, message: "Bekor qilingan buyurtmani bajarib bo'lmaydi." };
+  if (!PRICING_PLANS[order.plan]) return { success: false, message: "Tarif ma'lumoti xato" };
 
-  if (order.status === 'cancelled') {
-    return { success: false, message: "Bekor qilingan buyurtmani bajarib bo'lmaydi." };
+  try {
+    return inTransaction(() => {
+      const upd = dbInstance.prepare(`
+        UPDATE orders SET status = 'completed', payment_method = ?, completed_at = datetime('now')
+        WHERE id = ? AND status IN ('pending', 'pending_review')
+      `).run(paymentMethod || order.payment_method, orderId);
+      if (Number(upd.changes) !== 1) {
+        return { success: false, alreadyCompleted: true, message: "Bu buyurtma allaqachon bajarilgan." };
+      }
+      const act = activateSubscription(order.user_id, order.plan, { source: 'payment', orderId });
+      if (!act.success) throw new Error(act.message || 'Obuna faollashtirilmadi');
+      return {
+        success: true,
+        user: getUser(order.user_id) || undefined,
+        order: getOrder(orderId) || undefined,
+      };
+    });
+  } catch (err: any) {
+    return { success: false, message: err.message };
   }
-
-  const planInfo = PRICING_PLANS[order.plan];
-  if (!planInfo) {
-    return { success: false, message: "Tarif ma'lumoti xato" };
-  }
-
-  // Foydalanuvchi obunasini yangilaymiz (M1: activateSubscription orqali)
-  const actRes = activateSubscription(order.user_id, order.plan, {
-    source: 'payment',
-    orderId
-  });
-  const updatedUser = getUser(order.user_id);
-
-  const completedAt = new Date().toISOString();
-
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.orders[orderId]) {
-      memoryStore.orders[orderId].status = 'completed';
-      memoryStore.orders[orderId].payment_method = paymentMethod || order.payment_method;
-      memoryStore.orders[orderId].completed_at = completedAt;
-      saveJsonStore();
-    }
-  } else {
-    const stmt = dbInstance.prepare(`
-      UPDATE orders 
-      SET status = 'completed', payment_method = ?, completed_at = datetime('now')
-      WHERE id = ?
-    `);
-    stmt.run(paymentMethod || order.payment_method, orderId);
-  }
-
-  const updatedOrder = getOrder(orderId);
-  return {
-    success: true,
-    user: updatedUser || undefined,
-    order: updatedOrder || undefined
-  };
 }
 
 export function getUserOrders(userId: string): OrderRecord[] {
-  if (useJsonFallback || !dbInstance) {
-    return Object.values(memoryStore.orders)
-      .filter(o => o.user_id === userId)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }
   const rows = dbInstance.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC').all(userId);
   return (rows as OrderRecord[]) || [];
 }
@@ -1844,7 +1105,6 @@ export function getUserOrders(userId: string): OrderRecord[] {
 // ===================================================
 
 export function savePaymeTransaction(tx: PaymeTxRecord) {
-  if (useJsonFallback || !dbInstance) return;
   const stmt = dbInstance.prepare(`
     INSERT INTO payme_transactions (id, order_id, state, amount, create_time, perform_time, cancel_time, reason)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1853,19 +1113,16 @@ export function savePaymeTransaction(tx: PaymeTxRecord) {
 }
 
 export function getPaymeTransaction(id: string): PaymeTxRecord | null {
-  if (useJsonFallback || !dbInstance) return null;
   const row = dbInstance.prepare('SELECT * FROM payme_transactions WHERE id = ?').get(id);
   return (row as PaymeTxRecord) || null;
 }
 
 export function getPaymeTransactionByOrderId(orderId: string): PaymeTxRecord | null {
-  if (useJsonFallback || !dbInstance) return null;
   const row = dbInstance.prepare('SELECT * FROM payme_transactions WHERE order_id = ?').get(orderId);
   return (row as PaymeTxRecord) || null;
 }
 
 export function updatePaymeTransaction(id: string, updates: Partial<PaymeTxRecord>) {
-  if (useJsonFallback || !dbInstance) return;
   const fields: string[] = [];
   const values: any[] = [];
   for (const [key, value] of Object.entries(updates)) {
@@ -1878,13 +1135,11 @@ export function updatePaymeTransaction(id: string, updates: Partial<PaymeTxRecor
 }
 
 export function getPaymeStatements(from: number, to: number): PaymeTxRecord[] {
-  if (useJsonFallback || !dbInstance) return [];
   const rows = dbInstance.prepare('SELECT * FROM payme_transactions WHERE create_time >= ? AND create_time <= ?').all(from, to);
   return (rows as PaymeTxRecord[]) || [];
 }
 
 export function saveClickTransaction(tx: ClickTxRecord) {
-  if (useJsonFallback || !dbInstance) return;
   const stmt = dbInstance.prepare(`
     INSERT OR REPLACE INTO click_transactions (click_trans_id, service_id, click_paydoc_id, merchant_trans_id, amount, action, error, error_note, sign_time, status)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1904,19 +1159,16 @@ export function saveClickTransaction(tx: ClickTxRecord) {
 }
 
 export function getClickTransaction(clickTransId: string): ClickTxRecord | null {
-  if (useJsonFallback || !dbInstance) return null;
   const row = dbInstance.prepare('SELECT * FROM click_transactions WHERE click_trans_id = ?').get(String(clickTransId));
   return (row as ClickTxRecord) || null;
 }
 
 export function getClickTransactionByOrderId(orderId: string): ClickTxRecord | null {
-  if (useJsonFallback || !dbInstance) return null;
   const row = dbInstance.prepare('SELECT * FROM click_transactions WHERE merchant_trans_id = ?').get(orderId);
   return (row as ClickTxRecord) || null;
 }
 
 export function updateClickTransaction(clickTransId: string, updates: Partial<ClickTxRecord>) {
-  if (useJsonFallback || !dbInstance) return;
   const fields: string[] = [];
   const values: any[] = [];
   for (const [key, value] of Object.entries(updates)) {
@@ -1929,16 +1181,6 @@ export function updateClickTransaction(clickTransId: string, updates: Partial<Cl
 }
 
 export function submitOrderProof(orderId: string, proofUrl: string): boolean {
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.orders[orderId]) {
-      memoryStore.orders[orderId].status = 'pending_review';
-      memoryStore.orders[orderId].payment_method = 'manual';
-      memoryStore.orders[orderId].proof_image = proofUrl;
-      saveJsonStore();
-      return true;
-    }
-    return false;
-  }
   const res = dbInstance.prepare(`
     UPDATE orders 
     SET status = 'pending_review', payment_method = 'manual', proof_image = ?
@@ -1970,14 +1212,6 @@ export function rejectManualOrder(orderId: string, adminId: string, reason?: str
   if (!order) return { success: false, message: "Buyurtma topilmadi." };
   if (order.status === 'completed') return { success: false, message: "Bajarilgan buyurtmani rad etib bo'lmaydi." };
 
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.orders[orderId]) {
-      memoryStore.orders[orderId].status = 'cancelled';
-      memoryStore.orders[orderId].admin_note = reason;
-      saveJsonStore();
-    }
-    return { success: true };
-  }
   dbInstance.prepare(`
     UPDATE orders 
     SET status = 'cancelled', reviewed_by = ?, reviewed_at = datetime('now'), admin_note = ?
@@ -2302,7 +1536,12 @@ export function bulkGrantSubscriptions(
     `).get(term, term) as any;
 
     if (userRow) {
-      updateUserSubscription(userRow.id, plan, durationDays);
+      const act = activateSubscription(userRow.id, plan, { source: 'admin_grant', grantedBy: adminId, customDays: durationDays, note: reason });
+      if (!act.success) {
+        results.push({ id: userRow.id, username: userRow.username, success: false, message: act.message });
+        failureCount++;
+        continue;
+      }
       addAuditLog(adminId, 'bulk_grant', 'user', userRow.id, { plan, durationDays, reason });
       results.push({ id: userRow.id, username: userRow.username, success: true });
       successCount++;

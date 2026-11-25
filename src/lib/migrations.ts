@@ -1,0 +1,425 @@
+/**
+ * M1 — Versiyalangan migratsiyalar.
+ *
+ * `schema_migrations` jadvalida qaysi versiyalar qo'llangani saqlanadi; har migratsiya tranzaksiyada bajariladi
+ * va faqat bir marta ishlaydi. Yangi o'zgarish = yangi migratsiya qo'shish (eskisini tahrirlamaslik).
+ */
+import crypto from 'crypto';
+import { PLAN_SEEDS, loadPlansFromDb } from './plan-defaults.ts';
+
+export interface Migration {
+  version: number;
+  name: string;
+  up: (db: any) => void;
+}
+
+function tryExec(db: any, sql: string) {
+  try {
+    db.exec(sql);
+  } catch {
+    /* ustun/indeks allaqachon mavjud */
+  }
+}
+
+/** 001 — joriy sxema (v2 dan meros). Mavjud bazalarda ham xavfsiz (IF NOT EXISTS / ALTER try). */
+function migrate001Baseline(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      first_name TEXT NOT NULL,
+      last_name TEXT,
+      username TEXT,
+      photo_url TEXT,
+      role TEXT DEFAULT 'student',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS quizzes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      subject TEXT DEFAULT 'Umumiy',
+      source_type TEXT DEFAULT 'hemis',
+      total_questions INTEGER DEFAULT 0,
+      time_limit_minutes INTEGER DEFAULT 0,
+      is_public INTEGER DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS questions (
+      id TEXT PRIMARY KEY,
+      quiz_id TEXT NOT NULL,
+      question_text TEXT NOT NULL,
+      options TEXT NOT NULL,
+      correct_answer INTEGER NOT NULL,
+      explanation TEXT,
+      order_num INTEGER DEFAULT 0,
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS attempts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      total INTEGER NOT NULL,
+      percentage REAL NOT NULL,
+      time_spent_seconds INTEGER DEFAULT 0,
+      answers_given TEXT NOT NULL,
+      mode TEXT DEFAULT 'exam',
+      status TEXT DEFAULT 'completed',
+      started_at TEXT DEFAULT (datetime('now')),
+      deadline_at TEXT DEFAULT NULL,
+      question_order TEXT DEFAULT NULL,
+      wrong_questions TEXT DEFAULT NULL,
+      completed_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      payment_method TEXT NOT NULL DEFAULT 'demo',
+      created_at TEXT DEFAULT (datetime('now')),
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_tokens (
+      token TEXT PRIMARY KEY,
+      secret_hash TEXT,
+      user_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      user_data TEXT,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS plans (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT,
+      price_tiyin INTEGER NOT NULL,
+      duration_days INTEGER NOT NULL,
+      entitlements TEXT NOT NULL,
+      is_active INTEGER DEFAULT 1,
+      is_public INTEGER DEFAULT 1,
+      sort INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS saved_quizzes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      folder_id TEXT DEFAULT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(user_id, quiz_id),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS library_folders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      color TEXT DEFAULT '#3b82f6',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_reports (
+      id TEXT PRIMARY KEY,
+      reporter_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT DEFAULT 'pending',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      starts_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      source TEXT NOT NULL DEFAULT 'payment',
+      order_id TEXT,
+      granted_by TEXT,
+      note TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS usage_counters (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      feature TEXT NOT NULL,
+      day TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(user_id, feature, day)
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id TEXT,
+      details TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS payme_transactions (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      state INTEGER NOT NULL DEFAULT 1,
+      amount INTEGER NOT NULL,
+      create_time INTEGER NOT NULL,
+      perform_time INTEGER DEFAULT 0,
+      cancel_time INTEGER DEFAULT 0,
+      reason INTEGER,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (order_id) REFERENCES orders(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS click_transactions (
+      click_trans_id TEXT PRIMARY KEY,
+      service_id INTEGER NOT NULL,
+      click_paydoc_id TEXT,
+      merchant_trans_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      action INTEGER NOT NULL,
+      error INTEGER DEFAULT 0,
+      error_note TEXT,
+      sign_time TEXT,
+      status TEXT NOT NULL DEFAULT 'prepare',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS broadcasts (
+      id TEXT PRIMARY KEY,
+      admin_id TEXT NOT NULL,
+      message TEXT NOT NULL,
+      segment TEXT NOT NULL DEFAULT 'all',
+      status TEXT NOT NULL DEFAULT 'completed',
+      total_count INTEGER NOT NULL DEFAULT 0,
+      sent_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')),
+      completed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      type TEXT NOT NULL DEFAULT 'percent',
+      value REAL NOT NULL DEFAULT 10,
+      plan_id TEXT DEFAULT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 100,
+      current_uses INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
+
+  // Foydalanuvchilar jadvaliga obuna ustunlarini qo'shish (agar bo'lmasa)
+  const userCols = [
+    'subscription_plan TEXT DEFAULT "free"',
+    'subscription_expires_at INTEGER DEFAULT 0',
+    'ai_tests_today INTEGER DEFAULT 0',
+    'last_ai_date TEXT DEFAULT ""',
+    'is_banned INTEGER DEFAULT 0',
+    'ban_reason TEXT DEFAULT NULL'
+  ];
+  for (const col of userCols) {
+    try {
+      db.exec(`ALTER TABLE users ADD COLUMN ${col}`);
+    } catch (e) {
+      // Ustun allaqachon mavjud bo'lsa xatolik e'tiborga olinmaydi
+    }
+  }
+
+  // Buyurtmalar jadvaliga chek/moderatsiya ustunlarini qo'shish (agar bo'lmasa)
+  const orderCols = [
+    'proof_image TEXT DEFAULT NULL',
+    'admin_note TEXT DEFAULT NULL',
+    'reviewed_by TEXT DEFAULT NULL',
+    'reviewed_at TEXT DEFAULT NULL'
+  ];
+  for (const col of orderCols) {
+    try {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${col}`);
+    } catch (e) {}
+  }
+
+  // Urinishlar jadvaliga rejim, holat va taymer ustunlarini qo'shish (M5)
+  const attemptCols = [
+    'mode TEXT DEFAULT "exam"',
+    'status TEXT DEFAULT "completed"',
+    'started_at TEXT DEFAULT NULL',
+    'deadline_at TEXT DEFAULT NULL',
+    'question_order TEXT DEFAULT NULL',
+    'wrong_questions TEXT DEFAULT NULL'
+  ];
+  for (const col of attemptCols) {
+    try {
+      db.exec(`ALTER TABLE attempts ADD COLUMN ${col}`);
+    } catch (e) {}
+  }
+
+  // Foydalanuvchilarga streak va XP ustunlarini qo'shish (M5)
+  const gamificationCols = [
+    'streak_days INTEGER DEFAULT 0',
+    'streak_updated_on TEXT DEFAULT NULL',
+    'xp INTEGER DEFAULT 0'
+  ];
+  for (const col of gamificationCols) {
+    try {
+      db.exec(`ALTER TABLE users ADD COLUMN ${col}`);
+    } catch (e) {}
+  }
+
+  // Testlar jadvaliga slug, visibility, category, views ustunlarini qo'shish (M6)
+  const quizCols = [
+    'slug TEXT DEFAULT NULL',
+    'visibility TEXT DEFAULT "public"',
+    'status TEXT DEFAULT "published"',
+    'category TEXT DEFAULT "Umumiy"',
+    'views_count INTEGER DEFAULT 0',
+    'forked_from TEXT DEFAULT NULL',
+    'is_featured INTEGER DEFAULT 0'
+  ];
+  for (const col of quizCols) {
+    try {
+      db.exec(`ALTER TABLE quizzes ADD COLUMN ${col}`);
+    } catch (e) {}
+  }
+
+  try {
+    db.exec(`ALTER TABLE auth_tokens ADD COLUMN secret_hash TEXT`);
+  } catch (e) {}
+
+  try {
+    db.exec(`ALTER TABLE library_folders ADD COLUMN color TEXT DEFAULT '#3b82f6'`);
+  } catch (e) {}
+
+}
+
+/** 002 — M1 domen jadvallari: payments, categories, plans (seed), obuna eslatmalari va indekslar. */
+function migrate002Domain(db: any) {
+  for (const col of ['badge TEXT', 'features TEXT', 'popular INTEGER DEFAULT 0']) {
+    tryExec(db, `ALTER TABLE plans ADD COLUMN ${col}`);
+  }
+  tryExec(db, 'ALTER TABLE subscriptions ADD COLUMN reminded_3d INTEGER DEFAULT 0');
+  tryExec(db, 'ALTER TABLE subscriptions ADD COLUMN reminded_1d INTEGER DEFAULT 0');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      provider_tx_id TEXT,
+      amount_tiyin INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      raw TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(provider, provider_tx_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      sort INTEGER DEFAULT 0,
+      is_active INTEGER DEFAULT 1
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_id, quiz_id);
+    CREATE INDEX IF NOT EXISTS idx_quizzes_user ON quizzes(user_id);
+    CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+  `);
+
+  tryExec(db, 'CREATE INDEX IF NOT EXISTS idx_subscriptions_order ON subscriptions(order_id)');
+
+  const insPlan = db.prepare(`
+    INSERT OR IGNORE INTO plans (id, name, description, price_tiyin, duration_days, entitlements, is_active, is_public, sort, badge, features, popular)
+    VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)
+  `);
+  for (const s of PLAN_SEEDS) {
+    insPlan.run(
+      s.id, s.name, s.subtitle, s.price * 100, s.durationDays, JSON.stringify(s.entitlements),
+      s.sort, s.badge || null, JSON.stringify(s.features), s.popular ? 1 : 0
+    );
+  }
+
+  const cats = ['Umumiy', 'Tibbiyot', 'Iqtisodiyot', 'Axborot texnologiyalari', 'Huquq', 'Tillar', 'Aniq fanlar', 'Ijtimoiy fanlar'];
+  const insCat = db.prepare('INSERT OR IGNORE INTO categories (id, name, sort) VALUES (?, ?, ?)');
+  cats.forEach((name, i) => insCat.run(`cat_${i + 1}`, name, i));
+}
+
+/** 003 — `saved_quizzes` jadvali TZ dagi `library` nomiga o'tkaziladi. */
+function migrate003Library(db: any) {
+  const has = (n: string) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(n));
+  if (has('saved_quizzes') && !has('library')) {
+    db.exec('ALTER TABLE saved_quizzes RENAME TO library');
+  } else if (has('saved_quizzes') && has('library')) {
+    db.exec('INSERT OR IGNORE INTO library SELECT * FROM saved_quizzes; DROP TABLE saved_quizzes;');
+  }
+}
+
+/** 004 — v2 dan qolgan, faqat `users` da yozilgan faol obunalarni `subscriptions` jadvaliga ko'chiradi. */
+function migrate004BackfillSubscriptions(db: any) {
+  const now = Date.now();
+  const rows = db.prepare(`
+    SELECT id, subscription_plan, subscription_expires_at FROM users
+    WHERE subscription_plan IN ('start','pro','master') AND subscription_expires_at > ?
+      AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = users.id AND s.status IN ('active','scheduled') AND s.expires_at > ?)
+  `).all(now, now) as any[];
+  const ins = db.prepare(`
+    INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at, status, source, note)
+    VALUES (?, ?, ?, ?, ?, 'active', 'admin_grant', 'Migratsiya: users jadvalidan ko''chirildi')
+  `);
+  for (const r of rows) ins.run(crypto.randomUUID(), r.id, r.subscription_plan, now - 1000, r.subscription_expires_at);
+}
+
+export const MIGRATIONS: Migration[] = [
+  { version: 1, name: 'baseline', up: migrate001Baseline },
+  { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
+  { version: 3, name: 'rename_saved_quizzes_to_library', up: migrate003Library },
+  { version: 4, name: 'backfill_subscriptions', up: migrate004BackfillSubscriptions },
+];
+
+export function runMigrations(db: any): { applied: number[] } {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+  const done = new Set<number>((db.prepare('SELECT version FROM schema_migrations').all() as any[]).map((r) => r.version));
+  const applied: number[] = [];
+  for (const m of MIGRATIONS) {
+    if (done.has(m.version)) continue;
+    db.exec('BEGIN');
+    try {
+      m.up(db);
+      db.prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)').run(m.version, m.name);
+      db.exec('COMMIT');
+      applied.push(m.version);
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw new Error(`Migratsiya ${m.version} (${m.name}) bajarilmadi: ${(err as Error).message}`);
+    }
+  }
+  loadPlansFromDb(db);
+  return { applied };
+}

@@ -1,35 +1,32 @@
 /**
- * M1 — Obuna Yadrosi va Entitlements Moduli (Yagona Haqiqat Manbai)
- * 
- * Barcha ruxsatlar, limitlar va obuna hayot sikli faqat shu modul orqali boshqariladi.
+ * M1 — Obuna yadrosi va entitlements (YAGONA haqiqat manbai, FAQAT serverda).
+ *
+ *  - Tariflar va ruxsatlar `plans` jadvalidan (plan-defaults.ts orqali jonli obyektlarga yuklanadi).
+ *  - Barcha obuna berish yo'llari (to'lov, admin, promo, trial) FAQAT `activateSubscription()` orqali o'tadi.
+ *  - Cheklangan amal -> HTTP 402 + paywall ma'lumoti.
+ *  - AI kvotasi atomik (bitta SQL), xatoda qaytariladi.
  */
-import { Request, Response, NextFunction } from 'express';
-import { 
-  getDatabase, 
-  getUser, 
-  upsertUser, 
-  generateId, 
-  PRICING_PLANS 
-} from './db.ts';
+import type { Request, Response, NextFunction } from 'express';
+import { getDatabase, getUser, upsertUser, generateId, addAuditLog } from './db.ts';
+import {
+  PRICING_PLANS,
+  PLAN_ENTITLEMENTS,
+  PLAN_NAMES,
+  type PlanEntitlements,
+  type PlanId,
+  type PaidPlanId,
+} from './plan-defaults.ts';
 
 export { PRICING_PLANS };
+export type { PlanEntitlements, PlanId, PaidPlanId };
+/** Moslik uchun nom: jonli (DB dan yuklangan) ruxsatlar matritsasi */
+export const DEFAULT_ENTITLEMENTS = PLAN_ENTITLEMENTS;
 
-export interface PlanEntitlements {
-  hemis_import: boolean;
-  ai_daily_limit: number;
-  max_quizzes: number;
-  max_questions: number;
-  editor: boolean;
-  flashcards: boolean;
-  wrong_only: boolean;
-  export_formats: string[];
-  share_links: number;
-  library_saves: number;
-  priority: boolean;
-}
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const PLAN_LEVEL: Record<string, number> = { free: 0, start: 1, pro: 2, master: 3 };
 
 export interface EffectiveEntitlements {
-  plan: 'free' | 'start' | 'pro' | 'master';
+  plan: PlanId;
   planName: string;
   is_active: boolean;
   starts_at: number;
@@ -40,419 +37,408 @@ export interface EffectiveEntitlements {
   ai_remaining: number;
 }
 
-// Boshlang'ich tariflar matritsasi (TZ 5.1 bo'limi)
-export const DEFAULT_ENTITLEMENTS: Record<string, PlanEntitlements> = {
-  free: {
-    hemis_import: true,
-    ai_daily_limit: 3,
-    max_quizzes: 20,
-    max_questions: 300,
-    editor: false,
-    flashcards: false,
-    wrong_only: false,
-    export_formats: [],
-    share_links: 3,
-    library_saves: 20,
-    priority: false
-  },
-  start: {
-    hemis_import: true,
-    ai_daily_limit: 10,
-    max_quizzes: 100,
-    max_questions: 300,
-    editor: false,
-    flashcards: false,
-    wrong_only: true,
-    export_formats: [],
-    share_links: 10,
-    library_saves: 100,
-    priority: false
-  },
-  pro: {
-    hemis_import: true,
-    ai_daily_limit: 50,
-    max_quizzes: 500,
-    max_questions: 500,
-    editor: true,
-    flashcards: true,
-    wrong_only: true,
-    export_formats: ['hemis_txt'],
-    share_links: 10,
-    library_saves: 500,
-    priority: false
-  },
-  master: {
-    hemis_import: true,
-    ai_daily_limit: 300,
-    max_quizzes: 2000,
-    max_questions: 1000,
-    editor: true,
-    flashcards: true,
-    wrong_only: true,
-    export_formats: ['hemis_txt', 'docx', 'xlsx', 'pdf', 'json'],
-    share_links: 99999,
-    library_saves: 99999,
-    priority: true
-  }
-};
+/** Moslik: eski kod kesh tozalashni chaqiradi. Kesh yo'q (har so'rovda bazadan) — shuning uchun hech narsa qilmaydi. */
+export function clearEntitlementsCache(_userId?: string) {}
 
-// 60 soniyalik kesh
-const entitlementsCache = new Map<string, { data: EffectiveEntitlements; cachedAt: number }>();
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
-export function clearEntitlementsCache(userId?: string) {
-  if (userId) {
-    entitlementsCache.delete(userId);
-  } else {
-    entitlementsCache.clear();
+// ---------------------------------------------------------------------------
+// Tranzaksiya yordamchisi (ichma-ich chaqirilganda tashqi tranzaksiyaga qo'shiladi)
+// ---------------------------------------------------------------------------
+let txDepth = 0;
+export function inTransaction<T>(fn: () => T): T {
+  const db = getDatabase();
+  if (txDepth > 0) return fn();
+  db.exec('BEGIN IMMEDIATE');
+  txDepth++;
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw e;
+  } finally {
+    txDepth--;
   }
 }
 
-/**
- * Foydalanuvchining bugungi AI ishlatish sonini olish
- */
+// ---------------------------------------------------------------------------
+// AI kvotasi
+// ---------------------------------------------------------------------------
 export function getDailyAiUsage(userId: string): number {
-  const db = getDatabase();
-  const todayStr = new Date().toISOString().slice(0, 10);
-  
-  if (!db) {
-    const user = getUser(userId);
-    return user?.last_ai_date === todayStr ? (user.ai_tests_today || 0) : 0;
-  }
-
-  const row = db.prepare(`
-    SELECT count FROM usage_counters 
-    WHERE user_id = ? AND feature = 'ai_generation' AND day = ?
-  `).get(userId, todayStr) as { count: number } | undefined;
-
+  const row = getDatabase()
+    .prepare(`SELECT count FROM usage_counters WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
+    .get(userId, todayStr()) as { count: number } | undefined;
   return row ? row.count : 0;
 }
 
 /**
- * AI ishlatish sonini 1 taga oshirish (atomik)
+ * Kvotani ATOMIK sarflaydi: bitta INSERT..ON CONFLICT DO UPDATE ... WHERE count < limit.
+ * Qaytaradi: sarflangan kun (qaytarish uchun kerak) yoki null (limit tugagan).
  */
-export function incrementAiUsage(userId: string, limit: number): boolean {
-  const db = getDatabase();
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  if (!db) {
-    const user = getUser(userId);
-    const current = user?.last_ai_date === todayStr ? (user.ai_tests_today || 0) : 0;
-    if (current >= limit) return false;
-    if (user) {
-      user.ai_tests_today = current + 1;
-      user.last_ai_date = todayStr;
-    }
-    return true;
-  }
-
-  const current = getDailyAiUsage(userId);
-  if (current >= limit) {
-    return false;
-  }
-
-  const stmt = db.prepare(`
-    INSERT INTO usage_counters (id, user_id, feature, day, count)
-    VALUES (?, ?, 'ai_generation', ?, 1)
-    ON CONFLICT(user_id, feature, day) DO UPDATE SET count = count + 1
-  `);
-  stmt.run(generateId(), userId, todayStr);
-  
-  clearEntitlementsCache(userId);
-  return true;
+export function consumeAiQuota(userId: string, limit: number): string | null {
+  if (limit <= 0) return null;
+  const day = todayStr();
+  const res = getDatabase()
+    .prepare(`
+      INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 1)
+      ON CONFLICT(user_id, feature, day) DO UPDATE SET count = count + 1 WHERE count < ?
+    `)
+    .run(generateId(), userId, day, limit);
+  return Number(res.changes) === 1 ? day : null;
 }
 
-/**
- * Foydalanuvchining amaldagi barcha huquq va limitlarini olish
- */
+/** AI xatosida kvotani qaytaradi (hech qachon 0 dan pastga tushmaydi). */
+export function refundAiQuota(userId: string, day: string): void {
+  getDatabase()
+    .prepare(`UPDATE usage_counters SET count = MAX(count - 1, 0) WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
+    .run(userId, day);
+}
+
+/** Moslik: eski nom. */
+export function incrementAiUsage(userId: string, limit: number): boolean {
+  return consumeAiQuota(userId, limit) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Joriy (effektiv) huquqlar
+// ---------------------------------------------------------------------------
+interface SubRow {
+  id: string;
+  user_id: string;
+  plan_id: PaidPlanId;
+  starts_at: number;
+  expires_at: number;
+  status: string;
+}
+
+/** Hozir amal qilayotgan obuna: eng yuqori daraja, teng bo'lsa eng kech tugaydigani. */
+function pickCurrent(userId: string, now: number): SubRow | null {
+  const rows = getDatabase()
+    .prepare(`
+      SELECT * FROM subscriptions
+      WHERE user_id = ? AND status IN ('active', 'scheduled') AND starts_at <= ? AND expires_at > ?
+    `)
+    .all(userId, now, now) as unknown as SubRow[];
+  if (!rows.length) return null;
+  rows.sort((a, b) => (PLAN_LEVEL[b.plan_id] - PLAN_LEVEL[a.plan_id]) || (b.expires_at - a.expires_at));
+  return rows[0];
+}
+
 export function getEffectiveEntitlements(userId: string): EffectiveEntitlements {
   const now = Date.now();
-  const cached = entitlementsCache.get(userId);
-  if (cached && (now - cached.cachedAt) < 60_000) {
-    // Keshdagi kundalik kvotani yangilab qaytaramiz
-    const todayAi = getDailyAiUsage(userId);
-    const limit = cached.data.entitlements.ai_daily_limit;
-    return {
-      ...cached.data,
-      ai_today: todayAi,
-      ai_remaining: Math.max(0, limit - todayAi)
-    };
-  }
+  const cur = pickCurrent(userId, now);
+  const plan: PlanId = cur ? cur.plan_id : 'free';
+  const ent = PLAN_ENTITLEMENTS[plan] || PLAN_ENTITLEMENTS.free;
+  const used = getDailyAiUsage(userId);
+  return {
+    plan,
+    planName: PLAN_NAMES[plan] || plan,
+    is_active: Boolean(cur),
+    starts_at: cur?.starts_at || 0,
+    expires_at: cur?.expires_at || 0,
+    days_left: cur ? Math.max(0, Math.ceil((cur.expires_at - now) / DAY_MS)) : 0,
+    entitlements: ent,
+    ai_today: used,
+    ai_remaining: Math.max(0, ent.ai_daily_limit - used),
+  };
+}
 
+/** `users.subscription_*` — faqat tezkor ko'rsatish uchun keshlangan nusxa; haqiqat manbai `subscriptions`. */
+export function syncUserPlan(userId: string): void {
+  const eff = getEffectiveEntitlements(userId);
+  getDatabase()
+    .prepare('UPDATE users SET subscription_plan = ?, subscription_expires_at = ? WHERE id = ?')
+    .run(eff.plan, eff.expires_at, userId);
+}
+
+/** Eski javob shakli (token, /api/subscriptions/status va h.k.) uchun. */
+export function getSubscriptionStatus(userId: string) {
+  const e = getEffectiveEntitlements(userId);
+  return {
+    plan: e.plan,
+    is_active: e.is_active,
+    expires_at: e.expires_at,
+    days_left: e.days_left,
+    daily_ai_limit: e.entitlements.ai_daily_limit,
+    ai_tests_today: e.ai_today,
+    ai_tests_remaining: e.ai_remaining,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// activateSubscription — to'lov, admin, promo, trial uchun YAGONA kirish nuqtasi
+// ---------------------------------------------------------------------------
+export interface ActivateOptions {
+  source?: 'payment' | 'admin_grant' | 'promo' | 'trial' | 'referral';
+  orderId?: string;
+  grantedBy?: string;
+  note?: string;
+  customDays?: number;
+}
+
+export interface ActivateResult {
+  success: boolean;
+  subscription?: { id: string; user_id: string; plan_id: string; starts_at: number; expires_at: number; status: string; mode: string };
+  message?: string;
+}
+
+export function activateSubscription(userId: string, planId: PaidPlanId, options: ActivateOptions = {}): ActivateResult {
+  const planInfo = PRICING_PLANS[planId];
+  if (!planInfo) return { success: false, message: "Tarif ma'lumoti topilmadi." };
+  const days = options.customDays ?? planInfo.durationDays;
+  if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    return { success: false, message: "Kunlar soni 1..3650 oralig'ida butun son bo'lishi kerak." };
+  }
   const db = getDatabase();
-  let activeSub: any = null;
+  const durationMs = days * DAY_MS;
 
-  if (db) {
-    activeSub = db.prepare(`
-      SELECT * FROM subscriptions 
-      WHERE user_id = ? AND status = 'active' AND expires_at > ?
-      ORDER BY expires_at DESC LIMIT 1
-    `).get(userId, now);
-  }
+  if (!getUser(userId)) upsertUser({ id: userId, first_name: 'Foydalanuvchi', role: 'student' });
 
-  // Agar subscriptions jadvalida topilmasa, users jadvalidagi fallback obunani tekshiramiz
-  const user = getUser(userId);
-  let planKey: 'free' | 'start' | 'pro' | 'master' = 'free';
-  let startsAt = 0;
-  let expiresAt = 0;
-  let isActive = false;
+  const result = inTransaction<ActivateResult>(() => {
+    const now = Date.now();
+    const cur = pickCurrent(userId, now);
+    const newLevel = PLAN_LEVEL[planId];
+    const source = options.source || 'payment';
+    const subId = generateId();
+    const insert = (starts: number, expires: number, status: 'active' | 'scheduled') =>
+      db.prepare(`
+        INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at, status, source, order_id, granted_by, note, reminded_3d, reminded_1d)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+      `).run(subId, userId, planId, starts, expires, status, source, options.orderId || null, options.grantedBy || null, options.note || null);
+    const shiftScheduled = (delta: number, exceptId?: string) =>
+      db.prepare(`
+        UPDATE subscriptions SET starts_at = starts_at + ?, expires_at = expires_at + ?
+        WHERE user_id = ? AND status = 'scheduled' AND id <> ?
+      `).run(delta, delta, userId, exceptId || '');
 
-  if (activeSub) {
-    planKey = activeSub.plan_id;
-    startsAt = activeSub.starts_at;
-    expiresAt = activeSub.expires_at;
-    isActive = true;
-  } else if (user && user.subscription_plan && user.subscription_plan !== 'free') {
-    const userExp = Number(user.subscription_expires_at) || 0;
-    if (userExp > now) {
-      planKey = user.subscription_plan as any;
-      expiresAt = userExp;
-      isActive = true;
+    let starts = now, expires = now + durationMs, status: 'active' | 'scheduled' = 'active', mode = 'new';
+
+    if (!cur) {
+      insert(starts, expires, 'active');
+    } else if (PLAN_LEVEL[cur.plan_id] === newLevel) {
+      // 1) Bir xil tarif: muddat mavjud tugash sanasi ustiga qo'shiladi (joyida uzaytirish)
+      mode = 'extend';
+      starts = cur.starts_at;
+      expires = cur.expires_at + durationMs;
+      db.prepare(`
+        UPDATE subscriptions SET expires_at = ?, reminded_3d = 0, reminded_1d = 0, order_id = COALESCE(?, order_id), note = COALESCE(?, note)
+        WHERE id = ?
+      `).run(expires, options.orderId || null, options.note || null, cur.id);
+      shiftScheduled(durationMs);
+      return {
+        success: true,
+        subscription: { id: cur.id, user_id: userId, plan_id: planId, starts_at: starts, expires_at: expires, status: 'active', mode },
+      };
+    } else if (newLevel > PLAN_LEVEL[cur.plan_id]) {
+      // 2) Yuqori tarifga o'tish: eski tarifning QOLGAN KUNLARI yangisiga qo'shiladi
+      mode = 'upgrade';
+      const remaining = Math.max(0, cur.expires_at - now);
+      expires = now + durationMs + remaining;
+      db.prepare(`
+        UPDATE subscriptions SET status = 'cancelled', note = COALESCE(note || ' | ', '') || ?
+        WHERE user_id = ? AND status = 'active' AND plan_id <> ?
+      `).run(`Upgraded to ${planId}`, userId, planId);
+      insert(starts, expires, 'active');
+      // Navbatdagi (past tarif) obunalar yangi tugash sanasidan keyin boshlanadi
+      shiftScheduled(expires - cur.expires_at, subId);
+    } else {
+      // 3) Past tarif: joriy tugagach boshlanadigan navbatga qo'yiladi
+      mode = 'scheduled';
+      const lastEnd = (db.prepare(`SELECT MAX(expires_at) AS m FROM subscriptions WHERE user_id = ? AND status IN ('active','scheduled')`).get(userId) as any).m as number;
+      const queued = db.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND status = 'scheduled' AND plan_id = ? AND expires_at = ?`).get(userId, planId, lastEnd) as SubRow | undefined;
+      if (queued) {
+        // Navbat oxiridagi shu tarif uzaytiriladi
+        expires = queued.expires_at + durationMs;
+        starts = queued.starts_at;
+        db.prepare('UPDATE subscriptions SET expires_at = ? WHERE id = ?').run(expires, queued.id);
+        return { success: true, subscription: { id: queued.id, user_id: userId, plan_id: planId, starts_at: starts, expires_at: expires, status: 'scheduled', mode } };
+      }
+      starts = lastEnd;
+      expires = lastEnd + durationMs;
+      status = 'scheduled';
+      insert(starts, expires, 'scheduled');
     }
+
+    return { success: true, subscription: { id: subId, user_id: userId, plan_id: planId, starts_at: starts, expires_at: expires, status, mode } };
+  });
+
+  if (result.success) {
+    syncUserPlan(userId);
+    // Admin amallarini chaqiruvchi (route/bot) o'zi audit ga yozadi; qolgan manbalar shu yerda yoziladi
+    if (options.source !== 'admin_grant') try {
+      addAuditLog(options.grantedBy || 'system', 'subscription_activated', 'user', userId, {
+        plan: planId, days, source: options.source || 'payment', orderId: options.orderId, mode: result.subscription?.mode, note: options.note,
+      });
+    } catch {}
   }
-
-  const entitlements = DEFAULT_ENTITLEMENTS[planKey] || DEFAULT_ENTITLEMENTS.free;
-  const daysLeft = isActive ? Math.max(0, Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24))) : 0;
-  const todayAi = getDailyAiUsage(userId);
-  const remainingAi = Math.max(0, entitlements.ai_daily_limit - todayAi);
-
-  const planNames: Record<string, string> = {
-    free: 'Oddiy (Bepul)',
-    start: 'Talaba Start',
-    pro: 'Sessiya Pro',
-    master: 'Grand Master'
-  };
-
-  const result: EffectiveEntitlements = {
-    plan: planKey,
-    planName: planNames[planKey] || planKey,
-    is_active: isActive,
-    starts_at: startsAt,
-    expires_at: expiresAt,
-    days_left: daysLeft,
-    entitlements,
-    ai_today: todayAi,
-    ai_remaining: remainingAi
-  };
-
-  entitlementsCache.set(userId, { data: result, cachedAt: now });
   return result;
 }
 
-/**
- * Obunani faollashtirish (Barcha to'lov, admin grant va promo uchun yagona markaz)
- * TZ 5.3 hayot sikli qoidalari bo'yicha to'liq amalga oshirilgan
- */
-export function activateSubscription(
-  userId: string,
-  planId: 'start' | 'pro' | 'master',
-  options: {
-    source?: 'payment' | 'admin_grant' | 'promo' | 'trial' | 'referral';
-    orderId?: string;
-    grantedBy?: string;
-    note?: string;
-    customDays?: number;
-  } = {}
-): { success: boolean; subscription?: any; message?: string } {
-  const db = getDatabase();
-  const now = Date.now();
-  const planInfo = PRICING_PLANS[planId];
-  if (!planInfo) {
-    return { success: false, message: "Tarif ma'lumoti topilmadi." };
-  }
+/** Barcha faol/navbatdagi obunalarni bekor qiladi (admin, qaytarish). */
+export function cancelSubscription(userId: string, reason = 'Bekor qilindi', actorId = 'system'): boolean {
+  const res = getDatabase()
+    .prepare(`UPDATE subscriptions SET status = 'cancelled', note = ? WHERE user_id = ? AND status IN ('active','scheduled')`)
+    .run(reason, userId);
+  syncUserPlan(userId);
+  try { addAuditLog(actorId, 'subscription_cancelled', 'user', userId, { reason }); } catch {}
+  return Number(res.changes) > 0;
+}
 
-  const durationDays = options.customDays || planInfo.durationDays;
-  const durationMs = durationDays * 24 * 60 * 60 * 1000;
-
-  // Foydalanuvchini bazada tekshirish/yaratish
-  let user = getUser(userId);
-  if (!user) {
-    user = upsertUser({
-      id: userId,
-      first_name: 'Foydalanuvchi',
-      role: 'student'
-    });
-  }
-
-  const currentEntitlements = getEffectiveEntitlements(userId);
-  const planLevels: Record<string, number> = { free: 0, start: 1, pro: 2, master: 3 };
-  const currentLevel = planLevels[currentEntitlements.plan] || 0;
-  const newLevel = planLevels[planId] || 0;
-
-  let newStartsAt = now;
-  let newExpiresAt = now + durationMs;
-  let status: 'active' | 'scheduled' = 'active';
-
-  if (currentEntitlements.is_active) {
-    if (newLevel === currentLevel) {
-      // Bir xil tarif: muddat mavjud expires_at dan boshlab qo'shiladi
-      newStartsAt = currentEntitlements.starts_at || now;
-      newExpiresAt = Math.max(now, currentEntitlements.expires_at) + durationMs;
-      status = 'active';
-    } else if (newLevel > currentLevel) {
-      // Upgrade: eski tarifning qolgan qiymati yangi tarifga bonus kun sifatida qo'shiladi
-      const remainingDays = currentEntitlements.days_left;
-      const oldDailyPrice = (PRICING_PLANS[currentEntitlements.plan]?.price || 0) / (PRICING_PLANS[currentEntitlements.plan]?.durationDays || 1);
-      const newDailyPrice = planInfo.price / planInfo.durationDays;
-      const bonusDays = Math.floor((remainingDays * oldDailyPrice) / (newDailyPrice || 1));
-      
-      newStartsAt = now;
-      newExpiresAt = now + durationMs + (bonusDays * 24 * 60 * 60 * 1000);
-      status = 'active';
-
-      // Eski obunani 'cancelled' qilamiz
-      if (db) {
-        db.prepare(`
-          UPDATE subscriptions 
-          SET status = 'cancelled', note = 'Upgraded to ' || ?
-          WHERE user_id = ? AND status = 'active'
-        `).run(planId, userId);
-      }
-    } else {
-      // Downgrade: faol yuqori tarif tugagandan keyin navbatga qo'yiladi (scheduled)
-      newStartsAt = currentEntitlements.expires_at;
-      newExpiresAt = currentEntitlements.expires_at + durationMs;
-      status = 'scheduled';
-    }
-  }
-
-  const subId = generateId();
-
-  if (db) {
-    const stmt = db.prepare(`
-      INSERT INTO subscriptions (
-        id, user_id, plan_id, starts_at, expires_at, status, source, order_id, granted_by, note
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      subId,
-      userId,
-      planId,
-      newStartsAt,
-      newExpiresAt,
-      status,
-      options.source || 'payment',
-      options.orderId || null,
-      options.grantedBy || null,
-      options.note || null
-    );
-
-    // Agar darhol faol bo'lsa, users jadvalini ham yangilaymiz
-    if (status === 'active') {
-      db.prepare(`
-        UPDATE users 
-        SET subscription_plan = ?, subscription_expires_at = ?
-        WHERE id = ?
-      `).run(planId, newExpiresAt, userId);
-    }
-  } else {
-    // Memory fallback
-    if (status === 'active' && user) {
-      user.subscription_plan = planId;
-      user.subscription_expires_at = newExpiresAt;
-    }
-  }
-
-  clearEntitlementsCache(userId);
-
-  return {
-    success: true,
-    subscription: {
-      id: subId,
-      user_id: userId,
-      plan_id: planId,
-      starts_at: newStartsAt,
-      expires_at: newExpiresAt,
-      status
-    }
-  };
+// ---------------------------------------------------------------------------
+// Cron: tugash + eslatmalar
+// ---------------------------------------------------------------------------
+export interface CronNotice {
+  userId: string;
+  kind: 'expiring_3d' | 'expiring_1d' | 'expired';
+  planId: string;
+  expiresAt: number;
 }
 
 /**
- * Obuna muddati tugaganlarni yangilash cron vazifasi
+ * Muddati o'tganlarni 'expired' qiladi, navbatdagilarni faollashtiradi va yuborilishi kerak bo'lgan
+ * bildirishnomalar ro'yxatini qaytaradi (yuborish — services/subscription-cron.ts da).
+ * Har bildirishnoma bir martadan chiqadi (reminded_* belgilari).
  */
-export function checkAndExpireSubscriptions(): { expiredCount: number; scheduledActivated: number } {
+export function checkAndExpireSubscriptions(now = Date.now()): { expiredCount: number; scheduledActivated: number; notices: CronNotice[] } {
   const db = getDatabase();
-  if (!db) return { expiredCount: 0, scheduledActivated: 0 };
+  const notices: CronNotice[] = [];
 
-  const now = Date.now();
+  const activated = db.prepare(`UPDATE subscriptions SET status = 'active' WHERE status = 'scheduled' AND starts_at <= ? AND expires_at > ?`).run(now, now);
 
-  // 1. Muddati o'tgan faol obunalarni 'expired' qilish
-  const expireStmt = db.prepare(`
-    UPDATE subscriptions 
-    SET status = 'expired'
-    WHERE status = 'active' AND expires_at <= ?
-  `);
-  const expireRes = expireStmt.run(now);
+  const toExpire = db.prepare(`SELECT * FROM subscriptions WHERE status = 'active' AND expires_at <= ?`).all(now) as unknown as SubRow[];
+  db.prepare(`UPDATE subscriptions SET status = 'expired' WHERE status = 'active' AND expires_at <= ?`).run(now);
 
-  // 2. Navbatda turgan ('scheduled') obunani faollashtirish
-  const activateStmt = db.prepare(`
-    UPDATE subscriptions 
-    SET status = 'active'
-    WHERE status = 'scheduled' AND starts_at <= ? AND expires_at > ?
-  `);
-  const activateRes = activateStmt.run(now, now);
+  const affected = new Set<string>(toExpire.map((s) => s.user_id));
+  for (const s of toExpire) {
+    // Navbatda davomi bo'lsa — "tugadi" emas, shunchaki almashadi
+    const hasNext = pickCurrent(s.user_id, now);
+    if (!hasNext) notices.push({ userId: s.user_id, kind: 'expired', planId: s.plan_id, expiresAt: s.expires_at });
+  }
 
-  clearEntitlementsCache();
+  // Eslatmalar: faqat oxirgi obuna (davomi yo'q) uchun
+  const soon = db.prepare(`SELECT * FROM subscriptions WHERE status = 'active' AND expires_at > ? AND expires_at <= ?`).all(now, now + 3 * DAY_MS) as unknown as (SubRow & { reminded_3d: number; reminded_1d: number })[];
+  for (const s of soon) {
+    const hasLater = db.prepare(`SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'scheduled'`).get(s.user_id);
+    if (hasLater) continue;
+    const left = s.expires_at - now;
+    if (left <= DAY_MS && !s.reminded_1d) {
+      db.prepare('UPDATE subscriptions SET reminded_1d = 1, reminded_3d = 1 WHERE id = ?').run(s.id);
+      notices.push({ userId: s.user_id, kind: 'expiring_1d', planId: s.plan_id, expiresAt: s.expires_at });
+    } else if (left > DAY_MS && !s.reminded_3d) {
+      db.prepare('UPDATE subscriptions SET reminded_3d = 1 WHERE id = ?').run(s.id);
+      notices.push({ userId: s.user_id, kind: 'expiring_3d', planId: s.plan_id, expiresAt: s.expires_at });
+    }
+  }
 
-  return {
-    expiredCount: expireRes.changes,
-    scheduledActivated: activateRes.changes
-  };
+  for (const uid of affected) syncUserPlan(uid);
+  return { expiredCount: toExpire.length, scheduledActivated: Number(activated.changes), notices };
 }
 
-/**
- * Express Middleware: Maxsus imkoniyatni tekshirish (paywall)
- * Ruxsat bo'lmasa HTTP 402 qaytaradi
- */
-export function requireFeature(feature: keyof PlanEntitlements, requiredPlan = 'pro') {
+// ---------------------------------------------------------------------------
+// Express middleware: paywall (402)
+// ---------------------------------------------------------------------------
+/** Imkoniyat uchun talab qilinadigan eng past tarif (paywall xabari uchun). */
+export function minimumPlanFor(feature: keyof PlanEntitlements): PaidPlanId {
+  for (const p of ['start', 'pro', 'master'] as PaidPlanId[]) {
+    const v = PLAN_ENTITLEMENTS[p]?.[feature];
+    if (Array.isArray(v) ? v.length > 0 : Boolean(v)) return p;
+  }
+  return 'master';
+}
+
+export function requireFeature(feature: keyof PlanEntitlements, requiredPlan?: PaidPlanId) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user?.uid) {
-      res.status(401).json({ error: "Avval tizimga kiring.", code: 'UNAUTHORIZED' });
+      res.status(401).json({ error: 'Avval tizimga kiring.', code: 'UNAUTHORIZED' });
       return;
     }
-
-    const effective = getEffectiveEntitlements(req.user.uid);
-    const hasAccess = Boolean(effective.entitlements[feature]);
-
-    if (!hasAccess) {
+    const eff = getEffectiveEntitlements(req.user.uid);
+    const v = eff.entitlements[feature];
+    const ok = Array.isArray(v) ? v.length > 0 : Boolean(v);
+    if (!ok) {
+      const need = requiredPlan || minimumPlanFor(feature);
       res.status(402).json({
-        error: `Ushbu imkoniyat (${String(feature)}) dan foydalanish uchun ${requiredPlan.toUpperCase()} tarifiga obuna bo'lish lozim.`,
+        error: `Ushbu imkoniyat uchun ${PRICING_PLANS[need]?.name || need} tarifi (yoki yuqorisi) kerak.`,
         code: 'FEATURE_LOCKED',
         feature,
-        requiredPlan,
-        currentPlan: effective.plan
+        requiredPlan: need,
+        currentPlan: eff.plan,
+        paywall: true,
       });
       return;
     }
+    next();
+  };
+}
 
+/** Eksport formati uchun paywall: `:format` yoki `?format=` bo'yicha. */
+export function requireExportFormat(getFormat: (req: Request) => string) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!req.user?.uid) {
+      res.status(401).json({ error: 'Avval tizimga kiring.', code: 'UNAUTHORIZED' });
+      return;
+    }
+    const fmt = getFormat(req);
+    const eff = getEffectiveEntitlements(req.user.uid);
+    if (!eff.entitlements.export_formats.includes(fmt)) {
+      const need = (['pro', 'master'] as PaidPlanId[]).find((p) => PLAN_ENTITLEMENTS[p].export_formats.includes(fmt)) || 'pro';
+      res.status(402).json({
+        error: `"${fmt}" formatida eksport uchun ${PRICING_PLANS[need]?.name || need} tarifi kerak.`,
+        code: 'FEATURE_LOCKED',
+        feature: 'export_formats',
+        format: fmt,
+        requiredPlan: need,
+        currentPlan: eff.plan,
+        paywall: true,
+      });
+      return;
+    }
     next();
   };
 }
 
 /**
- * Express Middleware: AI kvotasi tekshiruvi (atomik sarflash)
+ * AI kvotasini atomik sarflaydi. Handler 4xx/5xx bilan tugasa, kvota avtomatik qaytariladi
+ * (javob "finish" bo'lganda status >= 400 bo'lsa).
  */
 export function requireAiQuota(req: Request, res: Response, next: NextFunction): void {
   if (!req.user?.uid) {
-    res.status(401).json({ error: "AI test yaratish uchun avval tizimga kiring.", code: 'UNAUTHORIZED' });
+    res.status(401).json({ error: 'AI test yaratish uchun avval tizimga kiring.', code: 'UNAUTHORIZED' });
     return;
   }
-
-  const effective = getEffectiveEntitlements(req.user.uid);
-  const limit = effective.entitlements.ai_daily_limit;
-
-  const allowed = incrementAiUsage(req.user.uid, limit);
-  if (!allowed) {
+  const uid = req.user.uid;
+  const eff = getEffectiveEntitlements(uid);
+  const limit = eff.entitlements.ai_daily_limit;
+  const day = consumeAiQuota(uid, limit);
+  if (!day) {
     res.status(402).json({
-      error: `Bugungi AI test tuzish limitingiz (${limit} ta) tugadi. Tarifingizni oshiring yoki HEMIS testlaridan bepul foydalaning!`,
+      error: `Bugungi AI test limitingiz (${limit} ta) tugadi. Tarifingizni oshiring yoki HEMIS testlaridan bepul foydalaning.`,
       code: 'QUOTA_EXCEEDED',
       feature: 'ai_generation',
       limit,
-      used: effective.ai_today,
-      currentPlan: effective.plan
+      used: eff.ai_today,
+      currentPlan: eff.plan,
+      paywall: true,
     });
     return;
   }
-
+  let refunded = false;
+  const refund = () => {
+    if (!refunded) {
+      refunded = true;
+      try { refundAiQuota(uid, day); } catch {}
+    }
+  };
+  (res.locals as any).refundAiQuota = refund;
+  res.on('finish', () => {
+    if (res.statusCode >= 400) refund();
+  });
+  res.on('close', () => {
+    if (!res.writableFinished) refund();
+  });
   next();
 }

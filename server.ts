@@ -60,8 +60,6 @@ import {
   completeOrder,
   getUserOrders,
   getUserSubscription,
-  canGenerateAiTest,
-  recordAiTest,
   createAuthToken,
   pollAuthToken,
   getUser,
@@ -124,7 +122,9 @@ import {
   requireAiQuota,
   checkAndExpireSubscriptions,
   activateSubscription,
-  clearEntitlementsCache
+  clearEntitlementsCache,
+  consumeAiQuota,
+  refundAiQuota
 } from './src/lib/entitlements.ts';
 import { 
   handleClickPrepare, 
@@ -144,6 +144,7 @@ import {
 } from './src/services/payments/manual.ts';
 import { submitOrderProof } from './src/lib/db.ts';
 import { env } from './src/lib/env.ts';
+import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
@@ -914,6 +915,7 @@ async function startServer() {
   // 4. TEST GENERATSIYA (AI + HEMIS)
   // ===================================================
   app.post('/api/generate-quiz', optionalAuth, aiLimiter, upload.single('file'), async (req, res) => {
+    let refundQuotaOnFailure: (() => void) | null = null;
     try {
       if (!req.file) {
         return res.status(400).json({ error: "Hech qanday fayl yuklanmadi." });
@@ -947,16 +949,21 @@ async function startServer() {
         });
       }
 
-      // S6 — AI kvota req.user.uid dan (hech qachon body dan emas)
-      const aiQuota = canGenerateAiTest(req.user.uid);
-      if (!aiQuota.allowed) {
-        return res.status(403).json({
-          error: aiQuota.reason,
-          isLimitReached: true
+      // S6 — AI kvota req.user.uid dan (hech qachon body dan emas); ATOMIK sarflanadi, xatoda qaytariladi
+      const aiEff = getEffectiveEntitlements(req.user.uid);
+      const quotaDay = consumeAiQuota(req.user.uid, aiEff.entitlements.ai_daily_limit);
+      if (!quotaDay) {
+        return res.status(402).json({
+          error: `Bugungi AI test limitingiz (${aiEff.entitlements.ai_daily_limit} ta) tugadi. Tarifni oshiring yoki HEMIS testlaridan bepul foydalaning.`,
+          code: 'QUOTA_EXCEEDED',
+          isLimitReached: true,
+          paywall: true
         });
       }
+      refundQuotaOnFailure = () => refundAiQuota(req.user!.uid, quotaDay);
 
       if (!geminiAi) {
+        refundQuotaOnFailure?.();
         return res.status(400).json({
           error: "Hujjatda HEMIS formati aniqlanmadi. Erkin matndan test tuzish uchun GEMINI_API_KEY talab qilinadi."
         });
@@ -1000,8 +1007,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         return res.status(400).json({ error: "Hujjatdan yetarlicha ma'lumot topilmadi." });
       }
 
-      // S6 — Foydalanuvchi uid dan (body dan emas)
-      recordAiTest(req.user.uid);
+      refundQuotaOnFailure = null; // muvaffaqiyatli — kvota sarflangan holda qoladi
 
       return res.json({
         questions: quizData.questions,
@@ -1012,6 +1018,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
 
     } catch (err: any) {
       console.error(err);
+      try { refundQuotaOnFailure?.(); } catch {}
       res.status(500).json({ error: err.message || "Testni qayta ishlashda xatolik yuz berdi." });
     }
   });
@@ -1875,17 +1882,12 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     next(err);
   });
 
-  // M1: Obunalarning muddatini har 1 soatda tekshirish cron vazifasi
-  setInterval(() => {
-    try {
-      const stats = checkAndExpireSubscriptions();
-      if (stats.expiredCount > 0 || stats.scheduledActivated > 0) {
-        console.log(`[Subscription Cron] Tugagan obunalar: ${stats.expiredCount}, Faollashtirilgan: ${stats.scheduledActivated}`);
-      }
-    } catch (e: any) {
-      console.warn("[Subscription Cron Error]:", e.message);
-    }
-  }, 60 * 60 * 1000);
+  // M1: Obuna cron — tugash va 3/1 kun oldin Telegram eslatma (har 30 daqiqa; test rejimida o'chiq)
+  if (env.NODE_ENV !== 'test') {
+    const tick = () => runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
+    setTimeout(tick, 10_000);
+    setInterval(tick, 30 * 60 * 1000);
+  }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);

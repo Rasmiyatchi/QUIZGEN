@@ -66,3 +66,17 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - Admin begona testni tahrirlay/o'chira olmaydi (moderatsiya `/api/admin/quizzes/:id/hide` orqali); ko'rish mumkin.
 - `?mode=study` endi javoblarni ochmaydi; flashcards javoblarni faqat Pro+ va faqat ko'rish huquqi bor test uchun beradi.
 - Urinishlar (`src/routes/attempts.ts`) to'liq qayta yozildi: faqat egasi (403), imtihon rejimida `/answer` taqiqlangan (avval har kim to'g'ri javobni bilib olardi), `finish` idempotent (avval qayta chaqirib XP "ishlab olish" mumkin edi), muddat+30s grace dan keyin yangi javoblar qabul qilinmaydi, lekin serverda saqlanganlari bilan baholanadi.
+
+## [DEC-010] v3/M1: JSON fallback o'chirildi, versiyalangan migratsiyalar
+- `node:sqlite` ochilmasa server ishga TUSHMAYDI (avval jimgina JSON faylga o'tardi — ma'lumotlar ikki joyda bo'linib ketardi). Eski `quizgen_store.json` import qilinmaydi (v2 prototip ma'lumoti; kerak bo'lsa alohida skript).
+- `src/lib/migrations.ts`: `schema_migrations` jadvali, har migratsiya tranzaksiyada. 001 — baseline (mavjud bazalarda ham xavfsiz), 002 — payments/categories/plans seed/indekslar, 003 — `saved_quizzes` -> `library`, 004 — `users.subscription_*` dan `subscriptions` ga backfill.
+- Yangi ID lar UUID (buyurtma ham: avval `ORD-` + `Math.random` — taxmin qilinadigan va to'qnashishi mumkin edi). Eski `ORD-…` buyurtmalar o'qiladi.
+- Tariflar `plans` jadvalida (narx tiyinda); `plan-defaults.ts` faqat seed va jonli kesh obyektlari. Admin o'zgartirsa `loadPlansFromDb()` chaqiriladi.
+
+## [DEC-011] v3/M1: Obuna qoidalari
+- Haqiqat manbai — `subscriptions`; `users.subscription_*` faqat tezkor ko'rsatish uchun nusxa (`syncUserPlan`). Entitlements keshi olib tashlandi (admin bergan obuna darhol, "5 soniya"dan ancha tez ochiladi).
+- Bir xil tarif — joyida uzaytiriladi. **Yuqori tarif — qolgan KUNLAR yangi tarif muddatiga qo'shiladi** (TZ so'zma-so'z; avval narx bo'yicha proporsional hisob edi — murakkab va tushunarsiz). Past tarif — `scheduled` navbatga, joriy tugagach boshlanadi.
+- Idempotentlik: buyurtma holati `UPDATE … WHERE status IN ('pending','pending_review')` bilan o'tadi va obuna shu tranzaksiyada beriladi; 10 ta "paid" = 1 ta obuna (test bor).
+- AI kvotasi bitta SQL (`ON CONFLICT … WHERE count < limit`) bilan atomik; `requireAiQuota` handler 4xx/5xx bilan tugasa yoki ulanish uzilsa kvotani qaytaradi. Service (`createFromAi`) ham xuddi shunday.
+- Cron (har 30 daqiqa): tugatish, navbatdagini faollashtirish, tugashiga 3 va 1 kun qolganda va tugagach Telegram xabar. Faqat davomi (navbatda) yo'q obunalar eslatiladi; uzaytirilsa belgilar tiklanadi.
+- Eksport formatlari: Pro — txt/docx/xlsx, Master — + json. (PDF eksport TZ da yo'q, olib tashlandi.)

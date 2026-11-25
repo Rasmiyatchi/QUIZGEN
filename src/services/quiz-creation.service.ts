@@ -22,7 +22,8 @@ import {
 import { checkFileMagicBytes } from '../lib/security.ts';
 import { 
   getEffectiveEntitlements, 
-  incrementAiUsage 
+  consumeAiQuota,
+  refundAiQuota
 } from '../lib/entitlements.ts';
 
 const require = createRequire(import.meta.url);
@@ -140,10 +141,7 @@ export class QuizCreationService {
 
     // Foydalanuvchi tarifi bo'yicha savollar soni cheklovi
     const entitlements = getEffectiveEntitlements(options.userId);
-    let maxQuestions = 100; // Free limit
-    if (entitlements.plan === 'start') maxQuestions = 150;
-    if (entitlements.plan === 'pro') maxQuestions = 300;
-    if (entitlements.plan === 'master') maxQuestions = 1000;
+    const maxQuestions = entitlements.entitlements.max_questions;
 
     let finalQuestions = report.questions;
     if (finalQuestions.length > maxQuestions) {
@@ -195,19 +193,38 @@ export class QuizCreationService {
     difficulty?: 'easy' | 'medium' | 'hard';
     subject?: string;
     apiKey?: string;
-  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string }> {
+  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean }> {
     const entitlements = getEffectiveEntitlements(options.userId);
     const limit = entitlements.entitlements.ai_daily_limit;
 
-    // AI kvotasini atomik tekshirish va oshirish
-    const quotaAllowed = incrementAiUsage(options.userId, limit);
-    if (!quotaAllowed) {
+    // AI kvotasi ATOMIK sarflanadi; xatoda yoki natija bo'lmasa qaytariladi
+    const quotaDay = consumeAiQuota(options.userId, limit);
+    if (!quotaDay) {
       return {
         success: false,
+        quotaExceeded: true,
         message: `Bugungi kunlik AI generatsiya limitingiz (${limit} ta) tugadi. Qo'shimcha limit uchun tarifni oshiring yoki HEMIS testlaridan mutlaqo BEPUL foydalaning!`
       };
     }
+    try {
+      const result = await QuizCreationService.runAiGeneration(options);
+      if (!result.success) refundAiQuota(options.userId, quotaDay);
+      return result;
+    } catch (err) {
+      refundAiQuota(options.userId, quotaDay);
+      throw err;
+    }
+  }
 
+  /** AI chaqiruvi (kvota allaqachon sarflangan). */
+  private static async runAiGeneration(options: {
+    prompt: string;
+    userId: string;
+    count?: number;
+    difficulty?: 'easy' | 'medium' | 'hard';
+    subject?: string;
+    apiKey?: string;
+  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string }> {
     const apiKey = options.apiKey || env.GEMINI_API_KEY;
     if (!apiKey) {
       return { success: false, message: "GEMINI_API_KEY serverda sozlanmagan." };
