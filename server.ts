@@ -150,6 +150,7 @@ import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
+import { enqueueAiJob, getAiJob, recoverAiJobs } from './src/services/ai-jobs.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
@@ -211,6 +212,8 @@ async function extractTextFromFile(file: Express.Multer.File): Promise<string> {
 async function startServer() {
   // Ma'lumotlar bazasini ishga tushirish
   initDatabase();
+  const recovered = recoverAiJobs();
+  if (recovered) console.log(`Yarim qolgan ${recovered} ta AI vazifasi bekor qilindi, kvota qaytarildi.`);
 
   const app = express();
   const PORT = env.PORT;
@@ -912,7 +915,7 @@ async function startServer() {
       }
 
       // 1-QADAM: HEMIS formatini tekshirish (bepul, auth talab qilmaydi)
-      const hemisResult = parseHemisQuiz(text);
+      const hemisResult = parseHemisQuiz(text); // faqat to'g'ri javobi aniq savollar (needsReview tashlanadi)
       if (hemisResult.isHemis && hemisResult.questions.length > 0) {
         // S10: HEMIS da to'g'ri javoblar ichki indeks sifatida qaytariladi (ular zararli emas chunki HEMIS format ochiq)
         return res.json({
@@ -1073,6 +1076,26 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  // 4.3b. AI fon vazifalari: darhol job id qaytadi, natija GET orqali olinadi (kvota navbatga qo'yilganda sarflanadi, xatoda qaytariladi)
+  const aiJobSchema = z.object({
+    prompt: z.string().trim().min(3).max(120_000),
+    count: z.coerce.number().int().min(5).max(50).optional(),
+    difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+  });
+  app.post('/api/ai/jobs', requireAuth, aiLimiter, validateBody(aiJobSchema), (req, res) => {
+    const r = enqueueAiJob({ userId: req.user!.uid, ...req.body, source: 'web' });
+    if (r.ok === false) {
+      const status = r.code === 'QUOTA_EXCEEDED' ? 402 : r.code === 'AI_DISABLED' ? 503 : r.code === 'TOO_MANY_JOBS' ? 429 : 400;
+      return res.status(status).json({ error: r.message, code: r.code, paywall: r.code === 'QUOTA_EXCEEDED' });
+    }
+    res.status(202).json({ success: true, job: { id: r.job.id, status: r.job.status } });
+  });
+  app.get('/api/ai/jobs/:id', requireAuth, (req, res) => {
+    const job = getAiJob(req.params.id, req.user!.uid);
+    if (!job) return res.status(404).json({ error: 'Vazifa topilmadi.' });
+    res.json({ success: true, job: { id: job.id, status: job.status, questions: job.questions, dropped: job.dropped, error: job.error } });
   });
 
   // 4.4. Qo'lda savolma-savol test yaratish

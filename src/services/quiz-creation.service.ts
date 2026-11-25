@@ -21,6 +21,8 @@ import {
   HemisQuestion 
 } from '../lib/hemis-parser.ts';
 import { checkFileMagicBytes } from '../lib/security.ts';
+import { extractDocxText } from '../../shared/parser/docx-extract.ts';
+import { generateQuestions, type Difficulty } from './ai-generator.ts';
 import { 
   getEffectiveEntitlements, 
   consumeAiQuota,
@@ -28,6 +30,17 @@ import {
 } from '../lib/entitlements.ts';
 
 const require = createRequire(import.meta.url);
+
+/** UTF-8, buzilgan bo'lsa Windows-1251 (HEMIS .txt fayllari ko'pincha kirillcha cp1251). */
+export function decodeText(buf: Buffer): string {
+  let t = buf.toString('utf8');
+  if (t.charCodeAt(0) === 0xfeff) t = t.slice(1);
+  const bad = (t.match(/\uFFFD/g) || []).length;
+  if (bad > 0 && bad / Math.max(1, t.length) > 0.002) {
+    try { return new TextDecoder('windows-1251').decode(buf); } catch { /* ignore */ }
+  }
+  return t;
+}
 
 export type Visibility = 'private' | 'unlisted' | 'public';
 export interface DraftQuestion {
@@ -68,29 +81,31 @@ export class QuizCreationService {
         throw new Error(`PDF faylini tahlil qilishda xatolik: ${pdfErr.message}`);
       }
     } 
-    // 2. Word (.docx) fayl
+    // 2. Word (.docx) fayl: avval OOXML (rang/qalin/jadval/avtoraqamlash), bo'lmasa mammoth zaxirasi
     else if (ext === 'docx' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      const mammoth = require('mammoth');
       try {
-        // Avval HTML ga o'giramiz (qalin/bold belgilangan to'g'ri javoblarni saqlab qolish uchun)
-        const htmlRes = await mammoth.convertToHtml({ buffer });
-        if (htmlRes.value && htmlRes.value.length > 50) {
-          text = preprocessHtmlDocx(htmlRes.value);
+        const x = await extractDocxText(buffer);
+        if (x.text.length >= 20 && parseHemisQuizWithReport(x.text).isHemis) text = x.text;
+      } catch (e: any) {
+        if (/haqiqiy \.docx/.test(e.message)) throw e;
+      }
+      if (!text) {
+        const mammoth = require('mammoth');
+        try {
+          const htmlRes = await mammoth.convertToHtml({ buffer });
+          if (htmlRes.value && htmlRes.value.length > 50) text = preprocessHtmlDocx(htmlRes.value);
+        } catch {
+          /* quyidagi raw zaxira */
         }
-      } catch (htmlErr) {
-        // Fallback: oddiy matn chiqarish
-        const rawRes = await mammoth.extractRawText({ buffer });
-        text = rawRes.value || '';
+        if (!text || text.length < 20) {
+          const rawRes = await mammoth.extractRawText({ buffer });
+          text = rawRes.value || '';
+        }
       }
-
-      if (!text || text.length < 20) {
-        const rawRes = await mammoth.extractRawText({ buffer });
-        text = rawRes.value || '';
-      }
-    } 
+    }
     // 3. Matn (.txt) fayl
     else if (ext === 'txt' || mimeType === 'text/plain') {
-      text = buffer.toString('utf8');
+      text = decodeText(buffer);
     } else {
       throw new Error("Qo'llab-quvvatlanmaydigan fayl formati. Word (.docx), PDF (.pdf) yoki Matn (.txt) yuboring.");
     }
@@ -245,7 +260,7 @@ export class QuizCreationService {
     prompt: string;
     userId: string;
     count?: number;
-    difficulty?: 'easy' | 'medium' | 'hard';
+    difficulty?: Difficulty;
     subject?: string;
     apiKey?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean }> {
@@ -274,90 +289,14 @@ export class QuizCreationService {
     }
   }
 
-  /** Gemini chaqiruvi (kvota allaqachon sarflangan). Xom javobni qaytaradi. */
-  private static async callGemini(options: {
-    prompt: string;
-    count?: number;
-    difficulty?: 'easy' | 'medium' | 'hard';
-    apiKey?: string;
-  }): Promise<{ ok: true; items: any[] } | { ok: false; message: string }> {
-    const apiKey = options.apiKey || env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return { ok: false, message: "GEMINI_API_KEY serverda sozlanmagan." };
-    }
-
-    const ai = new GoogleGenAI({ apiKey });
-    const count = Math.min(Math.max(options.count || 10, 5), 30);
-    const difficultyUz = options.difficulty === 'hard' ? 'murakkab' : options.difficulty === 'medium' ? "o'rtacha" : 'oson';
-
-    const systemPrompt = `Siz professional test tuzuvchi O'zbekiston Oliy ta'lim tizimi mutaxassisisiz.
-Foydalanuvchi taqdim etgan mavzu yoki matn asosida aynan ${count} ta test savolini tuzing.
-Qiyinlik darajasi: ${difficultyUz}.
-
-Har bir savolda:
-- question: savol matni
-- options: kamida 4 ta variant (aniq va tushunarli)
-- correctAnswer: to'g'ri javobning 0 dan boshlanuvchi indeksi (0 = A, 1 = B, 2 = C, 3 = D)
-- explanation: to'g'ri javob nega to'g'riligi haqida qisqacha tushuntirish
-
-Faqat ko'rsatilgan JSON formatida javob bering, ortiqcha matn qo'shmang.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [
-        { role: 'user', parts: [{ text: `Mavzu/Matn: ${options.prompt}` }] }
-      ],
-      config: {
-        systemInstruction: systemPrompt,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              question: { type: Type.STRING },
-              options: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
-              },
-              correctAnswer: { type: Type.INTEGER },
-              explanation: { type: Type.STRING }
-            },
-            required: ['question', 'options', 'correctAnswer']
-          }
-        }
-      }
-    });
-
-    const parsedJson = JSON.parse(response.text || '[]');
-    if (!Array.isArray(parsedJson) || parsedJson.length === 0) {
-      return { ok: false, message: "AI dan savollar olinmadi." };
-    }
-
-    return { ok: true, items: parsedJson };
-  }
-
-  /** AI javobini tekshiradi: yaroqsiz savollar (variant<2, javob diapazondan tashqarida) tashlab yuboriladi — jimgina 0 deb olinmaydi. */
-  private static normalizeAi(items: any[]): DraftQuestion[] {
-    const out: DraftQuestion[] = [];
-    for (const q of items) {
-      if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) continue;
-      const options = q.options.map((o: any) => String(o ?? '').trim()).filter(Boolean).slice(0, 6);
-      const ca = q.correctAnswer;
-      if (options.length < 2 || !Number.isInteger(ca) || ca < 0 || ca >= options.length) continue;
-      out.push({ question: q.question.trim(), options, correctAnswer: ca, explanation: typeof q.explanation === 'string' ? q.explanation : '' });
-    }
-    return out;
-  }
-
-  /** AI orqali savollar (qoralama): kvota ATOMIK sarflanadi, xatoda qaytariladi. Test yaratmaydi. */
+  /** AI orqali savollar (qoralama): kvota ATOMIK sarflanadi, xatoda qaytariladi. Test yaratmaydi. (Sinxron; uzoq ishlar uchun ai-jobs.ts) */
   static async draftFromAi(options: {
     prompt: string;
     userId: string;
     count?: number;
-    difficulty?: 'easy' | 'medium' | 'hard';
+    difficulty?: Difficulty;
     apiKey?: string;
-  }): Promise<{ success: boolean; questions?: DraftQuestion[]; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean; remainingQuota?: number }> {
+  }): Promise<{ success: boolean; questions?: DraftQuestion[]; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean; remainingQuota?: number; dropped?: number }> {
     if (!isAiEnabled()) return { success: false, aiDisabled: true, message: AI_DISABLED_MESSAGE };
     const ent = getEffectiveEntitlements(options.userId);
     const limit = ent.entitlements.ai_daily_limit;
@@ -366,14 +305,12 @@ Faqat ko'rsatilgan JSON formatida javob bering, ortiqcha matn qo'shmang.`;
       return { success: false, quotaExceeded: true, message: `Bugungi AI limitingiz (${limit} ta) tugadi. Tarifni oshiring yoki HEMIS fayldan foydalaning.` };
     }
     try {
-      const r = await QuizCreationService.callGemini(options);
-      if (r.ok === false) { refundAiQuota(options.userId, day); return { success: false, message: r.message }; }
-      const questions = QuizCreationService.normalizeAi(r.items);
-      if (!questions.length) { refundAiQuota(options.userId, day); return { success: false, message: "AI dan yaroqli savol olinmadi." }; }
-      return { success: true, questions, remainingQuota: getEffectiveEntitlements(options.userId).ai_remaining };
+      const r = await generateQuestions(options);
+      if (!r.questions.length) { refundAiQuota(options.userId, day); return { success: false, message: 'AI dan yaroqli savol olinmadi.' }; }
+      return { success: true, questions: r.questions, dropped: r.dropped, remainingQuota: getEffectiveEntitlements(options.userId).ai_remaining };
     } catch (err: any) {
       refundAiQuota(options.userId, day);
-      throw err;
+      return { success: false, message: err?.message || 'AI xatolik' };
     }
   }
 
@@ -382,19 +319,17 @@ Faqat ko'rsatilgan JSON formatida javob bering, ortiqcha matn qo'shmang.`;
     prompt: string;
     userId: string;
     count?: number;
-    difficulty?: 'easy' | 'medium' | 'hard';
+    difficulty?: Difficulty;
     subject?: string;
     apiKey?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string }> {
-    const r = await QuizCreationService.callGemini(options);
-    if (r.ok === false) return { success: false, message: r.message };
-    const questions = QuizCreationService.normalizeAi(r.items);
-    if (!questions.length) return { success: false, message: "AI dan yaroqli savol olinmadi." };
+    const r = await generateQuestions(options);
+    if (!r.questions.length) return { success: false, message: 'AI dan yaroqli savol olinmadi.' };
     const pub = QuizCreationService.publish({
       userId: options.userId,
       title: options.subject || options.prompt.substring(0, 40) + '...',
       category: options.subject || 'Umumiy',
-      questions,
+      questions: r.questions,
       sourceType: 'gemini',
       visibility: 'public',
     });

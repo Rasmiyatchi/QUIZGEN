@@ -17,8 +17,29 @@ import { canViewQuiz } from '../lib/access.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
+import { enqueueAiJob, onAiJobFinished } from '../services/ai-jobs.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
 import * as legacy from '../services/telegram-bot.ts';
+
+/** AI vazifasi tugaganda ishlatiladigan bot (bitta marta ro'yxatdan o'tadi). */
+let jobBot: { api: Bot['api']; reportDraftTo: (...a: any[]) => Promise<void> } | null = null;
+let jobHookRegistered = false;
+function registerJobHook() {
+  if (jobHookRegistered) return;
+  jobHookRegistered = true;
+  onAiJobFinished(async (job) => {
+    if (job.source !== 'bot' || !job.chat_id || !jobBot) return;
+    const cur = getSession(job.user_id);
+    if (cur.state !== 'ai_wait' || cur.data.jobId !== job.id) return; // foydalanuvchi /cancel qilgan
+    if (job.status === 'done' && job.questions?.length) {
+      const extra = job.dropped ? `\n⚠️ AI javobidagi ${job.dropped} ta yaroqsiz/takror savol tashlandi.` : '';
+      await jobBot.reportDraftTo(jobBot.api, job.chat_id, job.user_id, job.questions, 'gemini', undefined, extra);
+    } else {
+      clearSession(job.user_id);
+      await jobBot.api.sendMessage(job.chat_id, `❌ AI test tuza olmadi: ${escapeHtml(job.error || 'xatolik')}\nKvotangiz qaytarildi.`, { parse_mode: 'HTML' });
+    }
+  });
+}
 
 export const MENU = {
   create: '➕ Test yaratish',
@@ -48,6 +69,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   const { token, appUrl } = opts;
   const bot = new Bot(token, opts.botInfo ? { botInfo: opts.botInfo } : undefined);
   const https = appUrl.startsWith('https://');
+  registerJobHook();
   const botUsername = () => opts.username || env.TELEGRAM_BOT_USERNAME || bot.botInfo?.username || 'quizgenrobot';
 
   // ---------- yordamchilar ----------
@@ -80,13 +102,15 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   }
 
   // ---------- savollar qoralamasi -> nom/kategoriya/vaqt/ko'rinish -> nashr ----------
-  async function reportDraft(
-    ctx: Context,
+  async function reportDraftTo(
+    api: Bot['api'],
+    chatId: number | string,
+    uid: string,
     questions: DraftQuestion[],
     sourceType: 'hemis' | 'gemini' | 'manual',
-    report?: { totalFound: number; needsReviewCount: number; warnings: string[] }
+    report?: { totalFound: number; needsReviewCount: number; warnings: string[] },
+    extra = ''
   ) {
-    const uid = uidOf(ctx);
     setSession(uid, 'name', { questions, sourceType });
     const ent = getEffectiveEntitlements(uid).entitlements;
     let msg = `✅ <b>${questions.length} ta savol</b> o'qildi.`;
@@ -95,10 +119,21 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       if (report.needsReviewCount) msg += `\n⚠️ ${report.needsReviewCount} ta savolda to'g'ri javob aniqlanmadi — <b>o'tkazib yuborildi</b> (taxmin qilinmaydi).`;
       for (const w of report.warnings.slice(0, 4)) msg += `\n• ${escapeHtml(w)}`;
     }
+    if (extra) msg += extra;
     if (questions.length > ent.max_questions) msg += `\n⚠️ Tarifingizda bir testda ${ent.max_questions} tagacha savol saqlanadi — ortig'i kesiladi.`;
     msg += `\n\n✏️ Endi <b>test nomini</b> yozing:`;
-    await say(ctx, msg, { reply_markup: new InlineKeyboard().text('Avtomatik nom', 'w:name:auto').text('✖️ Bekor', 'w:cancel') });
+    await api.sendMessage(chatId, msg, { ...html, reply_markup: new InlineKeyboard().text('Avtomatik nom', 'w:name:auto').text('✖️ Bekor', 'w:cancel') });
   }
+
+  const reportDraft = (
+    ctx: Context,
+    questions: DraftQuestion[],
+    sourceType: 'hemis' | 'gemini' | 'manual',
+    report?: { totalFound: number; needsReviewCount: number; warnings: string[] }
+  ) => reportDraftTo(ctx.api, ctx.chat!.id, uidOf(ctx), questions, sourceType, report);
+
+  // AI fon vazifasi tugaganda natija chatga yuboriladi va usta davom etadi
+  jobBot = { api: bot.api, reportDraftTo };
 
   async function askCategory(ctx: Context) {
     const cats = categories();
@@ -258,18 +293,13 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
     if (data.startsWith('w:ai:n:') && s.state === 'ai_count') {
       const count = Number(data.slice(7));
-      await say(ctx, '⏳ AI test tuzmoqda…');
-      try {
-        const r = await QuizCreationService.draftFromAi({ prompt: s.data.prompt, userId: uid, count });
-        if (!r.success || !r.questions) {
-          clearSession(uid);
-          return say(ctx, `❌ ${escapeHtml(r.message || 'AI xatolik')}`, r.quotaExceeded ? { reply_markup: new InlineKeyboard().text('💎 Tarifni oshirish', 'view_plans') } : {});
-        }
-        return reportDraft(ctx, r.questions, 'gemini');
-      } catch (e: any) {
+      const r = enqueueAiJob({ userId: uid, prompt: s.data.prompt, count, source: 'bot', chatId: ctx.chat!.id });
+      if (r.ok === false) {
         clearSession(uid);
-        return say(ctx, `❌ AI xatolik: ${escapeHtml(e.message || '')}. Kvota qaytarildi.`);
+        return say(ctx, `❌ ${escapeHtml(r.message)}`, r.code === 'QUOTA_EXCEEDED' ? { reply_markup: new InlineKeyboard().text('💎 Tarifni oshirish', 'view_plans') } : {});
       }
+      setSession(uid, 'ai_wait', { jobId: r.job.id });
+      return say(ctx, "⏳ AI test tayyorlamoqda (fonda). Tayyor bo'lgach shu yerga yuboraman — kutish shart emas.\n\nBekor qilish: /cancel");
     }
 
     if (data === 'w:poll:done' && s.state === 'poll_collect') {

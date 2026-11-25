@@ -433,6 +433,29 @@ function migrate006BotSessions(db: any) {
   `);
 }
 
+/** 007 — M5: AI fon vazifalari. */
+function migrate007AiJobs(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_jobs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      prompt TEXT NOT NULL,
+      count INTEGER NOT NULL,
+      difficulty TEXT NOT NULL DEFAULT 'medium',
+      source TEXT NOT NULL DEFAULT 'web',
+      chat_id TEXT,
+      result TEXT,
+      error TEXT,
+      quota_day TEXT,
+      refunded INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_jobs_user ON ai_jobs(user_id, created_at);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -440,6 +463,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: 'backfill_subscriptions', up: migrate004BackfillSubscriptions },
   { version: 5, name: 'admin_settings_promo_override', up: migrate005AdminV3 },
   { version: 6, name: 'bot_sessions_polls', up: migrate006BotSessions },
+  { version: 7, name: 'ai_jobs', up: migrate007AiJobs },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

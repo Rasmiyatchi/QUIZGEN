@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { initDatabase, getDatabase, getQuiz, getAttempt, upsertUser } from '../src/lib/db.ts';
 import { getSession } from '../src/lib/bot-state.ts';
 import { createBot, MENU } from '../src/bot/index.ts';
-import { QuizCreationService } from '../src/services/quiz-creation.service.ts';
+import { aiClient } from '../src/services/ai-generator.ts';
+import { getEffectiveEntitlements } from '../src/lib/entitlements.ts';
 
 const TOKEN = '123456789:AAEhBOweik6ad5a9ToKenForTestsOnly_abcdef';
 const botInfo = {
@@ -188,38 +189,60 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.equal(quiz.category, 'Umumiy');
   });
 
-  test("C) AI: mavzu → savol soni → qoralama → nashr (AI kvotasi service orqali; xatoda qaytariladi)", async () => {
+  test("C) AI: mavzu → savol soni → FON vazifasi → natija chatga keladi → nashr; kvota tugasa/xato bo'lsa tushuntirish", async () => {
     const bot = makeBot();
-    const orig = QuizCreationService.draftFromAi;
-    let got: any = null;
-    (QuizCreationService as any).draftFromAi = async (o: any) => {
-      got = o;
-      return { success: true, questions: [{ question: 'AI savol?', options: ['a', 'b', 'c', 'd'], correctAnswer: 2 }] };
+    const origGen = aiClient.generate;
+    let asked: any = null;
+    aiClient.generate = async (source: string, count: number) => {
+      asked = { source, count };
+      return [
+        { question: 'AI savol 1?', options: ['a', 'b', 'c', 'd'], correctAnswer: 2, explanation: 'x' },
+        { question: 'Yaroqsiz savol?', options: ['yagona'], correctAnswer: 0 },
+      ];
     };
     try {
       await bot.handleUpdate(cbUpdate('w:m:ai'));
       await bot.handleUpdate(textUpdate("O'zbekiston tarixi"));
       assert.ok(hasButton(sent('sendMessage').at(-1), 'w:ai:n:20'));
       await bot.handleUpdate(cbUpdate('w:ai:n:20'));
-      assert.equal(got.count, 20);
-      assert.equal(got.userId, String(USER));
+      assert.match(lastText(), /fonda/);
+      assert.equal(getSession(USER).state, 'ai_wait');
+      for (let i = 0; i < 50 && getSession(USER).state === 'ai_wait'; i++) await new Promise((r) => setTimeout(r, 40));
+      assert.equal(getSession(USER).state, 'name', "natija kelgach usta nom bosqichiga o'tadi");
+      assert.equal(asked.count, 20);
+      assert.match(lastText(), /1 ta savol/);
+      assert.match(lastText(), /yaroqsiz/);
       await walkToPublish(bot, { title: 'AI test', vis: 'public' });
       const quiz = latestQuizOf(USER)!;
       assert.equal(quiz.source_type, 'gemini');
       assert.equal(quiz.visibility, 'public');
       assert.equal(quiz.is_public, 1);
 
-      // kvota tugagan
-      (QuizCreationService as any).draftFromAi = async () => ({ success: false, quotaExceeded: true, message: 'Limit tugadi' });
+      // AI xato bergan: foydalanuvchiga xabar, kvota qaytariladi
+      aiClient.generate = async () => { throw new Error('Gemini ishlamayapti'); };
+      const before = getEffectiveEntitlements(String(USER)).ai_today;
       calls = [];
       await bot.handleUpdate(cbUpdate('w:m:ai'));
       await bot.handleUpdate(textUpdate('Yana mavzu'));
       await bot.handleUpdate(cbUpdate('w:ai:n:10'));
-      assert.match(lastText(), /Limit tugadi/);
+      for (let i = 0; i < 50 && getSession(USER).state === 'ai_wait'; i++) await new Promise((r) => setTimeout(r, 40));
+      assert.match(lastText(), /Gemini ishlamayapti/);
       assert.equal(getSession(USER).state, 'idle');
+      assert.equal(getEffectiveEntitlements(String(USER)).ai_today, before, 'kvota qaytarilishi kerak');
     } finally {
-      (QuizCreationService as any).draftFromAi = orig;
+      aiClient.generate = origGen;
     }
+  });
+
+  test("C) AI: kvota tugagan bo'lsa fon vazifasi ochilmaydi va tarif tugmasi chiqadi", async () => {
+    const bot = makeBot();
+    getDatabase().prepare("INSERT OR REPLACE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('uc' + USER, String(USER), new Date().toISOString().slice(0, 10));
+    await bot.handleUpdate(cbUpdate('w:m:ai'));
+    await bot.handleUpdate(textUpdate('Mavzu'));
+    await bot.handleUpdate(cbUpdate('w:ai:n:10'));
+    assert.match(lastText(), /limitingiz/);
+    assert.ok(hasButton(sent('sendMessage').at(-1), 'view_plans'));
+    assert.equal(getSession(USER).state, 'idle');
   });
 
   test("D) SAVOL-SAVOL: savol → variantlar → to'g'ri javob → yana savol → tugatish → nashr", async () => {
