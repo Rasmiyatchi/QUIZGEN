@@ -149,7 +149,7 @@ Qirg'iziston
     assert.equal(order.status, 'pending');
 
     // To'lovni tasdiqlaymiz (completeOrder)
-    const completed = completeOrder(order.id, 'click_tx_12345');
+    const completed = completeOrder(order.id, 'click');
     assert.equal(completed.success, true);
 
     // Obuna yangilanganini va huquqlarni tekshiramiz

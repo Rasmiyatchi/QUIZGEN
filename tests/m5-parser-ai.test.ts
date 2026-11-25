@@ -276,7 +276,7 @@ describe("M5 — AI fon vazifalari (kvota, egalik, qaytarish)", () => {
       const u = user();
       const r = enqueueAiJob({ userId: u, prompt: 'Biologiya', count: 5 });
       assert.equal(r.ok, true);
-      if (r.ok === false) return;
+      if (!(r as any).ok) return;
       assert.ok(['queued', 'running'].includes(r.job.status), 'darhol tugamaydi');
       assert.equal(getEffectiveEntitlements(u).ai_today, 1, 'kvota navbatga qo\'yilganda sarflanadi');
       release();
@@ -327,7 +327,7 @@ describe("M5 — AI fon vazifalari (kvota, egalik, qaytarish)", () => {
     const u = user();
     for (let i = 0; i < 3; i++) getDatabase().prepare("INSERT OR IGNORE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('q' + u, u, new Date().toISOString().slice(0, 10));
     const r = enqueueAiJob({ userId: u, prompt: 'Mavzu' });
-    assert.equal(r.ok === false && r.code, 'QUOTA_EXCEEDED');
+    assert.equal((r as any).code, 'QUOTA_EXCEEDED');
 
     assert.equal((enqueueAiJob({ userId: user(), prompt: 'x' }) as any).code, 'BAD_REQUEST');
 

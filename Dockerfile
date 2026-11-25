@@ -30,11 +30,17 @@ RUN npm ci --omit=dev
 # Dist katalogini builder bosqichidan olish
 COPY --from=builder /app/dist ./dist
 
-# Doimiy saqlash kataloglari
-RUN mkdir -p /app/data /app/data/backups /app/uploads
+# Doimiy saqlash kataloglari (root bo'lmagan foydalanuvchi uchun)
+RUN mkdir -p /app/data /app/data/backups /app/uploads && chown -R node:node /app
+USER node
+ENV DATA_DIR=/app/data
 
 # Port ochish
 EXPOSE 3000
 
+# Sog'liq tekshiruvi
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:3000/api/config >/dev/null || exit 1
+
 # Ishga tushirish
 CMD ["node", "dist/server.js"]
+

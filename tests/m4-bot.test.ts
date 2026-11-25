@@ -27,7 +27,7 @@ let fileContent = Buffer.from('');
 
 function makeBot() {
   const bot = createBot({ token: TOKEN, appUrl: 'https://app.test', botInfo });
-  bot.api.config.use(async (_prev, method, payload) => {
+  bot.api.config.use(async (_prev, method, payload: any) => {
     calls.push({ method, payload });
     switch (method) {
       case 'sendMessage': return { ok: true, result: { message_id: ++msgSeq, date: 0, chat: { id: payload.chat_id, type: 'private' }, text: payload.text } } as any;

@@ -159,13 +159,14 @@ export class QuizCreationService {
     sourceType?: 'hemis' | 'manual';
     visibility?: Visibility;
     category?: string;
+    subject?: string;
   }): { success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string } {
     const d = QuizCreationService.draftFromText(options.text);
     if (!d.success) return { success: false, report: d.report, message: d.message };
     const pub = QuizCreationService.publish({
       userId: options.userId,
       title: options.title,
-      category: options.category,
+      category: options.category || options.subject,
       timeLimitMinutes: options.timeLimitMinutes,
       questions: d.questions,
       sourceType: options.sourceType || 'hemis',

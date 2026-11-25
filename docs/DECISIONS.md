@@ -127,3 +127,10 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **/create veb ustasi** botnikiga o'xshash: Manba (fayl/matn/AI/qo'lda) → Tekshirish (tahrirlash, hisobot) → Sozlamalar (nom, kategoriya, vaqt, ko'rinish) → Nashr. Server: `/api/drafts/*` (yaratmaydi) + `POST /api/quizzes`. AI — fon vazifasi + polling.
 - **i18n uz/ru**: `lib/i18n.tsx` (til: saqlangan → Telegram `language_code` → brauzer). Qamrov: navigatsiya, Landing (hero/qadamlar), /create ustasi, Flashcards, Editor, toast; test sinovi uz/ru kalitlari va {o'rinbosar} mosligini tekshiradi. Qolgan sahifalar (Admin, Pricing, Profile, huquqiy sahifalar) hozircha faqat o'zbekcha — keyingi iteratsiya.
 - **Toast** (`alert` yo'q; test src ni skanerlab buni kafolatlaydi). **Mini App**: `themeParams` → `--tg-*` CSS o'zgaruvchilar (faqat `#hex` qabul qilinadi — CSS in'ektsiya yo'q), BackButton (bosh sahifadan boshqa joyda, handler tozalanadi), MainButton (/create bosqich amali), haptic, yopishni tasdiqlash (Quiz), `startapp` yo'naltirish.
+
+## [DEC-018] v3: yakuniy tekshiruvda topilgan xatolar (production bundle smoke testi)
+- `dist/server.js` ichida `__dirname` allaqachon `dist/` — frontend `dist/dist` dan qidirilib, **productionda sayt umuman berilmasdi** (404). Tuzatildi.
+- `aiLimiter` kaliti `req.ip` ni IPv6-xavfsiz `ipKeyGenerator` siz ishlatardi (express-rate-limit ogohlantirishi: IPv6 foydalanuvchi limitni aylanib o'tishi mumkin). Tuzatildi.
+- CSP `frame-ancestors 'self'` Telegram Web (iframe) da Mini App ni bloklardi — `web.telegram.org` ga ruxsat berildi; X-Frame-Options CSP bilan almashtirildi.
+- Dockerfile: root bo'lmagan `node` foydalanuvchi, `DATA_DIR`, HEALTHCHECK.
+- Production smoke: dev `.env` (`ENABLE_DEMO_AUTH=true`) bilan server **ishga tushmadi** (fail-fast to'g'ri ishladi); to'g'ri env bilan: SPA 200, `/.env` va `/data/*.db` faqat index.html (fayl sizmaydi), demo kirish 404, noma'lum `/api` 404 JSON.

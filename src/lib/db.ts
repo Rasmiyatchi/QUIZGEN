@@ -91,13 +91,13 @@ export interface QuizRecord {
   user_id: string;
   title: string;
   subject?: string;
-  source_type: 'hemis' | 'gemini' | 'manual';
-  total_questions: number;
-  time_limit_minutes: number; // 0 = cheklovsiz
-  is_public: number; // 1 = public, 0 = private
+  source_type?: 'hemis' | 'gemini' | 'manual';
+  total_questions?: number;
+  time_limit_minutes?: number; // 0 = cheklovsiz
+  is_public?: number; // 1 = public, 0 = private
   slug?: string;
   visibility?: 'public' | 'unlisted' | 'private';
-  status?: 'draft' | 'published' | 'hidden_by_admin';
+  status?: 'draft' | 'published' | 'active' | 'hidden_by_admin';
   category?: string;
   views_count?: number;
   forked_from?: string;
@@ -195,7 +195,7 @@ export function getUser(id: string): UserRecord | null {
   return (row as UserRecord) || null;
 }
 
-export function generateSlug(title: string, id: string): string {
+export function generateSlug(title: string, id: string = crypto.randomUUID()): string {
   const cleanTitle = (title || 'test')
     .toLowerCase()
     .replace(/['`ʻʼ]/g, '')
@@ -412,7 +412,7 @@ export function isQuizSavedByUser(userId: string, quizId: string): boolean {
 }
 
 // 4. Foydalanuvchi saqlagan barcha testlar
-export function getUserSavedQuizzes(userId: string): any[] {
+export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
   const rows = dbInstance.prepare(`
     SELECT s.id as save_id, s.folder_id, s.created_at as saved_at,
            q.id, q.title, q.subject, q.category, q.total_questions, q.time_limit_minutes,
@@ -424,9 +424,9 @@ export function getUserSavedQuizzes(userId: string): any[] {
     JOIN quizzes q ON s.quiz_id = q.id
     LEFT JOIN users u ON q.user_id = u.id
     LEFT JOIN library_folders f ON s.folder_id = f.id
-    WHERE s.user_id = ?
+    WHERE s.user_id = ?${folderId ? ' AND s.folder_id = ?' : ''}
     ORDER BY s.created_at DESC
-  `).all(userId) as any[];
+  `).all(...(folderId ? [userId, folderId] : [userId])) as any[];
 
   return rows;
 }

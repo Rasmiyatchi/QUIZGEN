@@ -28,7 +28,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 import { z } from 'zod';
 
@@ -235,8 +235,11 @@ async function startServer() {
         imgSrc: ["'self'", "data:", "https:", "blob:"],
         connectSrc: ["'self'", "https://api.telegram.org"],
         frameSrc: ["'none'"],
+        // Telegram Web / Mini App sahifani iframe ichida ochadi
+        frameAncestors: ["'self'", "https://web.telegram.org", "https://*.telegram.org"],
       }
     },
+    frameguard: false, // X-Frame-Options o'rniga CSP frame-ancestors
     crossOriginEmbedderPolicy: false,
   }));
 
@@ -281,7 +284,7 @@ async function startServer() {
     message: { error: "Juda ko'p AI so'rov. Biroz kuting." },
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) => req.user?.uid || req.ip || 'unknown',
+    keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip || ''),
   });
 
   const generalLimiter = rateLimit({
@@ -1977,7 +1980,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     app.use(vite.middlewares);
   } else {
     // S14 — Faqat dist/ papkasi, boshqa hech narsa emas
-    const distPath = path.join(__dirname, 'dist');
+    // esbuild bundle dist/server.js bo'lib ishlaganda __dirname allaqachon dist/ — qo'shimcha 'dist' qo'shilmaydi
+    const distPath = path.basename(__dirname) === 'dist' ? __dirname : path.join(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       if (!req.path.startsWith('/api/')) {
