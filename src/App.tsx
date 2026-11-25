@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -24,6 +24,25 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { initTMA } from './lib/telegram-tma';
 import { Sparkles, Layers, History as HistoryIcon, LayoutGrid, Flame, Crown, BookOpen, PlusCircle, User } from 'lucide-react';
 import { cn } from './lib/utils';
+
+/** Mini App ulashish havolasi: t.me/<bot>?startapp=<slug> → /q/<slug> (faqat bir marta, bosh sahifada). */
+function StartParamRedirect() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    try {
+      const param: string | undefined = (window as any).Telegram?.WebApp?.initDataUnsafe?.start_param;
+      const done = sessionStorage.getItem('startParamHandled');
+      if (param && !done && location.pathname === '/' && /^[\w-]{3,100}$/.test(param)) {
+        sessionStorage.setItem('startParamHandled', '1');
+        navigate(`/q/${param}`, { replace: true });
+      }
+    } catch {
+      /* sessionStorage mavjud emas — e'tiborsiz */
+    }
+  }, []);
+  return null;
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -111,6 +130,7 @@ export default function App() {
 
             {/* Main Scrollable View */}
             <main className="flex flex-col flex-1 overflow-x-hidden overflow-y-auto pb-safe no-scrollbar">
+               <StartParamRedirect />
                <Navbar />
                <div className="w-full pb-24 md:pb-12">
                  <Routes>

@@ -146,7 +146,7 @@ describe('M6 — Test Kutubxonasi, Ommaviy Qidiruv, Saqlanganlar, Jildlar va Mod
     assert.equal(userFolders[0].id, folder.id);
 
     // Jildni o'chirish
-    const delRes = deleteLibraryFolder(folder.id, userId);
+    const delRes = deleteLibraryFolder(userId, folder.id);
     assert.equal(delRes, true);
     assert.equal(getUserLibraryFolders(userId).length, 0);
   });
@@ -173,7 +173,7 @@ describe('M6 — Test Kutubxonasi, Ommaviy Qidiruv, Saqlanganlar, Jildlar va Mod
     ] as any);
 
     // Fork qilamiz
-    const forkedQuiz = forkQuiz(originalQuizId, forkerId);
+    const forkedQuiz = forkQuiz(forkerId, originalQuizId);
     assert.ok(forkedQuiz, 'Fork qilingan test qaytishi shart');
     assert.notEqual(forkedQuiz.id, originalQuizId, 'Yangi ID ga ega bo\'lishi shart');
     assert.equal(forkedQuiz.user_id, forkerId, 'Egaligi forker ga o\'tishi shart');

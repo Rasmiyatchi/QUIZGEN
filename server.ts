@@ -79,6 +79,8 @@ import {
   getFeaturedQuizzes,
   getQuizBySlug,
   forkQuiz,
+  countUserQuizzes,
+  getDatabase,
   reportQuiz,
   createLibraryFolder,
   getUserLibraryFolders,
@@ -1023,7 +1025,9 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         mimeType: req.file.mimetype,
         userId: req.user!.uid,
         title: req.body?.title,
-        timeLimitMinutes: req.body?.timeLimitMinutes ? parseInt(req.body.timeLimitMinutes) : undefined
+        timeLimitMinutes: req.body?.timeLimitMinutes ? parseInt(req.body.timeLimitMinutes) : undefined,
+        visibility: visibilitySchema.safeParse(req.body?.visibility).success ? req.body.visibility : 'private',
+        category: typeof req.body?.category === 'string' ? req.body.category.slice(0, 60) : undefined
       });
       if (!result.success) {
         return res.status(400).json({ error: result.message, report: result.report });
@@ -1035,22 +1039,70 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // 4.2. Matndan test yaratish
-  app.post('/api/quizzes/from-text', requireAuth, (req, res) => {
+  // Umumiy sxemalar: barcha yaratish yo'llari (web, bot) bir xil qoidalar bilan QuizCreationService.publish dan o'tadi
+  const visibilitySchema = z.enum(['private', 'unlisted', 'public']);
+  const draftQuestionSchema = z.object({
+    question: z.string().trim().min(1).max(2000),
+    options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6),
+    correctAnswer: z.number().int().min(0).max(5),
+    explanation: z.string().max(2000).optional().nullable(),
+  }).refine((q) => q.correctAnswer < q.options.length, { message: "correctAnswer variantlar ichida bo'lishi kerak", path: ['correctAnswer'] });
+  const publishMeta = {
+    title: z.string().trim().min(1).max(200).optional(),
+    category: z.string().trim().min(1).max(60).optional(),
+    timeLimitMinutes: z.coerce.number().int().min(0).max(600).optional(),
+    visibility: visibilitySchema.optional(),
+  };
+  const textQuizSchema = z.object({ text: z.string().trim().min(10).max(2_000_000), ...publishMeta });
+  const quizCreateSchema = z.object({
+    ...publishMeta,
+    subject: z.string().trim().max(100).optional(),
+    sourceType: z.enum(['hemis', 'gemini', 'manual']).optional(),
+    questions: z.array(draftQuestionSchema).min(1).max(1000),
+  });
+  const quizLimitResponse = (res: express.Response, message?: string) =>
+    res.status(402).json({ error: message || "Testlar limiti to'lgan.", code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
+
+  app.post('/api/quizzes/from-text', requireAuth, validateBody(textQuizSchema), (req, res) => {
     try {
-      const { text, title, timeLimitMinutes } = req.body;
-      if (!text || !text.trim()) return res.status(400).json({ error: "Matn kiritilmadi." });
+      const { text, title, timeLimitMinutes, visibility, category } = req.body as z.infer<typeof textQuizSchema>;
       const result = QuizCreationService.createFromText({
         text,
         userId: req.user!.uid,
         title,
-        timeLimitMinutes: timeLimitMinutes ? parseInt(timeLimitMinutes) : undefined
+        category,
+        timeLimitMinutes,
+        visibility: visibility || 'private'
       });
       if (!result.success) {
+        if (/limit/i.test(result.message || '')) return quizLimitResponse(res, result.message);
         return res.status(400).json({ error: result.message, report: result.report });
       }
       res.json({ success: true, quiz: result.quiz, report: result.report });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Veb ustasi uchun QORALAMA: tahlil qiladi va hisobot beradi, test YARATMAYDI (nashr — POST /api/quizzes)
+  app.post('/api/drafts/text', requireAuth, validateBody(z.object({ text: z.string().trim().min(10).max(2_000_000) })), (req, res) => {
+    const d = QuizCreationService.draftFromText(req.body.text);
+    if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
+    res.json({ success: true, questions: d.questions, report: { ...d.report, questions: undefined } });
+  });
+  app.post('/api/drafts/file', requireAuth, upload.single('file'), async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ error: 'Fayl yuklanmadi.' });
+      const d = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype);
+      if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
+      res.json({
+        success: true,
+        questions: d.questions,
+        suggestedTitle: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ''), 200),
+        report: { ...d.report, questions: undefined }
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
     }
   });
 
@@ -1099,54 +1151,52 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // 4.4. Qo'lda savolma-savol test yaratish
-  app.post('/api/quizzes/manual', requireAuth, (req, res) => {
+  // 4.4. Qo'lda / nashr (qoralamadan): POST /api/quizzes/manual va POST /api/quizzes bir xil
+  const publishHandler = (req: express.Request, res: express.Response) => {
     try {
-      const { title, subject, timeLimitMinutes, questions } = req.body;
-      if (!title) return res.status(400).json({ error: "Test nomi kiritilmadi." });
-      if (!Array.isArray(questions) || questions.length === 0) {
-        return res.status(400).json({ error: "Kamida bitta savol kiritilishi kerak." });
-      }
-      const result = QuizCreationService.createManual({
+      const b = req.body as z.infer<typeof quizCreateSchema>;
+      const pub = QuizCreationService.publish({
         userId: req.user!.uid,
-        title,
-        subject,
-        timeLimitMinutes: timeLimitMinutes ? parseInt(timeLimitMinutes) : undefined,
-        questions
+        title: b.title,
+        category: b.category || b.subject,
+        timeLimitMinutes: b.timeLimitMinutes,
+        visibility: b.visibility || 'private',
+        questions: b.questions as any,
+        sourceType: b.sourceType || 'manual'
       });
-      res.json({ success: true, quiz: result.quiz });
+      if (!pub.success) {
+        if (pub.quizLimit) return quizLimitResponse(res, pub.message);
+        return res.status(400).json({ error: pub.message });
+      }
+      res.json({ success: true, quiz: pub.quiz, truncated: Boolean(pub.truncated), maxQuestions: pub.max });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      console.error('Create quiz error:', err);
+      res.status(500).json({ error: err.message || 'Testni saqlashda xatolik' });
     }
-  });
+  };
+  app.post('/api/quizzes/manual', requireAuth, validateBody(quizCreateSchema), publishHandler);
 
   // ===================================================
   // 5. TESTLAR BOSHQARUVI (CRUD)
   // ===================================================
 
   // Test yaratish — foydalanuvchi kirgan bo'lishi shart
-  app.post('/api/quizzes', requireAuth, (req, res) => {
-    try {
-      const { title, subject, sourceType, questions, timeLimitMinutes, isPublic } = req.body;
-      if (!title || !questions || !Array.isArray(questions) || questions.length === 0) {
-        return res.status(400).json({ error: "Test nomi va kamida bitta savol kiritilishi shart." });
-      }
+  app.post('/api/quizzes', requireAuth, validateBody(quizCreateSchema), publishHandler);
 
-      const saved = createQuiz({
-        id: generateId(), // S7: Math.random emas, UUID
-        user_id: req.user!.uid, // S2: req.body.userId emas, sessiyadan
-        title: sanitizeString(title, 300),
-        subject: sanitizeString(subject || 'Umumiy', 100),
-        source_type: sourceType || 'hemis',
-        total_questions: questions.length,
-        time_limit_minutes: timeLimitMinutes || 0,
-        is_public: isPublic !== undefined ? isPublic : 1
-      }, questions);
-
-      res.json({ success: true, quiz: saved });
-    } catch (err: any) {
-      console.error("Create quiz error:", err);
-      res.status(500).json({ error: err.message || "Testni saqlashda xatolik" });
-    }
+  // Test sozlamalari (nom, kategoriya, vaqt, KO'RINISH) — faqat egasi; Editor (Pro) talab qilinmaydi: ulashish bepul
+  const settingsSchema = z.object({ ...publishMeta }).strict();
+  app.patch('/api/quizzes/:id/settings', requireAuth, validateBody(settingsSchema), (req, res) => {
+    const quiz = getQuiz(req.params.id);
+    if (!quiz) return res.status(404).json({ error: 'Test topilmadi.' });
+    if (!canEditQuiz(quiz, req.user)) return res.status(403).json({ error: "Siz bu testni o'zgartira olmaysiz." });
+    const b = req.body as z.infer<typeof settingsSchema>;
+    const db = getDatabase();
+    if (b.title !== undefined) db.prepare('UPDATE quizzes SET title = ? WHERE id = ?').run(b.title, quiz.id);
+    if (b.category !== undefined) db.prepare('UPDATE quizzes SET category = ?, subject = ? WHERE id = ?').run(b.category, b.category, quiz.id);
+    if (b.timeLimitMinutes !== undefined) db.prepare('UPDATE quizzes SET time_limit_minutes = ? WHERE id = ?').run(b.timeLimitMinutes, quiz.id);
+    if (b.visibility !== undefined) db.prepare('UPDATE quizzes SET visibility = ?, is_public = ? WHERE id = ?').run(b.visibility, b.visibility === 'public' ? 1 : 0, quiz.id);
+    addAuditLog(req.user!.uid, 'quiz_settings', 'quiz', quiz.id, b);
+    res.json({ success: true, quiz: getQuiz(quiz.id) });
   });
 
   // Testni olish — S10: Imtihon rejimida correctAnswer yashiriladi
@@ -1328,10 +1378,11 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!target || !canViewQuiz(target, req.user)) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-      const { folderId } = req.body;
+      const folderId = typeof req.body?.folderId === 'string' ? req.body.folderId : undefined;
       const result = saveQuizToLibrary(req.user!.uid, req.params.quizId, folderId);
       if (!result.success) {
-        return res.status(402).json({ error: result.message, code: 'LIBRARY_LIMIT_EXCEEDED' });
+        const status = result.code === 'FOLDER_NOT_FOUND' ? 404 : 402;
+        return res.status(status).json({ error: result.message, code: result.code, paywall: status === 402 });
       }
       res.json({ success: true, message: result.message });
     } catch (err: any) {
@@ -1384,7 +1435,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
 
   app.delete('/api/library/folders/:id', requireAuth, (req, res) => {
     try {
-      deleteLibraryFolder(req.user!.uid, req.params.id);
+      if (!deleteLibraryFolder(req.user!.uid, req.params.id)) return res.status(404).json({ error: 'Papka topilmadi.' });
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1418,6 +1469,10 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         return res.status(403).json({ error: "Yopiq testdan nusxa olib bo'lmaydi." });
       }
 
+      const maxQuizzes = getEffectiveEntitlements(req.user!.uid).entitlements.max_quizzes;
+      if (countUserQuizzes(req.user!.uid) >= maxQuizzes) {
+        return res.status(402).json({ error: `Testlar limitingiz (${maxQuizzes} ta) to'lgan.`, code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
+      }
       const forked = forkQuiz(req.user!.uid, original.id);
       if (!forked) {
         return res.status(400).json({ error: "Nusxa yaratib bo'lmadi." });
@@ -1430,28 +1485,33 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // 12. Shikoyat qilish (Report)
-  app.post('/api/quizzes/:id/report', optionalAuth, (req, res) => {
+  const reportSchema = z.object({ reason: z.string().trim().min(3).max(500), details: z.string().trim().max(500).optional() });
+  app.post('/api/quizzes/:id/report', requireAuth, validateBody(reportSchema), (req, res) => {
     try {
-      const { reason } = req.body;
-      if (!reason || typeof reason !== 'string') {
-        return res.status(400).json({ error: "Shikoyat sababi ko'rsatilishi shart." });
-      }
-
       const reported = getQuiz(req.params.id);
       if (!reported || !canViewQuiz(reported, req.user)) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-      const reporterId = req.user ? req.user.uid : 'anonymous_' + (req.ip || 'ip');
-      const result = reportQuiz(reporterId, req.params.id, sanitizeString(reason, 500));
+      const result = reportQuiz(req.user!.uid, req.params.id, req.body.reason, req.body.details);
+      if (!result.success) return res.status(400).json({ error: result.message });
       res.json({
         success: true,
-        message: result.hidden 
-          ? "Shikoyatingiz qabul qilindi. Test ko'rib chiqish uchun vaqtincha yashirildi."
-          : "Shikoyatingiz qabul qilindi va moderatorlarga yuborildi."
+        duplicate: Boolean(result.duplicate),
+        message: result.duplicate
+          ? "Siz bu testga allaqachon shikoyat qilgansiz."
+          : result.hidden
+            ? "Shikoyatingiz qabul qilindi. Test ko'rib chiqish uchun vaqtincha yashirildi."
+            : "Shikoyatingiz qabul qilindi va moderatorlarga yuborildi."
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  // Kategoriyalar (kutubxona filtri va nashr uchun)
+  app.get('/api/categories', (_req, res) => {
+    const rows = getDatabase().prepare('SELECT name FROM categories WHERE is_active = 1 ORDER BY sort').all() as any[];
+    res.json({ success: true, categories: rows.map((r) => r.name) });
   });
 
   // ===================================================

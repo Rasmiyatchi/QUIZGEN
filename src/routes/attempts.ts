@@ -9,6 +9,7 @@
  *  - Taymer tugaganda javoblar yo'qolmaydi: grace davrida kelgan oxirgi javoblar ham hisobga olinadi,
  *    undan keyin esa serverda oraliq saqlangan javoblar bilan baholanadi.
  */
+import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.ts';
@@ -25,6 +26,7 @@ import {
   finishAttempt,
   saveAttempt,
   updateUserGamification,
+  abandonActiveAttempts,
   type AttemptRecord,
   type QuizRecord,
 } from '../lib/db.ts';
@@ -78,6 +80,7 @@ const createSchema = z.object({
   quizId: z.string().min(1).max(100),
   mode: z.enum(['exam', 'study', 'retry_wrong']).optional(),
   retryWrongFromAttemptId: z.string().max(100).optional(),
+  shuffle: z.boolean().optional(),
   // Eski format: offline fallback uchun to'liq javoblar bilan bir yo'la yakunlash
   answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(2000).optional(),
   timeSpentSeconds: z.number().int().min(0).max(86400).optional(),
@@ -141,6 +144,15 @@ export function finalizeAttempt(
     ).catch(() => {});
   }
   return { attempt: completed, wrong_questions: g.wrong, gamification, grade: g };
+}
+
+function shuffled<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 export function createAttemptsRouter(opts: { botToken: string }): Router {
@@ -238,6 +250,12 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           order = wrongIdx;
           title = `${quiz.title} (Xatolar ustida ishlash)`;
         }
+      }
+
+      if (body.shuffle) {
+        // Aralashtirish serverda: tugallanmagan urinish bekor qilinadi, savollar tartibi yangi tasodifiy
+        abandonActiveAttempts(uid, quiz.id);
+        order = shuffled(order);
       }
 
       const attempt = createAttempt({

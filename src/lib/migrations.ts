@@ -456,6 +456,16 @@ function migrate007AiJobs(db: any) {
   `);
 }
 
+/** 008 — M6: eski `is_public=0` testlar ALTER default sababli `visibility='public'` bo'lib qolgan edi — to'g'rilanadi. */
+function migrate008VisibilityFix(db: any) {
+  db.exec(`
+    UPDATE quizzes SET visibility = 'private' WHERE is_public = 0 AND (visibility IS NULL OR visibility = 'public');
+    UPDATE quizzes SET is_public = CASE WHEN visibility = 'public' THEN 1 ELSE 0 END WHERE is_public <> CASE WHEN visibility = 'public' THEN 1 ELSE 0 END;
+    CREATE INDEX IF NOT EXISTS idx_quizzes_vis ON quizzes(visibility, status);
+    CREATE INDEX IF NOT EXISTS idx_reports_quiz ON quiz_reports(quiz_id, status);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -464,6 +474,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: 'admin_settings_promo_override', up: migrate005AdminV3 },
   { version: 6, name: 'bot_sessions_polls', up: migrate006BotSessions },
   { version: 7, name: 'ai_jobs', up: migrate007AiJobs },
+  { version: 8, name: 'visibility_fix', up: migrate008VisibilityFix },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

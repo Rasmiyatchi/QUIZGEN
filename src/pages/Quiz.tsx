@@ -314,35 +314,31 @@ export default function Quiz() {
     }
   };
 
-  const executeShuffle = () => {
-    if (!quiz) return;
-    const shuffledQuestions = [...quiz.questions];
-    for (let i = shuffledQuestions.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffledQuestions[i], shuffledQuestions[j]] = [shuffledQuestions[j], shuffledQuestions[i]];
-    }
-    
-    shuffledQuestions.forEach(q => {
-      const optionsWithRef = q.options.map((opt, index) => ({ 
-        text: opt, 
-        isCorrect: q.correctAnswer !== undefined ? index === q.correctAnswer : false 
-      }));
-      for (let i = optionsWithRef.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [optionsWithRef[i], optionsWithRef[j]] = [optionsWithRef[j], optionsWithRef[i]];
-      }
-      q.options = optionsWithRef.map(o => o.text);
-      if (q.correctAnswer !== undefined) {
-        q.correctAnswer = optionsWithRef.findIndex(o => o.isCorrect);
-      }
-    });
-
-    const newData = { ...quiz, questions: shuffledQuestions };
-    setQuiz(newData);
-    setAnswers(new Array(shuffledQuestions.length).fill(-1));
-    setFlagged(new Array(shuffledQuestions.length).fill(false));
-    setCurrentIndex(0);
+  // Aralashtirish SERVERDA: yangi urinish yaratiladi (savollar tartibi server tomonidan aralashtiriladi),
+  // shuning uchun ball va javoblar indekslari hech qachon mos kelmay qolmaydi.
+  const executeShuffle = async () => {
     setShowConfirmShuffle(false);
+    try {
+      const res = await authFetch('/api/attempts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quizId, mode, shuffle: true })
+      });
+      if (!res.ok) return;
+      const d = await res.json();
+      setCurrentAttemptId(d.attempt.id);
+      setQuiz({ title: d.attempt.quiz_title || 'Test', time_limit_minutes: d.attempt.time_limit_minutes, questions: d.questions });
+      setAnswers(new Array(d.questions.length).fill(-1));
+      setFlagged(new Array(d.questions.length).fill(false));
+      setStudyFeedback({});
+      setCurrentIndex(0);
+      if (d.attempt.deadline_at) {
+        const msLeft = new Date(d.attempt.deadline_at).getTime() - Date.now();
+        if (msLeft > 0) setTimeLeft(Math.floor(msLeft / 1000));
+      }
+    } catch (e) {
+      console.warn('Aralashtirish xatosi:', e);
+    }
   };
 
   // Testni serverga yuborish (S10: ball serverda hisoblanadi, Section 8.5: finishAttempt)

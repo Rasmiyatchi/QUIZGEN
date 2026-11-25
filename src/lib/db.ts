@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { activateSubscription, cancelSubscription, getSubscriptionStatus, inTransaction } from './entitlements.ts';
+import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
 
@@ -306,7 +306,7 @@ export function getUserQuizzes(userId: string): QuizRecord[] {
 
 export function getPublicQuizzes(limit = 20): QuizRecord[] {
 
-  const rows = dbInstance.prepare('SELECT * FROM quizzes WHERE is_public = 1 ORDER BY created_at DESC LIMIT ?').all(limit) as QuizRecord[];
+  const rows = dbInstance.prepare("SELECT * FROM quizzes WHERE visibility = 'public' AND (status IS NULL OR status IN ('published','active')) ORDER BY created_at DESC LIMIT ?").all(limit) as QuizRecord[];
   return rows;
 }
 
@@ -371,37 +371,30 @@ export function deleteQuiz(id: string, userId: string): boolean {
 // ===================================================
 
 // 1. Kutubxonaga saqlash
-export function saveQuizToLibrary(userId: string, quizId: string, folderId?: string): { success: boolean; message?: string } {
+export function saveQuizToLibrary(userId: string, quizId: string, folderId?: string): { success: boolean; message?: string; code?: string } {
+  // Papka faqat foydalanuvchining o'zinikiga tegishli bo'lishi mumkin (begona papka nomi sizib chiqmasin)
+  if (folderId) {
+    const own = dbInstance.prepare('SELECT 1 FROM library_folders WHERE id = ? AND user_id = ?').get(folderId, userId);
+    if (!own) return { success: false, code: 'FOLDER_NOT_FOUND', message: 'Papka topilmadi.' };
+  }
 
-  // Allaqachon saqlanganmi?
-  const existing = dbInstance.prepare('SELECT id FROM library WHERE user_id = ? AND quiz_id = ?').get(userId, quizId);
+  const existing = dbInstance.prepare('SELECT id FROM library WHERE user_id = ? AND quiz_id = ?').get(userId, quizId) as any;
   if (existing) {
+    if (folderId !== undefined) dbInstance.prepare('UPDATE library SET folder_id = ? WHERE id = ?').run(folderId || null, existing.id);
     return { success: true, message: "Test allaqachon kutubxonangizda mavjud." };
   }
 
-  // Saqlash limiti (Tarif bo'yicha)
-  const countRow = dbInstance.prepare('SELECT COUNT(*) as count FROM library WHERE user_id = ?').get(userId) as any;
-  const currentCount = countRow ? countRow.count : 0;
-  
-  const user = getUser(userId);
-  const plan = user?.subscription_plan || 'free';
-  let maxSaves = 20;
-  if (plan === 'start') maxSaves = 50;
-  if (plan === 'pro') maxSaves = 200;
-  if (plan === 'master') maxSaves = 99999;
-
+  // Saqlash limiti — entitlements (plans jadvali) dan
+  const maxSaves = getEffectiveEntitlements(userId).entitlements.library_saves;
+  const currentCount = (dbInstance.prepare('SELECT COUNT(*) as count FROM library WHERE user_id = ?').get(userId) as any).count || 0;
   if (currentCount >= maxSaves) {
-    return { 
-      success: false, 
-      message: `Tarifingiz (${plan.toUpperCase()}) bo'yicha kutubxonada saqlash limitingiz (${maxSaves} ta) to'lgan. Limitni oshirish uchun tarifingizni yangilang.` 
-    };
+    return { success: false, code: 'LIBRARY_LIMIT_EXCEEDED', message: `Kutubxonada saqlash limitingiz (${maxSaves} ta) to'lgan. Limitni oshirish uchun tarifingizni yangilang.` };
   }
 
-  const id = generateId();
   dbInstance.prepare(`
     INSERT INTO library (id, user_id, quiz_id, folder_id, created_at)
     VALUES (?, ?, ?, ?, datetime('now'))
-  `).run(id, userId, quizId, folderId || null);
+  `).run(generateId(), userId, quizId, folderId || null);
 
   return { success: true, message: "Test kutubxonangizga muvaffaqiyatli saqlandi." };
 }
@@ -450,14 +443,14 @@ export function searchPublicQuizzes(params: {
   const limit = params.limit || 20;
   const offset = params.offset || 0;
   const conditions: string[] = [
-    "(q.is_public = 1 OR q.visibility = 'public')",
-    "(q.status != 'hidden_by_admin' AND (q.status = 'published' OR q.status = 'active' OR q.status IS NULL))"
+    "q.visibility = 'public'",
+    "(q.status IS NULL OR q.status IN ('published', 'active'))"
   ];
   const queryParams: any[] = [];
 
   if (params.q) {
-    conditions.push("(q.title LIKE ? OR q.subject LIKE ? OR q.category LIKE ?)");
-    const searchTerm = `%${params.q}%`;
+    conditions.push("(q.title LIKE ? ESCAPE '\\' OR q.subject LIKE ? ESCAPE '\\' OR q.category LIKE ? ESCAPE '\\')");
+    const searchTerm = `%${params.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
     queryParams.push(searchTerm, searchTerm, searchTerm);
   }
 
@@ -499,8 +492,8 @@ export function getFeaturedQuizzes(limit = 6): any[] {
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
     WHERE (q.is_featured = 1 OR q.total_questions >= 20) 
-      AND (q.is_public = 1 OR q.visibility = 'public')
-      AND (q.status != 'hidden_by_admin' AND (q.status = 'published' OR q.status = 'active' OR q.status IS NULL))
+      AND q.visibility = 'public'
+      AND (q.status IS NULL OR q.status IN ('published', 'active'))
     ORDER BY q.views_count DESC, q.created_at DESC
     LIMIT ?
   `).all(limit) as any[];
@@ -542,23 +535,14 @@ export function getQuizBySlug(slugOrId: string): QuizRecord | null {
 }
 
 // 8. Testdan nusxa olish (Fork)
-export function forkQuiz(arg1: string, arg2: string): QuizRecord | null {
-  const q1 = getQuiz(arg1);
-  const q2 = getQuiz(arg2);
-  let original: QuizRecord | null = null;
-  let userId = '';
+export function countUserQuizzes(userId: string): number {
+  return (dbInstance.prepare('SELECT COUNT(*) AS c FROM quizzes WHERE user_id = ?').get(userId) as any).c || 0;
+}
 
-  if (q1 && !q2) {
-    original = q1;
-    userId = arg2;
-  } else {
-    original = q2 || q1;
-    userId = arg1;
-  }
-
-  if (!original || !original.questions || original.questions.length === 0) {
-    return null;
-  }
+/** Testdan shaxsiy (yopiq) nusxa olish. Ruxsat (ko'rish huquqi) va tarif limiti chaqiruvchida tekshiriladi. */
+export function forkQuiz(userId: string, quizId: string): QuizRecord | null {
+  const original = getQuiz(quizId);
+  if (!original || !original.questions || original.questions.length === 0) return null;
 
   const newQuizId = generateId();
   const newTitle = `${original.title} (Nusxa)`;
@@ -594,36 +578,31 @@ export function forkQuiz(arg1: string, arg2: string): QuizRecord | null {
 }
 
 // 9. Shikoyat qilish (Report) — 5 ta shikoyatdan so'ng test avtomatik yashiriladi
-export function reportQuiz(arg1: string, arg2: string, reason: string, details?: string): { success: boolean; hidden: boolean } {
+export const REPORT_HIDE_THRESHOLD = 5;
 
-  const q1 = getQuiz(arg1);
-  const q2 = getQuiz(arg2);
-  let quizId = '';
-  let reporterId = '';
+/**
+ * Shikoyat. Bir foydalanuvchi bir testga bitta ochiq shikoyat qoldira oladi; egasi o'z testiga shikoyat qila olmaydi.
+ * Test yashiriladi (moderatsiyaga) FAQAT turli foydalanuvchilardan REPORT_HIDE_THRESHOLD ta ochiq shikoyat bo'lganda.
+ */
+export function reportQuiz(reporterId: string, quizId: string, reason: string, details?: string): { success: boolean; hidden: boolean; duplicate?: boolean; message?: string } {
+  const quiz = dbInstance.prepare('SELECT id, user_id FROM quizzes WHERE id = ?').get(quizId) as any;
+  if (!quiz) return { success: false, hidden: false, message: 'Test topilmadi.' };
+  if (quiz.user_id === reporterId) return { success: false, hidden: false, message: "O'z testingizga shikoyat qila olmaysiz." };
 
-  if (q1 && !q2) {
-    quizId = arg1;
-    reporterId = arg2;
-  } else {
-    reporterId = arg1;
-    quizId = arg2;
-  }
+  const dup = dbInstance.prepare("SELECT 1 FROM quiz_reports WHERE reporter_id = ? AND quiz_id = ? AND status = 'pending'").get(reporterId, quizId);
+  if (dup) return { success: true, hidden: false, duplicate: true };
 
-  const reportId = generateId();
   dbInstance.prepare(`
     INSERT INTO quiz_reports (id, reporter_id, quiz_id, reason, status, created_at)
     VALUES (?, ?, ?, ?, 'pending', datetime('now'))
-  `).run(reportId, reporterId, quizId, reason);
+  `).run(generateId(), reporterId, quizId, details ? `${reason}: ${details}`.slice(0, 500) : reason);
 
-  const countRow = dbInstance.prepare('SELECT COUNT(*) as count FROM quiz_reports WHERE quiz_id = ?').get(quizId) as any;
-  const count = countRow ? countRow.count : 0;
-
+  const count = (dbInstance.prepare("SELECT COUNT(DISTINCT reporter_id) AS c FROM quiz_reports WHERE quiz_id = ? AND status = 'pending'").get(quizId) as any).c || 0;
   let hidden = false;
-  if (count >= 5) {
+  if (count >= REPORT_HIDE_THRESHOLD) {
     dbInstance.prepare(`UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?`).run(quizId);
     hidden = true;
   }
-
   return { success: true, hidden };
 }
 
@@ -648,17 +627,16 @@ export function getUserLibraryFolders(userId: string): any[] {
   return dbInstance.prepare('SELECT * FROM library_folders WHERE user_id = ? ORDER BY created_at ASC').all(userId) as any[];
 }
 
-export function deleteLibraryFolder(arg1: string, arg2: string): boolean {
-  const stmt = dbInstance.prepare(`
-    DELETE FROM library_folders 
-    WHERE (user_id = ? AND id = ?) OR (id = ? AND user_id = ?)
-  `);
-  dbInstance.prepare(`
-    UPDATE library SET folder_id = NULL 
-    WHERE folder_id = ? OR folder_id = ?
-  `).run(arg1, arg2);
-  const res = stmt.run(arg1, arg2, arg1, arg2);
-  return res.changes > 0;
+export function deleteLibraryFolder(userId: string, folderId: string): boolean {
+  const own = dbInstance.prepare('SELECT 1 FROM library_folders WHERE id = ? AND user_id = ?').get(folderId, userId);
+  if (!own) return false; // begona papkaga tegilmaydi
+  dbInstance.prepare('UPDATE library SET folder_id = NULL WHERE folder_id = ? AND user_id = ?').run(folderId, userId);
+  return Number(dbInstance.prepare('DELETE FROM library_folders WHERE id = ? AND user_id = ?').run(folderId, userId).changes) > 0;
+}
+
+/** Foydalanuvchining shu test bo'yicha tugallanmagan urinishlarini o'chiradi (qayta boshlash/aralashtirish). */
+export function abandonActiveAttempts(userId: string, quizId: string): number {
+  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND quiz_id = ? AND status = 'in_progress'").run(userId, quizId).changes);
 }
 
 // 3. NATIJALAR / URINISHLAR (Attempts)

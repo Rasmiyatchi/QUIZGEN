@@ -29,18 +29,10 @@ describe('M0 — IDOR / sessiya / paywall (HTTP)', () => {
     B = api(srv.url, bob.token);
     anon = api(srv.url);
 
-    const priv = await A('POST', '/api/quizzes/manual', { title: 'Alice maxfiy', questions });
+    const priv = await A('POST', '/api/quizzes', { title: 'Alice yopiq', questions, visibility: 'private' });
     assert.equal(priv.status, 200, JSON.stringify(priv.json));
     privateQuizId = priv.json.quiz.id;
-    // maxfiy qilish
-    const db = await A('PUT', `/api/quizzes/${privateQuizId}`, { isPublic: 0 });
-    // free tarifda Editor yo'q (402) — shuning uchun bazaga to'g'ridan-to'g'ri murojaat o'rniga yaratishda yopiq qilamiz
-    if (db.status === 402) {
-      const created = await A('POST', '/api/quizzes', { title: 'Alice yopiq', questions, isPublic: 0, sourceType: 'manual' });
-      assert.equal(created.status, 200, JSON.stringify(created.json));
-      privateQuizId = created.json.quiz.id;
-    }
-    const pub = await A('POST', '/api/quizzes', { title: 'Alice ochiq', questions, isPublic: 1, sourceType: 'manual' });
+    const pub = await A('POST', '/api/quizzes', { title: 'Alice ochiq', questions, visibility: 'public' });
     assert.equal(pub.status, 200, JSON.stringify(pub.json));
     publicQuizId = pub.json.quiz.id;
   });

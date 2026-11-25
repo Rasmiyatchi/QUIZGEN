@@ -196,7 +196,7 @@ Qirg'iziston
     assert.ok(found, 'Ommaviy test qidiruvda topilishi kerak');
 
     // Reader testdan mustaqil nusxa (Fork) oladi
-    const forked = forkQuiz(quizId, readerId);
+    const forked = forkQuiz(readerId, quizId);
     assert.ok(forked);
     assert.notEqual(forked.id, quizId);
     assert.equal(forked.user_id, readerId);

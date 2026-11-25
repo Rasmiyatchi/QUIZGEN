@@ -165,7 +165,7 @@ describe('M8 — Admin v2 va O\'sish Moduli Testlari', () => {
     );
 
     // Shikoyat yuborish
-    reportQuiz(q.id, reporter.id, 'Noto\'g\'ri javoblar va xato savol');
+    reportQuiz(reporter.id, q.id, 'Noto\'g\'ri javoblar va xato savol');
     const reports = getReportedQuizzes(10);
     assert.ok(reports.length > 0);
     const reportItem = reports.find(r => r.quiz_id === q.id);
@@ -179,7 +179,7 @@ describe('M8 — Admin v2 va O\'sish Moduli Testlari', () => {
     featureQuiz(q.id, true);
 
     // O'chirib yuborish (delete)
-    reportQuiz(q.id, reporter.id, 'Juda qo\'pol xato');
+    reportQuiz(reporter.id, q.id, 'Juda qo\'pol xato');
     const newReports = getReportedQuizzes(10);
     const newReportItem = newReports.find(r => r.quiz_id === q.id);
     assert.ok(newReportItem);

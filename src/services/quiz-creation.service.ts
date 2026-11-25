@@ -10,6 +10,7 @@ import { createRequire } from 'module';
 import { GoogleGenAI, Type } from '@google/genai';
 import { 
   createQuiz, 
+  countUserQuizzes,
   QuizRecord, 
   QuestionRecord, 
   generateId 
@@ -123,6 +124,8 @@ export class QuizCreationService {
     userId: string;
     title?: string;
     timeLimitMinutes?: number;
+    visibility?: Visibility;
+    category?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string }> {
     const text = await this.extractTextFromFile(options.buffer, options.fileName, options.mimeType);
     if (!text) {
@@ -139,7 +142,9 @@ export class QuizCreationService {
       userId: options.userId,
       title,
       timeLimitMinutes: options.timeLimitMinutes,
-      sourceType: 'hemis'
+      sourceType: 'hemis',
+      visibility: options.visibility,
+      category: options.category
     });
   }
 
@@ -221,8 +226,12 @@ export class QuizCreationService {
     visibility?: Visibility;
     questions: DraftQuestion[];
     sourceType?: 'hemis' | 'gemini' | 'manual';
-  }): { success: boolean; quiz?: QuizRecord; message?: string; truncated?: boolean; max?: number } {
-    const max = getEffectiveEntitlements(options.userId).entitlements.max_questions;
+  }): { success: boolean; quiz?: QuizRecord; message?: string; truncated?: boolean; max?: number; quizLimit?: boolean } {
+    const ent = getEffectiveEntitlements(options.userId).entitlements;
+    if (countUserQuizzes(options.userId) >= ent.max_quizzes) {
+      return { success: false, message: `Testlar limitingiz (${ent.max_quizzes} ta) to'lgan. Eskilarini o'chiring yoki tarifni oshiring.`, quizLimit: true };
+    }
+    const max = ent.max_questions;
     let qs = options.questions.filter(
       (q) => q.question?.trim() && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 6 &&
         Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length
