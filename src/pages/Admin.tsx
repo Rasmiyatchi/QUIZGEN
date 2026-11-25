@@ -8,8 +8,9 @@ import {
   Radio, Tag, Download, Trash2, Flag, UserCheck, Megaphone, Check
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import PlansPanel from '../components/admin/PlansPanel';
 
-type AdminTab = 'dashboard' | 'users' | 'moderation' | 'broadcast' | 'promos' | 'subscriptions' | 'orders' | 'audit';
+type AdminTab = 'dashboard' | 'users' | 'moderation' | 'broadcast' | 'promos' | 'subscriptions' | 'orders' | 'plans' | 'audit';
 
 export default function Admin() {
   const { user, authFetch } = useAuth();
@@ -579,6 +580,16 @@ export default function Admin() {
           </button>
 
           <button
+            onClick={() => setActiveTab('plans')}
+            className={cn(
+              "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap",
+              activeTab === 'plans' ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30" : "text-slate-400 hover:text-white"
+            )}
+          >
+            <Crown className="w-4 h-4" /> <span>Tariflar &amp; AI</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('audit')}
             className={cn(
               "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap",
@@ -588,6 +599,17 @@ export default function Admin() {
             <FileText className="w-4 h-4" /> <span>Audit Jurnali</span>
           </button>
         </div>
+
+        {/* Tab: TARIFLAR & AI */}
+        {activeTab === 'plans' && (
+          <PlansPanel
+            authFetch={authFetch}
+            notify={(kind, text) => {
+              if (kind === 'success') { setActionSuccessMsg(text); setTimeout(() => setActionSuccessMsg(''), 3000); }
+              else { setActionErrorMsg(text); setTimeout(() => setActionErrorMsg(''), 4000); }
+            }}
+          />
+        )}
 
         {/* Tab 1: DASHBOARD */}
         {activeTab === 'dashboard' && (
@@ -612,6 +634,25 @@ export default function Admin() {
               <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl col-span-2 md:col-span-1">
                 <span className="text-xs text-slate-400 font-bold block mb-1">Jami Tushum</span>
                 <span className="text-2xl font-black text-amber-400">{(stats?.totalRevenue || 0).toLocaleString()} so'm</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl">
+                <span className="text-xs text-slate-400 font-bold block mb-1">Yangi foydalanuvchi (bugun / 7 kun / 30 kun)</span>
+                <span className="text-lg font-black text-white">{stats?.newUsersToday || 0} / {stats?.newUsers7d || 0} / {stats?.newUsers30d || 0}</span>
+              </div>
+              <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl">
+                <span className="text-xs text-slate-400 font-bold block mb-1">Daromad (bugun / 7 kun / 30 kun)</span>
+                <span className="text-lg font-black text-amber-300">{(stats?.revenueToday || 0).toLocaleString()} / {(stats?.revenue7d || 0).toLocaleString()} / {(stats?.revenue30d || 0).toLocaleString()}</span>
+              </div>
+              <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl">
+                <span className="text-xs text-slate-400 font-bold block mb-1">AI sarfi (bugun / 7 kun)</span>
+                <span className="text-lg font-black text-purple-300">{stats?.aiUsageToday || 0} / {stats?.aiUsage7d || 0}</span>
+              </div>
+              <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl">
+                <span className="text-xs text-slate-400 font-bold block mb-1">Kutilayotgan chek / shikoyat</span>
+                <span className="text-lg font-black text-emerald-300">{stats?.pendingOrders || 0} / {stats?.openReports || 0}</span>
               </div>
             </div>
 
@@ -1028,6 +1069,23 @@ export default function Admin() {
                   rows={5}
                   className="w-full bg-black/40 border border-white/10 rounded-2xl p-3 text-xs font-mono text-white placeholder-slate-600 focus:outline-none focus:border-purple-500/50"
                 />
+                <label className="mt-2 inline-flex items-center gap-2 text-[11px] font-bold text-purple-300 cursor-pointer">
+                  <Download className="w-3 h-3" /> CSV fayldan yuklash (1-ustun: ID yoki @username)
+                  <input
+                    type="file"
+                    accept=".csv,text/csv,text/plain"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const text = await f.text();
+                      const ids = text.split(/\r?\n/).map(l => l.split(/[,;\t]/)[0].trim().replace(/^"|"$/g, ''))
+                        .filter(v => v && !/^(id|user_?id|username|telegram_?id)$/i.test(v));
+                      setBulkUsersText(ids.join('\n'));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

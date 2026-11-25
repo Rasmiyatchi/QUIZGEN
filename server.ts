@@ -96,6 +96,7 @@ import {
   createPromoCode,
   getPromoCodes,
   validatePromoCode,
+  redeemFreeDaysPromo,
   deletePromoCode,
   exportUsersCsv,
   exportQuizzesCsv
@@ -144,8 +145,10 @@ import {
 } from './src/services/payments/manual.ts';
 import { submitOrderProof } from './src/lib/db.ts';
 import { env } from './src/lib/env.ts';
+import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
+import { createAdminRouter } from './src/routes/admin.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
@@ -644,20 +647,23 @@ async function startServer() {
   });
 
   // Yangi buyurtma yaratish (S2: userId req.user dan)
-  app.post('/api/subscriptions/order', requireAuth, (req, res) => {
+  const orderSchema = z.object({
+    plan: z.enum(['start', 'pro', 'master']),
+    paymentMethod: z.enum(['click', 'payme', 'telegram', 'manual', 'demo', 'pending']).optional(),
+    promoCode: z.string().trim().max(40).optional(),
+  });
+  app.post('/api/subscriptions/order', requireAuth, validateBody(orderSchema), (req, res) => {
     try {
-      const { plan, paymentMethod } = req.body;
-      if (!plan || !['start', 'pro', 'master'].includes(plan)) {
-        return res.status(400).json({ error: "To'g'ri tarif tanlang: start, pro, yoki master." });
-      }
+      const { plan, paymentMethod, promoCode } = req.body as z.infer<typeof orderSchema>;
       const order = createOrder({
         userId: req.user!.uid,
         plan,
-        paymentMethod: paymentMethod || 'pending'
+        paymentMethod: paymentMethod || 'pending',
+        promoCode
       });
       res.json({ success: true, order });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(400).json({ error: err.message });
     }
   });
 
@@ -950,6 +956,9 @@ async function startServer() {
       }
 
       // S6 — AI kvota req.user.uid dan (hech qachon body dan emas); ATOMIK sarflanadi, xatoda qaytariladi
+      if (!isAiEnabled()) {
+        return res.status(503).json({ error: AI_DISABLED_MESSAGE, code: 'AI_DISABLED' });
+      }
       const aiEff = getEffectiveEntitlements(req.user.uid);
       const quotaDay = consumeAiQuota(req.user.uid, aiEff.entitlements.ai_daily_limit);
       if (!quotaDay) {
@@ -1077,6 +1086,9 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         subject
       });
       if (!result.success) {
+        const r: any = result;
+        if (r.quotaExceeded) return res.status(402).json({ error: result.message, code: 'QUOTA_EXCEEDED', paywall: true });
+        if (r.aiDisabled) return res.status(503).json({ error: result.message, code: 'AI_DISABLED' });
         return res.status(400).json({ error: result.message });
       }
       res.json({ success: true, quiz: result.quiz, remainingQuota: result.remainingQuota });
@@ -1489,6 +1501,9 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 7. ADMIN ENDPOINTLAR (M2: Barchasi requireAdmin va audit bilan)
   // ===================================================
 
+  // M2: tariflar CRUD, shaxsiy AI limiti, AI o'chirgich, promo tahrirlash, ommaviy obuna
+  app.use('/api/admin', createAdminRouter({ botToken: telegramBotToken }));
+
   // 7.1. Dashboard ko'rsatkichlari
   app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
     try {
@@ -1651,23 +1666,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // ===================================================
   // 7.10. ADMIN V2 — Ommaviy obuna (Bulk Grant)
   // ===================================================
-  app.post('/api/admin/subscriptions/bulk', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const { users, plan, durationDays, reason } = req.body;
-      if (!Array.isArray(users) || users.length === 0) {
-        return res.status(400).json({ error: "Foydalanuvchilar ro'yxati (users) talab qilinadi." });
-      }
-      if (!['start', 'pro', 'master'].includes(plan)) {
-        return res.status(400).json({ error: "Yaroqsiz tarif." });
-      }
-
-      const days = parseInt(durationDays) || 30;
-      const result = bulkGrantSubscriptions(users, plan, days, req.user!.uid, reason || 'Admin ommaviy obunasi');
-      res.json({ success: true, ...result });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
+  // (Ommaviy obuna — src/routes/admin.ts: /api/admin/subscriptions/bulk)
 
   // 7.11. Foydalanuvchini bloklash / blokdan chiqarish (Ban / Unban)
   app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, (req, res) => {
@@ -1790,13 +1789,19 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     }
   });
 
-  app.post('/api/admin/promo-codes', requireAuth, requireAdmin, (req, res) => {
+  const promoCreateSchema = z.object({
+    code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,32}$/, "Kod 3-32 ta harf/raqam bo'lishi kerak"),
+    type: z.enum(['percent', 'fixed', 'free_days']),
+    value: z.coerce.number().positive().max(100_000_000),
+    planId: z.enum(['start', 'pro', 'master']).optional(),
+    maxUses: z.coerce.number().int().min(0).max(1_000_000).optional(),
+    expiresDays: z.coerce.number().int().min(0).max(3650).optional(),
+  }).refine((v) => v.type !== 'percent' || v.value <= 100, { message: "Foiz 100 dan oshmasligi kerak", path: ['value'] });
+  app.post('/api/admin/promo-codes', requireAuth, requireAdmin, validateBody(promoCreateSchema), (req, res) => {
     try {
-      const { code, type, value, planId, maxUses, expiresDays } = req.body;
-      if (!code || !type || value === undefined) {
-        return res.status(400).json({ error: "Kod, tur va qiymat talab qilinadi." });
-      }
-      const promo = createPromoCode(code, type, Number(value), planId, maxUses, expiresDays);
+      const { code, type, value, planId, maxUses, expiresDays } = req.body as z.infer<typeof promoCreateSchema>;
+      const promo = createPromoCode(code, type, value, planId, maxUses, expiresDays);
+      addAuditLog(req.user!.uid, 'promo_create', 'promo', promo.id, { code: promo.code, type, value, planId, maxUses, expiresDays });
       res.json({ success: true, promo });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1806,6 +1811,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.delete('/api/admin/promo-codes/:id', requireAuth, requireAdmin, (req, res) => {
     try {
       const success = deletePromoCode(req.params.id);
+      addAuditLog(req.user!.uid, 'promo_delete', 'promo', req.params.id);
       res.json({ success });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1813,14 +1819,20 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // 7.16. Promokodni tekshirish (Foydalanuvchilar checkout paytida)
-  app.post('/api/promos/validate', optionalAuth, (req, res) => {
+  app.post('/api/promos/validate', optionalAuth, validateBody(z.object({ code: z.string().trim().min(1).max(40), planId: z.string().max(20) })), (req, res) => {
     try {
       const { code, planId } = req.body;
-      const check = validatePromoCode(code, planId);
-      res.json(check);
+      res.json(validatePromoCode(code, planId, req.user?.uid));
     } catch (err: any) {
       res.status(500).json({ valid: false, discountAmount: 0, message: err.message });
     }
+  });
+
+  // Promokodni faollashtirish ('free_days' turi): obuna activateSubscription (source=promo) orqali beriladi
+  app.post('/api/promos/redeem', requireAuth, authLimiter, validateBody(z.object({ code: z.string().trim().min(1).max(40) })), (req, res) => {
+    const r = redeemFreeDaysPromo(req.user!.uid, req.body.code);
+    if (!r.success) return res.status(400).json({ error: r.message });
+    res.json({ success: true, message: r.message, entitlements: getEffectiveEntitlements(req.user!.uid) });
   });
 
   // 7.17. CSV Eksport

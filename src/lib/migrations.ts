@@ -390,11 +390,35 @@ function migrate004BackfillSubscriptions(db: any) {
   for (const r of rows) ins.run(crypto.randomUUID(), r.id, r.subscription_plan, now - 1000, r.subscription_expires_at);
 }
 
+/** 005 — M2: sozlamalar (AI o'chirgich), foydalanuvchi AI limiti override, promo ishlatilishi, buyurtmada promo. */
+function migrate005AdminV3(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_by TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS promo_redemptions (
+      id TEXT PRIMARY KEY,
+      promo_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      order_id TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(promo_id, user_id)
+    );
+  `);
+  tryExec(db, 'ALTER TABLE users ADD COLUMN ai_limit_override INTEGER DEFAULT NULL');
+  tryExec(db, 'ALTER TABLE orders ADD COLUMN promo_code TEXT DEFAULT NULL');
+  tryExec(db, 'ALTER TABLE orders ADD COLUMN discount INTEGER DEFAULT 0');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
   { version: 3, name: 'rename_saved_quizzes_to_library', up: migrate003Library },
   { version: 4, name: 'backfill_subscriptions', up: migrate004BackfillSubscriptions },
+  { version: 5, name: 'admin_settings_promo_override', up: migrate005AdminV3 },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

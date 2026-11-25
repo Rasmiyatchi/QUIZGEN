@@ -1037,16 +1037,29 @@ export function createOrder(data: {
   userId: string;
   plan: 'start' | 'pro' | 'master';
   paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo' | 'pending';
+  promoCode?: string;
 }): OrderRecord {
   const planInfo = PRICING_PLANS[data.plan];
   if (!planInfo || !planInfo.isActive) throw new Error("Bu tarif hozir sotuvda emas.");
   const orderId = crypto.randomUUID();
   const method = (data.paymentMethod === 'pending' ? 'demo' : data.paymentMethod) || 'demo';
 
+  let amount = planInfo.price;
+  let discount = 0;
+  let promoCode: string | null = null;
+  if (data.promoCode && data.promoCode.trim()) {
+    const chk = validatePromoCode(data.promoCode, data.plan, data.userId);
+    if (!chk.valid) throw new Error(chk.message || "Promokod yaroqsiz");
+    if (chk.freeDays) throw new Error("Bu promokod to'lovda emas, 'Promokodni faollashtirish' orqali ishlatiladi.");
+    discount = Math.min(chk.discountAmount, planInfo.price - 1000);
+    amount = planInfo.price - Math.max(0, discount);
+    promoCode = chk.promo?.code || data.promoCode.trim().toUpperCase();
+  }
+
   dbInstance.prepare(`
-    INSERT INTO orders (id, user_id, plan, amount, status, payment_method, created_at)
-    VALUES (?, ?, ?, ?, 'pending', ?, datetime('now'))
-  `).run(orderId, data.userId, data.plan, planInfo.price, method);
+    INSERT INTO orders (id, user_id, plan, amount, status, payment_method, promo_code, discount, created_at)
+    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, datetime('now'))
+  `).run(orderId, data.userId, data.plan, amount, method, promoCode, discount);
 
   return getOrder(orderId)!;
 }
@@ -1084,6 +1097,8 @@ export function completeOrder(
       }
       const act = activateSubscription(order.user_id, order.plan, { source: 'payment', orderId });
       if (!act.success) throw new Error(act.message || 'Obuna faollashtirilmadi');
+      const promoCode = (order as any).promo_code as string | null;
+      if (promoCode) recordPromoRedemption(promoCode, order.user_id, orderId);
       return {
         success: true,
         user: getUser(order.user_id) || undefined,
@@ -1371,56 +1386,63 @@ export function getAuditLogs(limit = 50, offset = 0) {
 }
 
 export function getAdminStats() {
-  if (!dbInstance) {
-    return {
-      totalUsers: 0,
-      totalQuizzes: 0,
-      totalAttempts: 0,
-      totalOrders: 0,
-      totalRevenue: 0,
-      activeSubscriptions: { free: 0, start: 0, pro: 0, master: 0 }
-    };
-  }
+  const empty = {
+    totalUsers: 0, totalQuizzes: 0, totalAttempts: 0, totalOrders: 0, totalRevenue: 0,
+    newUsersToday: 0, newUsers7d: 0, newUsers30d: 0,
+    revenueToday: 0, revenue7d: 0, revenue30d: 0,
+    aiUsageToday: 0, aiUsage7d: 0,
+    pendingOrders: 0, openReports: 0,
+    activeSubscriptions: { free: 0, start: 0, pro: 0, master: 0 } as Record<string, number>
+  };
+  if (!dbInstance) return empty;
 
   try {
-    const userCount = (dbInstance.prepare('SELECT count(*) as count FROM users').get() as any)?.count || 0;
-    const quizCount = (dbInstance.prepare('SELECT count(*) as count FROM quizzes').get() as any)?.count || 0;
-    const attemptCount = (dbInstance.prepare('SELECT count(*) as count FROM attempts').get() as any)?.count || 0;
-    const orderCount = (dbInstance.prepare('SELECT count(*) as count FROM orders').get() as any)?.count || 0;
-    const revenueSum = (dbInstance.prepare("SELECT sum(amount) as sum FROM orders WHERE status = 'completed'").get() as any)?.sum || 0;
-
+    const one = (sql: string, ...args: any[]) => ((dbInstance.prepare(sql).get(...args) as any)?.c) || 0;
     const now = Date.now();
-    const subRows = dbInstance.prepare(`
-      SELECT plan_id, count(*) as count FROM subscriptions 
-      WHERE status = 'active' AND expires_at > ?
-      GROUP BY plan_id
-    `).all(now) as any[];
+    const day = new Date().toISOString().slice(0, 10);
+    const dayAgo = (n: number) => new Date(now - n * 86400000).toISOString().slice(0, 10);
 
+    const totalUsers = one('SELECT count(*) AS c FROM users');
     const activeSubs: Record<string, number> = { free: 0, start: 0, pro: 0, master: 0 };
+    // Hozir amal qilayotgan obuna: har foydalanuvchi uchun bitta (eng yuqori daraja)
+    const subRows = dbInstance.prepare(`
+      SELECT user_id, plan_id FROM subscriptions
+      WHERE status IN ('active', 'scheduled') AND starts_at <= ? AND expires_at > ?
+    `).all(now, now) as any[];
+    const level: Record<string, number> = { start: 1, pro: 2, master: 3 };
+    const best = new Map<string, string>();
     for (const r of subRows) {
-      if (r.plan_id in activeSubs) {
-        activeSubs[r.plan_id] = r.count;
-      }
+      const cur = best.get(r.user_id);
+      if (!cur || level[r.plan_id] > level[cur]) best.set(r.user_id, r.plan_id);
     }
+    for (const plan of best.values()) if (plan in activeSubs) activeSubs[plan]++;
+    activeSubs.free = Math.max(0, totalUsers - best.size);
+
+    const sumRevenue = (sinceIso?: string) =>
+      one(`SELECT COALESCE(sum(amount), 0) AS c FROM orders WHERE status = 'completed' ${sinceIso ? 'AND completed_at >= ?' : ''}`, ...(sinceIso ? [sinceIso] : []));
+    const iso = (n: number) => new Date(now - n * 86400000).toISOString().replace('T', ' ').slice(0, 19);
 
     return {
-      totalUsers: userCount,
-      totalQuizzes: quizCount,
-      totalAttempts: attemptCount,
-      totalOrders: orderCount,
-      totalRevenue: revenueSum,
+      totalUsers,
+      totalQuizzes: one('SELECT count(*) AS c FROM quizzes'),
+      totalAttempts: one('SELECT count(*) AS c FROM attempts'),
+      totalOrders: one('SELECT count(*) AS c FROM orders'),
+      totalRevenue: sumRevenue(),
+      newUsersToday: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', day),
+      newUsers7d: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', dayAgo(7)),
+      newUsers30d: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', dayAgo(30)),
+      revenueToday: sumRevenue(day),
+      revenue7d: sumRevenue(iso(7)),
+      revenue30d: sumRevenue(iso(30)),
+      aiUsageToday: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day = ?`, day),
+      aiUsage7d: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day >= ?`, dayAgo(7)),
+      pendingOrders: one(`SELECT count(*) AS c FROM orders WHERE status = 'pending_review'`),
+      openReports: one(`SELECT count(*) AS c FROM quiz_reports WHERE status = 'pending'`),
       activeSubscriptions: activeSubs
     };
   } catch (err: any) {
     console.warn("getAdminStats xatosi:", err.message);
-    return {
-      totalUsers: 0,
-      totalQuizzes: 0,
-      totalAttempts: 0,
-      totalOrders: 0,
-      totalRevenue: 0,
-      activeSubscriptions: { free: 0, start: 0, pro: 0, master: 0 }
-    };
+    return empty;
   }
 }
 
@@ -1665,7 +1687,7 @@ export function getPromoCodes(): any[] {
   }
 }
 
-export function validatePromoCode(code: string, planId: string): {
+export function validatePromoCode(code: string, planId: string, userId?: string): {
   valid: boolean;
   discountAmount: number;
   freeDays?: number;
@@ -1683,6 +1705,10 @@ export function validatePromoCode(code: string, planId: string): {
   }
   if (promo.max_uses > 0 && promo.current_uses >= promo.max_uses) {
     return { valid: false, discountAmount: 0, message: "Promokod limiti to'lgan" };
+  }
+  if (userId) {
+    const used = dbInstance.prepare('SELECT 1 FROM promo_redemptions WHERE promo_id = ? AND user_id = ?').get(promo.id, userId);
+    if (used) return { valid: false, discountAmount: 0, message: "Bu promokodni avval ishlatgansiz" };
   }
   if (promo.plan_id && promo.plan_id !== planId) {
     return { valid: false, discountAmount: 0, message: `Ushbu promokod faqat ${promo.plan_id} tarifi uchun amal qiladi` };
@@ -1732,4 +1758,50 @@ export function exportQuizzesCsv(): string {
     `"${q.id}","${(q.title || '').replace(/"/g, '""')}","${q.category || 'Umumiy'}",${q.total_questions || 0},"${q.visibility || 'public'}","${q.status || 'published'}",${q.views_count || 0},"${q.created_at}"`
   ).join("\n");
   return header + rows;
+}
+
+
+/** Promo ishlatilganini yozadi (har foydalanuvchi bitta promokodni bir marta). Tranzaksiya ichida chaqiriladi. */
+export function recordPromoRedemption(code: string, userId: string, orderId?: string): boolean {
+  const promo = dbInstance.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code.trim().toUpperCase()) as any;
+  if (!promo) return false;
+  const ins = dbInstance.prepare('INSERT OR IGNORE INTO promo_redemptions (id, promo_id, user_id, order_id) VALUES (?, ?, ?, ?)')
+    .run(crypto.randomUUID(), promo.id, userId, orderId || null);
+  if (Number(ins.changes) !== 1) return false;
+  dbInstance.prepare('UPDATE promo_codes SET current_uses = current_uses + 1 WHERE id = ?').run(promo.id);
+  return true;
+}
+
+/** 'free_days' promokodni faollashtirish: obuna activateSubscription (source=promo) orqali beriladi. */
+export function redeemFreeDaysPromo(userId: string, code: string): { success: boolean; message: string; plan?: string; days?: number } {
+  const clean = (code || '').trim().toUpperCase();
+  const promo = dbInstance.prepare('SELECT * FROM promo_codes WHERE code = ? AND is_active = 1').get(clean) as any;
+  if (!promo) return { success: false, message: "Yaroqsiz promokod" };
+  if (promo.type !== 'free_days') return { success: false, message: "Bu promokod chegirma uchun — to'lov paytida kiriting." };
+  const plan = (promo.plan_id || 'start') as 'start' | 'pro' | 'master';
+  const chk = validatePromoCode(clean, plan, userId);
+  if (!chk.valid) return { success: false, message: chk.message || "Promokod yaroqsiz" };
+  const days = Math.max(1, Math.round(Number(promo.value)));
+  try {
+    return inTransaction(() => {
+      if (!recordPromoRedemption(clean, userId)) return { success: false, message: "Bu promokodni avval ishlatgansiz" };
+      const act = activateSubscription(userId, plan, { source: 'promo', customDays: days, note: `Promo: ${clean}` });
+      if (!act.success) throw new Error(act.message || 'Obuna faollashtirilmadi');
+      return { success: true, message: `${PRICING_PLANS[plan].name} tarifi ${days} kunga faollashtirildi!`, plan, days };
+    });
+  } catch (e: any) {
+    return { success: false, message: e.message };
+  }
+}
+
+export function updatePromoCode(id: string, patch: { isActive?: boolean; maxUses?: number; expiresAt?: number; value?: number }): boolean {
+  const sets: string[] = [];
+  const vals: any[] = [];
+  if (patch.isActive !== undefined) { sets.push('is_active = ?'); vals.push(patch.isActive ? 1 : 0); }
+  if (patch.maxUses !== undefined) { sets.push('max_uses = ?'); vals.push(patch.maxUses); }
+  if (patch.expiresAt !== undefined) { sets.push('expires_at = ?'); vals.push(patch.expiresAt); }
+  if (patch.value !== undefined) { sets.push('value = ?'); vals.push(patch.value); }
+  if (!sets.length) return false;
+  vals.push(id);
+  return Number(dbInstance.prepare(`UPDATE promo_codes SET ${sets.join(', ')} WHERE id = ?`).run(...vals).changes) > 0;
 }

@@ -27,7 +27,9 @@ async function freePort(): Promise<number> {
 
 export async function startTestServer(extraEnv: Record<string, string> = {}): Promise<TestServer> {
   const port = await freePort();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quizgen-test-'));
+  // run-tests har fayl uchun DATA_DIR beradi: server va test jarayoni bitta bazani ko'radi (adminLogin uchun)
+  const sharedDir = process.env.DATA_DIR;
+  const dataDir = sharedDir || fs.mkdtempSync(path.join(os.tmpdir(), 'quizgen-test-'));
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: 'test',
@@ -64,7 +66,7 @@ export async function startTestServer(extraEnv: Record<string, string> = {}): Pr
     stop: async () => {
       child.kill();
       await new Promise((r) => setTimeout(r, 200));
-      try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
+      if (!sharedDir) try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
     },
   };
 }
@@ -81,13 +83,35 @@ export function api(baseUrl: string, token?: string) {
     const r = await fetch(`${baseUrl}${p}`, {
       method,
       headers: {
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(body !== undefined && method !== 'GET' ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body !== undefined && method !== 'GET' ? JSON.stringify(body) : undefined,
     });
     let json: any = null;
     try { json = await r.json(); } catch {}
     return { status: r.status, json };
   };
+}
+
+export const TEST_ADMIN_ID = '999000111';
+
+/**
+ * Admin sessiyasi: haqiqiy brauzer-kirish oqimi (token + secret), "Tasdiqlash" bosilishi test jarayonida
+ * bazaga to'g'ridan-to'g'ri yoziladi (bot o'rniga). Server ishga tushgandan KEYIN chaqiring.
+ */
+export async function adminLogin(baseUrl: string): Promise<{ uid: string; token: string }> {
+  const { initDatabase, authorizeAuthToken } = await import('../../src/lib/db.ts');
+  const r = await fetch(`${baseUrl}/api/auth/telegram-code`, { method: 'POST' });
+  const { token, secret } = (await r.json()) as any;
+  initDatabase();
+  if (!authorizeAuthToken(token, { id: TEST_ADMIN_ID, first_name: 'Admin' })) throw new Error('authorize failed');
+  const p = await fetch(`${baseUrl}/api/auth/check-login-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, secret }),
+  });
+  const j: any = await p.json();
+  if (!j.accessToken) throw new Error('admin login failed: ' + JSON.stringify(j));
+  return { uid: TEST_ADMIN_ID, token: j.accessToken };
 }

@@ -89,3 +89,4 @@ if (process.argv[1] && process.argv[1].endsWith('backup.ts')) {
   console.log(res.message);
   process.exit(res.success ? 0 : 1);
 }
+

@@ -80,3 +80,10 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - AI kvotasi bitta SQL (`ON CONFLICT … WHERE count < limit`) bilan atomik; `requireAiQuota` handler 4xx/5xx bilan tugasa yoki ulanish uzilsa kvotani qaytaradi. Service (`createFromAi`) ham xuddi shunday.
 - Cron (har 30 daqiqa): tugatish, navbatdagini faollashtirish, tugashiga 3 va 1 kun qolganda va tugagach Telegram xabar. Faqat davomi (navbatda) yo'q obunalar eslatiladi; uzaytirilsa belgilar tiklanadi.
 - Eksport formatlari: Pro — txt/docx/xlsx, Master — + json. (PDF eksport TZ da yo'q, olib tashlandi.)
+
+## [DEC-012] v3/M2: Admin panel
+- Yangi marshrutlar `src/routes/admin.ts` da (zod + audit): tariflar (`GET/PUT /plans`, `POST /plans/:id/reset`), shaxsiy AI limiti (`users.ai_limit_override`, tarif limitidan ustun; `null` — tarifga qaytish), AI o'chirgich (`app_settings.ai_enabled`, web va bot uchun umumiy; o'chiq bo'lsa 503 `AI_DISABLED` va kvota sarflanmaydi), promo tahrirlash, ommaviy obuna (ID/@username/CSV, Telegram xabari bilan).
+- **Tarif "Create" yo'q:** tarif ID lari (`free/start/pro/master`) tizimdagi darajalar bilan bog'liq, shuning uchun admin mavjud tariflarni tahrirlaydi/o'chiradi (`isActive=false`), yangi daraja qo'sha olmaydi. Bepul tarifning narxi/muddati/faolligi o'zgartirilmaydi.
+- Promo: `percent/fixed` — buyurtma yaratishda narxdan ayriladi (minimal 1 000 so'm qoladi), ishlatilish to'lov MUVAFFAQIYATLI bo'lganda yoziladi; `free_days` — `/api/promos/redeem` orqali `activateSubscription(source=promo)`. Har foydalanuvchi har promokodni bir marta ishlatadi (`promo_redemptions`).
+- Dashboard: faol obunalar endi har foydalanuvchi uchun BITTA (eng yuqori) tarif bo'yicha sanaladi (avval qator soni edi). Yangi foydalanuvchi, daromad (bugun/7/30 kun), AI sarfi, kutilayotgan chek/shikoyat qo'shildi.
+- Ban: har so'rovda bazadan tekshiriladi (DEC-007), shu sababli eski token bilan ham darhol 403.

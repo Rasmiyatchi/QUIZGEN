@@ -5,6 +5,7 @@
  * Kod takrorlanmaydi.
  */
 import { env } from '../lib/env.ts';
+import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
 import { createRequire } from 'module';
 import { GoogleGenAI, Type } from '@google/genai';
 import { 
@@ -193,7 +194,10 @@ export class QuizCreationService {
     difficulty?: 'easy' | 'medium' | 'hard';
     subject?: string;
     apiKey?: string;
-  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean }> {
+  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean }> {
+    if (!isAiEnabled()) {
+      return { success: false, aiDisabled: true, message: AI_DISABLED_MESSAGE };
+    }
     const entitlements = getEffectiveEntitlements(options.userId);
     const limit = entitlements.entitlements.ai_daily_limit;
 

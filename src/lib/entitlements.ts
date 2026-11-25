@@ -8,6 +8,7 @@
  */
 import type { Request, Response, NextFunction } from 'express';
 import { getDatabase, getUser, upsertUser, generateId, addAuditLog } from './db.ts';
+import { isAiEnabled, AI_DISABLED_MESSAGE } from './settings.ts';
 import {
   PRICING_PLANS,
   PLAN_ENTITLEMENTS,
@@ -132,7 +133,10 @@ export function getEffectiveEntitlements(userId: string): EffectiveEntitlements 
   const now = Date.now();
   const cur = pickCurrent(userId, now);
   const plan: PlanId = cur ? cur.plan_id : 'free';
-  const ent = PLAN_ENTITLEMENTS[plan] || PLAN_ENTITLEMENTS.free;
+  let ent = PLAN_ENTITLEMENTS[plan] || PLAN_ENTITLEMENTS.free;
+  // Admin qo'lda o'rnatgan shaxsiy AI limiti (tarifdan ustun)
+  const ov = (getDatabase().prepare('SELECT ai_limit_override AS v FROM users WHERE id = ?').get(userId) as any)?.v;
+  if (typeof ov === 'number' && ov >= 0) ent = { ...ent, ai_daily_limit: ov };
   const used = getDailyAiUsage(userId);
   return {
     plan,
@@ -411,6 +415,10 @@ export function requireAiQuota(req: Request, res: Response, next: NextFunction):
     return;
   }
   const uid = req.user.uid;
+  if (!isAiEnabled()) {
+    res.status(503).json({ error: AI_DISABLED_MESSAGE, code: 'AI_DISABLED' });
+    return;
+  }
   const eff = getEffectiveEntitlements(uid);
   const limit = eff.entitlements.ai_daily_limit;
   const day = consumeAiQuota(uid, limit);
