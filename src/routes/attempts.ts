@@ -98,6 +98,51 @@ const finishSchema = z.object({
   timeSpentSeconds: z.number().int().min(0).max(86400).optional(),
 });
 
+/**
+ * Urinishni hisoblaydi va yakunlaydi (web, bot va chatdagi poll yechish uchun YAGONA joy).
+ * `notify=false` bo'lsa Telegram xabari yuborilmaydi (chat ichida natija allaqachon ko'rsatiladi).
+ */
+export function finalizeAttempt(
+  botToken: string,
+  attempt: AttemptRecord,
+  answers: (number | null)[],
+  timeSpent: number,
+  status: 'completed' | 'expired',
+  notify = true
+) {
+  const quiz = getQuiz(attempt.quiz_id);
+  if (!quiz) return null;
+  const g = gradeAnswers(quiz, attempt.question_order, answers);
+  const completed = finishAttempt(attempt.id, {
+    score: g.score,
+    total: g.total,
+    percentage: g.percentage,
+    time_spent_seconds: timeSpent,
+    answers_given: g.answers,
+    wrong_questions: g.wrong,
+    status,
+  });
+
+  let gamification = null;
+  const uid = attempt.user_id;
+  if (!uid.startsWith('demo_')) {
+    const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
+    gamification = updateUserGamification(uid, xp);
+  }
+  if (notify && botToken && !uid.startsWith('demo_')) {
+    const mins = Math.floor(timeSpent / 60);
+    const secs = timeSpent % 60;
+    sendTelegramMessage(
+      botToken,
+      uid,
+      `📊 <b>Test yakunlandi!</b>\n\n📖 <b>Test:</b> ${escapeHtml(quiz.title || 'Test')}\n` +
+        `🎯 <b>Natija:</b> ${g.score} / ${g.total} (${g.percentage}%)\n⏱ <b>Vaqt:</b> ${mins}m ${secs}s\n\n` +
+        `${g.percentage >= 60 ? '🎉 Ajoyib natija!' : "📚 Xatolar ustida ishlab, qayta urinib ko'ring."}`
+    ).catch(() => {});
+  }
+  return { attempt: completed, wrong_questions: g.wrong, gamification, grade: g };
+}
+
 export function createAttemptsRouter(opts: { botToken: string }): Router {
   const router = Router();
   router.use(requireAuth);
@@ -117,40 +162,8 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
     return attempt;
   }
 
-  /** Urinishni hisoblaydi va BIR MARTA yakunlaydi (idempotent). */
-  function settle(attempt: AttemptRecord, answers: (number | null)[], timeSpent: number, status: 'completed' | 'expired') {
-    const quiz = getQuiz(attempt.quiz_id);
-    if (!quiz) return null;
-    const g = gradeAnswers(quiz, attempt.question_order, answers);
-    const completed = finishAttempt(attempt.id, {
-      score: g.score,
-      total: g.total,
-      percentage: g.percentage,
-      time_spent_seconds: timeSpent,
-      answers_given: g.answers,
-      wrong_questions: g.wrong,
-      status,
-    });
-
-    let gamification = null;
-    const uid = attempt.user_id;
-    if (!uid.startsWith('demo_')) {
-      const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
-      gamification = updateUserGamification(uid, xp);
-    }
-    if (opts.botToken && !uid.startsWith('demo_')) {
-      const mins = Math.floor(timeSpent / 60);
-      const secs = timeSpent % 60;
-      sendTelegramMessage(
-        opts.botToken,
-        uid,
-        `📊 <b>Test yakunlandi!</b>\n\n📖 <b>Test:</b> ${escapeHtml(quiz.title || 'Test')}\n` +
-          `🎯 <b>Natija:</b> ${g.score} / ${g.total} (${g.percentage}%)\n⏱ <b>Vaqt:</b> ${mins}m ${secs}s\n\n` +
-          `${g.percentage >= 60 ? '🎉 Ajoyib natija!' : "📚 Xatolar ustida ishlab, qayta urinib ko'ring."}`
-      ).catch(() => {});
-    }
-    return { attempt: completed, wrong_questions: g.wrong, gamification };
-  }
+  const settle = (attempt: AttemptRecord, answers: (number | null)[], timeSpent: number, status: 'completed' | 'expired') =>
+    finalizeAttempt(opts.botToken, attempt, answers, timeSpent, status, true);
 
   // --- Faol urinish (davom ettirish) — '/:id' dan oldin ---
   router.get('/active/:quizId', (req, res) => {

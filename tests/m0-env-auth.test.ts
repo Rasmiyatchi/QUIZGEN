@@ -34,10 +34,18 @@ describe('M0 — .env zod tekshiruvi', () => {
       JWT_REFRESH_SECRET: GOOD_REFRESH,
       TELEGRAM_BOT_TOKEN: BOT,
       APP_URL: 'https://quizgen.uz',
+      TELEGRAM_WEBHOOK_SECRET: 'whsec_' + 'x'.repeat(20),
       ADMIN_TELEGRAM_IDS: '111111, 222222',
     });
     assert.deepEqual(e.ADMIN_TELEGRAM_IDS, ['111111', '222222']);
     assert.equal(e.isProduction, true);
+  });
+
+  test('production webhook rejimida TELEGRAM_WEBHOOK_SECRET majburiy (polling rejimida emas)', () => {
+    const base = { NODE_ENV: 'production', JWT_SECRET: GOOD_SECRET, JWT_REFRESH_SECRET: GOOD_REFRESH, TELEGRAM_BOT_TOKEN: BOT, APP_URL: 'https://quizgen.uz', ADMIN_TELEGRAM_IDS: '111111' };
+    assert.throws(() => parseEnv(base), /TELEGRAM_WEBHOOK_SECRET/);
+    assert.throws(() => parseEnv({ ...base, TELEGRAM_WEBHOOK_SECRET: 'qisqa' }), /TELEGRAM_WEBHOOK_SECRET/);
+    assert.doesNotThrow(() => parseEnv({ ...base, TELEGRAM_MODE: 'polling' }));
   });
 
   test('production: demo rejim va http APP_URL rad etiladi', () => {

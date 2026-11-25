@@ -27,6 +27,8 @@ const baseSchema = z.object({
   TELEGRAM_BOT_TOKEN: optionalStr,
   TELEGRAM_BOT_USERNAME: z.string().trim().default('quizgenrobot'),
   TELEGRAM_WEBHOOK_SECRET: optionalStr,
+  /** Bot rejimi: production + https da webhook, aks holda polling */
+  TELEGRAM_MODE: z.enum(['webhook', 'polling']).optional(),
   /** BotFather → Payments dan olingan provayder tokeni (Telegram invoice uchun) */
   TELEGRAM_PAYMENT_TOKEN: optionalStr,
   ADMIN_TELEGRAM_IDS: csvIds,
@@ -86,6 +88,10 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     if (!e.TELEGRAM_BOT_TOKEN) problems.push("TELEGRAM_BOT_TOKEN: productionda majburiy");
     if (!e.APP_URL || !/^https:\/\//.test(e.APP_URL)) problems.push("APP_URL: productionda https:// bilan boshlanishi shart");
     if (e.ENABLE_DEMO_AUTH) problems.push("ENABLE_DEMO_AUTH productionda 'false' bo'lishi shart");
+    const webhook = e.TELEGRAM_MODE ? e.TELEGRAM_MODE === 'webhook' : Boolean(e.APP_URL && /^https:\/\//.test(e.APP_URL));
+    if (e.TELEGRAM_BOT_TOKEN && webhook && !(e.TELEGRAM_WEBHOOK_SECRET && /^[A-Za-z0-9_-]{16,256}$/.test(e.TELEGRAM_WEBHOOK_SECRET))) {
+      problems.push("TELEGRAM_WEBHOOK_SECRET: webhook rejimida 16+ belgili [A-Za-z0-9_-] sir majburiy");
+    }
     if (e.ADMIN_TELEGRAM_IDS.length === 0) problems.push("ADMIN_TELEGRAM_IDS: kamida bitta admin ID kerak");
   }
   if (e.TELEGRAM_BOT_TOKEN && !/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(e.TELEGRAM_BOT_TOKEN)) {

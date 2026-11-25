@@ -35,10 +35,8 @@ import {
 import { generateClickPaymentUrl } from './payments/click.ts';
 import { generatePaymePaymentUrl } from './payments/payme.ts';
 import { QuizCreationService } from './quiz-creation.service.ts';
-import { answerPreCheckout, handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
+import { handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
 
-let botPollingActive = false;
-let botOffset = 0;
 
 export async function sendTelegramMessage(botToken: string, chatId: number | string, text: string, replyMarkup?: any) {
   if (!botToken) return;
@@ -119,85 +117,7 @@ export async function downloadTelegramFile(botToken: string, fileId: string): Pr
   }
 }
 
-export async function startTelegramBot(botToken: string, appUrl: string) {
-  if (!botToken || botPollingActive) return;
-  botPollingActive = true;
-  console.log("Telegram Bot xizmati ishga tushirilmoqda...");
-
-  try {
-    // 1. Agar avval webhook o'rnatilgan bo'lsa, deleteWebhook qilib getUpdates ni ochamiz
-    const delRes = await fetch(`https://api.telegram.org/bot${botToken}/deleteWebhook?drop_pending_updates=false`);
-    const delData = await delRes.json();
-    console.log("Telegram webhook tozalandi:", delData.description || "OK");
-
-    // 2. Bot buyruqlarini ro'yxatdan o'tkazish (Telegram Menyusi)
-    await fetch(`https://api.telegram.org/bot${botToken}/setMyCommands`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        commands: [
-          { command: 'start', description: 'Bosh sahifa va menyu' },
-          { command: 'premium', description: '💎 Tariflar va Obuna (7 999 so\'mdan)' },
-          { command: 'status', description: '👤 Shaxsiy hisob va limitlar' },
-          { command: 'help', description: '❓ Yordam va ma\'lumot' }
-        ]
-      })
-    });
-    console.log("Telegram menyu buyruqlari o'rnatildi.");
-  } catch (initErr: any) {
-    console.warn("Telegram bot inicializatsiya ogohlantirish:", initErr.message);
-  }
-
-  async function poll() {
-    if (!botPollingActive) return;
-
-    try {
-      const url = `https://api.telegram.org/bot${botToken}/getUpdates?offset=${botOffset}&timeout=25`;
-      const res = await fetch(url);
-      const data = await res.json();
-
-      if (data.ok && Array.isArray(data.result)) {
-        for (const update of data.result) {
-          botOffset = update.update_id + 1;
-
-          if (update.pre_checkout_query) {
-            await answerPreCheckout(botToken, update.pre_checkout_query);
-          } else if (update.message?.successful_payment) {
-            await onTelegramPaid(botToken, update.message);
-          } else if (update.callback_query) {
-            console.log(`[Telegram Update] Callback: ${update.callback_query.data} from ${update.callback_query.from?.first_name}`);
-            await handleCallbackQuery(botToken, appUrl, update.callback_query);
-          } else if (update.inline_query) {
-            console.log(`[Telegram Update] Inline query: "${update.inline_query.query}" from ${update.inline_query.from?.first_name}`);
-            await handleInlineQuery(botToken, appUrl, update.inline_query);
-          } else if (update.message) {
-            console.log(`[Telegram Update] Message: "${update.message.text || 'fayl'}" from ${update.message.from?.first_name}`);
-            await handleBotMessage(botToken, appUrl, update.message);
-          }
-        }
-      } else if (!data.ok) {
-        console.warn("Telegram getUpdates xatosi:", data.description);
-        if (data.error_code === 409) {
-          // Webhook to'siq bo'lsa darhol tozalash
-          await fetch(`https://api.telegram.org/bot${botToken}/deleteWebhook?drop_pending_updates=false`);
-        }
-      }
-    } catch (err: any) {
-      await new Promise(r => setTimeout(r, 3000));
-    }
-
-    // Keyingi polling
-    setTimeout(poll, 500);
-  }
-
-  poll();
-}
-
-export function stopTelegramBot() {
-  botPollingActive = false;
-}
-
-async function handleCallbackQuery(botToken: string, appUrl: string, query: any) {
+export async function handleCallbackQuery(botToken: string, appUrl: string, query: any) {
   const queryId = query.id;
   const data = query.data || '';
   const chatId = query.message?.chat?.id;
@@ -407,7 +327,7 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
   await answerCallbackQuery(botToken, queryId);
 }
 
-function sendPricingMenu(botToken: string, chatId: number | string, appUrl: string) {
+export function sendPricingMenu(botToken: string, chatId: number | string, appUrl: string) {
   const text = `💎 <b>QUIZGEN Premium Tariflari</b>\n\n` +
     `Sessiyani a'lo baholarga yopish va testlarga eng qulay tayyorlanish uchun tarifni tanlang:\n\n` +
     `🥉 <b>1. Talaba Start</b> — <b>7 999 so'm</b> (7 kun)\n` +
@@ -439,7 +359,7 @@ function sendPricingMenu(botToken: string, chatId: number | string, appUrl: stri
   });
 }
 
-function sendStatusMenu(botToken: string, chatId: number | string, user: any, appUrl: string) {
+export function sendStatusMenu(botToken: string, chatId: number | string, user: any, appUrl: string) {
   const effective = getEffectiveEntitlements(String(user?.id || chatId));
   const planName = effective.plan === 'master' ? '🥇 Grand Master' : effective.plan === 'pro' ? '🥈 Sessiya Pro' : effective.plan === 'start' ? '🥉 Talaba Start' : 'Oddiy (Bepul)';
   const safeFirstName = escapeHtml(user?.first_name || 'Foydalanuvchi');
@@ -465,7 +385,7 @@ function sendStatusMenu(botToken: string, chatId: number | string, user: any, ap
   });
 }
 
-async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: any) {
+export async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: any) {
   const query = (inlineQuery.query || '').trim();
   const results = searchPublicQuizzes({ q: query, limit: 10 });
   const articles = results.map((quiz: any) => ({
@@ -493,7 +413,7 @@ async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: 
   await answerInlineQuery(botToken, inlineQuery.id, articles);
 }
 
-async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
+export async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
 
@@ -745,101 +665,7 @@ Faqat o'zingiz ochgan bo'lsangiz tasdiqlang. So'rov 5 daqiqa amal qiladi.`,
     }
   }
 
-  // 5. Foydalanuvchi hujjat (fayl) yuborganida — M4: Yagona QuizCreationService
-  if (msg.document) {
-    const doc = msg.document;
-    const fileName = doc.file_name || 'hujjat';
-    const ext = (fileName.split('.').pop() || '').toLowerCase();
-
-    if (!['docx', 'pdf', 'txt'].includes(ext)) {
-      return sendTelegramMessage(
-        botToken,
-        chatId,
-        `⚠️ Kechirasiz, faqat Word (<b>.docx</b>), PDF (<b>.pdf</b>) yoki Matn (<b>.txt</b>) formatidagi test fayllarini qabul qila olaman.`
-      );
-    }
-
-    await sendTelegramMessage(botToken, chatId, `⏳ <i>"${escapeHtml(fileName)}"</i> fayli qabul qilindi, tahlil qilinmoqda...`);
-
-    const fileBuf = await downloadTelegramFile(botToken, doc.file_id);
-    if (!fileBuf) {
-      return sendTelegramMessage(botToken, chatId, `❌ Faylni yuklab olishda xatolik yuz berdi.`);
-    }
-
-    try {
-      const result = await QuizCreationService.createFromFile({
-        buffer: fileBuf,
-        fileName,
-        userId: String(user?.id || chatId)
-      });
-
-      if (result.success && result.quiz) {
-        const quiz = result.quiz;
-        const report = result.report;
-        const quizUrl = `${appUrl}/quiz/${quiz.id}`;
-        const editorUrl = `${appUrl}/editor/${quiz.id}`;
-        const flashcardUrl = `${appUrl}/flashcards/${quiz.id}`;
-
-        let reply = `✅ <b>HEMIS Test Muvaffaqiyatli Tayyorlandi!</b> 🎯\n\n` +
-          `📖 <b>Mavzu:</b> ${escapeHtml(quiz.title)}\n` +
-          `❓ <b>Savollar soni:</b> ${quiz.total_questions} ta\n` +
-          `⏱ <b>Tavsiya etilgan vaqt:</b> ${quiz.time_limit_minutes} daqiqa\n` +
-          `⚙️ <b>Tahlil turi:</b> ${report.formatType?.toUpperCase() || 'HEMIS'} (0 AI sarfi, 100% aniq)\n`;
-
-        if (report.needsReviewCount > 0) {
-          reply += `\n⚠️ <i>Eslatma: ${report.needsReviewCount} ta savolda to'g'ri javob belgisi noaniq bo'lgani sababli birinchi variant olindi.</i>\n`;
-        }
-
-        reply += `\nQuyidagi tugmalar orqali darhol testni yechishni boshlang: 👇`;
-
-        return sendTelegramMessage(botToken, chatId, reply, {
-          inline_keyboard: [
-            [
-              { text: "▶️ Testni Yechish", web_app: { url: quizUrl } }
-            ],
-            [
-              { text: "🃏 3D Flashcardlar", web_app: { url: flashcardUrl } },
-              { text: "✏️ Muharrir", web_app: { url: editorUrl } }
-            ],
-            [
-              { text: "💎 Premium Tariflar", callback_data: "view_plans" },
-              { text: "👤 Profilim", callback_data: "view_status" }
-            ]
-          ]
-        });
-      } else {
-        return sendTelegramMessage(
-          botToken,
-          chatId,
-          `⚠️ ${result.message || "Hujjatda HEMIS test shabloni topilmadi."}\n\n` +
-          `Iltimos, fayl <code>++++</code> va <code>====</code> yoki <code>1. Savol... A) B) C)</code> formatida ekanligiga ishonch hosil qiling.`
-        );
-      }
-    } catch (createErr: any) {
-      return sendTelegramMessage(botToken, chatId, `❌ Faylni tahlil qilishda xatolik: ${escapeHtml(createErr.message)}`);
-    }
-  }
-
-  // 5.1. Foydalanuvchi matn orqali HEMIS test yuborgan bo'lsa
-  if (rawText && (rawText.includes('++++') || (/(?:^\s*\d+[\.\)]|^\s*\d+\-savol)/m.test(rawText) && /^[#*+]?[A-DА-Д][\.\)]\s+/m.test(rawText)))) {
-    const textResult = QuizCreationService.createFromText({
-      text: rawText,
-      userId: String(user?.id || chatId),
-      title: "Telegram Matn Testi"
-    });
-
-    if (textResult.success && textResult.quiz) {
-      const quiz = textResult.quiz;
-      const quizUrl = `${appUrl}/quiz/${quiz.id}`;
-      const reply = `✅ <b>Matndan ${quiz.total_questions} ta savolli test yaratildi!</b> 🎯\n\n` +
-        `Quyidagi tugma orqali darhol boshlashingiz mumkin:`;
-      return sendTelegramMessage(botToken, chatId, reply, {
-        inline_keyboard: [
-          [{ text: "▶️ Testni Yechish (TMA)", web_app: { url: quizUrl } }]
-        ]
-      });
-    }
-  }
+  // 5. Hujjat/fayl: src/bot/index.ts (ustada) qayta ishlaydi
 
   // 6. Yordam xabari
   sendTelegramMessage(
@@ -855,7 +681,7 @@ Faqat o'zingiz ochgan bo'lsangiz tasdiqlang. So'rov 5 daqiqa amal qiladi.`,
 
 
 /** successful_payment: server tekshirib, buyurtmani yopadi va foydalanuvchiga xabar beradi. */
-async function onTelegramPaid(botToken: string, msg: any) {
+export async function onTelegramPaid(botToken: string, msg: any) {
   const res = handleSuccessfulPayment(msg.from?.id, msg.successful_payment);
   const chatId = msg.chat?.id ?? msg.from?.id;
   if (!res.success) {

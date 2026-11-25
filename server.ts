@@ -101,7 +101,8 @@ import {
   exportUsersCsv,
   exportQuizzesCsv
 } from './src/lib/db.ts';
-import { startTelegramBot, sendTelegramMessage } from './src/services/telegram-bot.ts';
+import { sendTelegramMessage } from './src/services/telegram-bot.ts';
+import { prepareBot, launchBot, createWebhookHandler, botMode } from './src/bot/index.ts';
 import { 
   createAccessToken, 
   createRefreshToken, 
@@ -278,6 +279,7 @@ async function startServer() {
   const generalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: env.NODE_ENV === 'test' ? 100000 : 200,
+    skip: (req) => req.path === '/telegram/webhook',
     standardHeaders: true,
     legacyHeaders: false,
   });
@@ -318,8 +320,13 @@ async function startServer() {
   const adminIds = env.ADMIN_TELEGRAM_IDS;
 
   // Telegram Bot ishga tushirish
-  if (telegramBotToken) {
-    startTelegramBot(telegramBotToken, APP_URL);
+  if (telegramBotToken && env.NODE_ENV !== 'test') {
+    const tgBot = prepareBot(telegramBotToken, APP_URL)!;
+    if (botMode() === 'webhook') {
+      // Telegram secret_token sarlavhasini yuboradi, grammY uni tekshiradi. Marshrut SPA/404 dan OLDIN ulanadi.
+      app.post('/api/telegram/webhook', createWebhookHandler(tgBot));
+    }
+    launchBot(tgBot, APP_URL).catch((e) => console.error('Bot ishga tushmadi:', e.message));
   }
 
   // ===================================================

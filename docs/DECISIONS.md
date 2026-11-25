@@ -94,3 +94,12 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - Payme: xato kodlari spetsifikatsiyaga (-31050 buyurtma yo'q, -31051 to'langan, -31099 band), xabarlar ru/uz/en; summa tiyinda; qaytarish (-2) buyurtmani `refunded` qiladi va obunani bekor qiladi.
 - Telegram invoice: UZS, summa tiyinda, pre_checkout va successful_payment da qayta tekshiruv (egasi, valyuta, summa); `TELEGRAM_PAYMENT_TOKEN` kerak.
 - Frontenddagi uydirma karta raqami va doim ko'rinadigan "demo" to'lov olib tashlandi.
+
+## [DEC-014] v3/M4: Telegram bot (grammY)
+- `src/bot/` — grammY. Production + https da **webhook** (`/api/telegram/webhook`, `secret_token` majburiy, rate-limitdan istisno), aks holda long-polling. Marshrut SPA/404 dan oldin sinxron ulanadi.
+- **Eski ishlovchilar saqlandi** (`telegram-bot.ts`: admin buyruqlari, to'lov, login tasdiqlash, inline, deep-link): grammY ularga "fallback" sifatida o'tkazadi — xatti-harakat o'zgarmadi, regressiya xavfi kam. Eski qo'lda yozilgan polling sikli va "hujjat → darhol ommaviy test" yo'li olib tashlandi.
+- Menyu faqat test mavzusida: ➕ 📚 ▶️ 💎 👤. Usta holati `bot_sessions` jadvalida (2 soat TTL): server qayta ishga tushsa ham yo'qolmaydi; `/cancel` va har qanday menyu tugmasi ustani to'xtatadi.
+- Test yaratish web bilan bir xil `QuizCreationService`: `draftFrom{File,Text,Ai,Poll}` (qoralama, test yaratmaydi) + `publish` (nom, kategoriya, vaqt, ko'rinish; tarif max savol sonini qo'llaydi). Bot orqali yaratilgan test **standart bo'yicha yopiq** (`publish` default), foydalanuvchi ko'rinishni o'zi tanlaydi (avval hamma narsa darhol ommaviy bo'lardi).
+- To'g'ri javobi aniqlanmagan savollar (`needsReview`) qoralamaga KIRMAYDI va hisobotda sanaladi — jimgina "A" olinmaydi. Quiz-poll: faqat `correct_option_id` ko'rinadigan (shaxsiy chatda forward qilingan) pollar.
+- Chatda yechish: `sendPoll(type=quiz, is_anonymous=false)`; holat `bot_polls` da (poll_id → urinish/savol), natija `finalizeAttempt` orqali (web bilan bir xil ball/XP/tarix). Uzun savol (>300) alohida xabar, variantlar 100 belgiga qisqartiriladi. Telegram quiz-poll to'g'ri javobni klientga oldindan yubormaydi.
+- `TELEGRAM_PAYMENT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_MODE` env ga qo'shildi.

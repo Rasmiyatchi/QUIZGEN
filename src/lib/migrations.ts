@@ -413,12 +413,33 @@ function migrate005AdminV3(db: any) {
   tryExec(db, 'ALTER TABLE orders ADD COLUMN discount INTEGER DEFAULT 0');
 }
 
+/** 006 — M4: bot ustasi holati (bazada) va chatdagi (poll) yechish holati. */
+function migrate006BotSessions(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bot_sessions (
+      user_id TEXT PRIMARY KEY,
+      state TEXT NOT NULL,
+      data TEXT NOT NULL DEFAULT '{}',
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS bot_polls (
+      poll_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      attempt_id TEXT NOT NULL,
+      question_index INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bot_polls_attempt ON bot_polls(attempt_id);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
   { version: 3, name: 'rename_saved_quizzes_to_library', up: migrate003Library },
   { version: 4, name: 'backfill_subscriptions', up: migrate004BackfillSubscriptions },
   { version: 5, name: 'admin_settings_promo_override', up: migrate005AdminV3 },
+  { version: 6, name: 'bot_sessions_polls', up: migrate006BotSessions },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {
