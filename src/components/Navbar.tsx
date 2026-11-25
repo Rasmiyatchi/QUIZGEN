@@ -3,9 +3,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { LogOut, Flame, Sparkles, Send, ShieldCheck, Zap, Crown, BookOpen, PlusCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export default function Navbar() {
   const { user, subscription, logout } = useAuth();
+  const { lang, setLang, t } = useI18n();
 
   if (!user) return null;
 
@@ -52,13 +54,22 @@ export default function Navbar() {
       
       {/* Badjlar va Chiqish */}
       <div className="flex items-center gap-2 sm:gap-2.5">
+        {/* Til almashtirish (uz / ru) */}
+        <button
+          onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')}
+          aria-label={t('lang.switch')}
+          title={t('lang.switch')}
+          className="px-2.5 py-1.5 rounded-full text-[11px] font-black bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.08] uppercase"
+        >
+          {lang === 'uz' ? 'RU' : 'UZ'}
+        </button>
         {/* Test yaratish tugmasi */}
         <Link
           to="/create"
           className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/30 transition-all"
         >
           <PlusCircle className="w-3.5 h-3.5" />
-          <span>Yaratish</span>
+          <span>{t('nav.create')}</span>
         </Link>
         {/* Admin panel tugmasi */}
         {(user.role === 'admin' || user.role === 'superadmin') && (
@@ -78,7 +89,7 @@ export default function Navbar() {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.08] transition-all"
         >
           <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-          <span className="hidden sm:inline">Kutubxona</span>
+          <span className="hidden sm:inline">{t('nav.library')}</span>
         </Link>
 
         {/* Premium / Tariflar tugmasi */}

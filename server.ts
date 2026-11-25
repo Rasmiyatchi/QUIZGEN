@@ -123,6 +123,7 @@ import {
 import {
   getEffectiveEntitlements,
   requireFeature,
+  requireExportFormat,
   requireAiQuota,
   checkAndExpireSubscriptions,
   activateSubscription,
@@ -152,6 +153,8 @@ import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
+import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
+import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
 import { enqueueAiJob, getAiJob, recoverAiJobs } from './src/services/ai-jobs.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
@@ -1282,6 +1285,44 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       }
       // Flashcards — o'rganish rejimi (yechish emas): javoblar Pro+ foydalanuvchiga ruxsat etiladi
       res.json({ success: true, quiz: sanitizeQuizForClient(quiz, true) });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // M7: Flashcards — oraliq takrorlash sessiyasi va baholash (Pro+; ko'rish huquqi shart)
+  app.get('/api/quizzes/:id/flashcards/session', requireAuth, requireFeature('flashcards'), (req, res) => {
+    const quiz = getQuiz(req.params.id);
+    if (!quiz) return res.status(404).json({ error: 'Test topilmadi.' });
+    if (!canViewQuiz(quiz, req.user)) return res.status(403).json({ error: "Bu testga kirish huquqingiz yo'q." });
+    const limit = Number(req.query.limit) || 20;
+    const session = buildFlashSession(req.user!.uid, quiz.id, quiz.questions || [], { limit });
+    res.json({ success: true, title: quiz.title, ...session });
+  });
+  const reviewSchema = z.object({ questionId: z.string().min(1).max(200), grade: z.enum(['again', 'hard', 'good', 'easy']) });
+  app.post('/api/quizzes/:id/flashcards/review', requireAuth, requireFeature('flashcards'), validateBody(reviewSchema), (req, res) => {
+    const quiz = getQuiz(req.params.id);
+    if (!quiz) return res.status(404).json({ error: 'Test topilmadi.' });
+    if (!canViewQuiz(quiz, req.user)) return res.status(403).json({ error: "Bu testga kirish huquqingiz yo'q." });
+    if (!quiz.questions?.some((q) => q.id === req.body.questionId)) return res.status(404).json({ error: 'Savol topilmadi.' });
+    const next = reviewFlashcard(req.user!.uid, quiz.id, req.body.questionId, req.body.grade);
+    res.json({ success: true, box: next.box, dueAt: next.dueAt });
+  });
+
+  // M7: Eksport (txt / docx / xlsx / json). Format tarif bo'yicha serverda tekshiriladi (402), faqat test egasi.
+  const exportFormatOf = (req: express.Request) => String(req.query.format || 'txt').toLowerCase();
+  app.get('/api/quizzes/:id/export', requireAuth, requireExportFormat(exportFormatOf), async (req, res) => {
+    try {
+      const format = exportFormatOf(req) as ExportFormat;
+      if (!EXPORT_FORMATS.includes(format)) return res.status(400).json({ error: "Format noto'g'ri (txt, docx, xlsx, json)." });
+      const quiz = getQuiz(req.params.id);
+      if (!quiz) return res.status(404).json({ error: 'Test topilmadi.' });
+      if (!canEditQuiz(quiz, req.user)) return res.status(403).json({ error: 'Faqat test egasi eksport qila oladi.' });
+      const out = await exportQuiz(format, quiz.title, (quiz.questions || []) as any);
+      res.setHeader('Content-Type', out.contentType);
+      res.setHeader('Content-Disposition', contentDisposition(quiz.title, out.ext));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(out.body);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

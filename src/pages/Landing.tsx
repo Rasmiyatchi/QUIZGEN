@@ -6,9 +6,11 @@ import {
   ExternalLink, Send, Flame, HelpCircle, Lock
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useI18n } from '../lib/i18n';
 
 export default function Landing() {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
+  const { t, lang, setLang } = useI18n();
 
   const faqs = [
     {
@@ -56,14 +58,15 @@ export default function Landing() {
             className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-300 hover:text-white transition-colors"
           >
             <Crown className="w-4 h-4 text-amber-400" />
-            <span>Tariflar</span>
+            <span>{t('landing.plans')}</span>
           </Link>
+          <button onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')} aria-label={t('lang.switch')} className="px-2.5 py-2 rounded-xl text-[11px] font-black bg-white/[0.05] border border-white/10 text-slate-300 hover:text-white uppercase">{lang === 'uz' ? 'RU' : 'UZ'}</button>
           <Link
             to="/login"
             className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs shadow-lg shadow-blue-600/30 transition-all hover:scale-105 active:scale-95"
           >
             <Send className="w-3.5 h-3.5 fill-current" />
-            <span>Kirish</span>
+            <span>{t('landing.login')}</span>
           </Link>
         </div>
       </header>
@@ -72,15 +75,15 @@ export default function Landing() {
       <section className="max-w-5xl mx-auto px-4 sm:px-6 pt-12 pb-20 text-center space-y-6 relative">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-black shadow-inner">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>HEMIS va AI Test Platformasi</span>
+          <span>{t('landing.badge')}</span>
         </div>
 
         <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight leading-[1.1] max-w-3xl mx-auto">
-          HEMIS testlarini <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-400">soniyalarda</span> onlayn testga aylantiring
+          {t('landing.h1a')} <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-400">{t('landing.h1b')}</span> {t('landing.h1c')}
         </h1>
 
         <p className="text-sm sm:text-lg text-slate-400 max-w-2xl mx-auto leading-relaxed">
-          O'qituvchi bergan Word faylini yuklang — soniyalarda interaktiv test, 3D kartochkalar va xatolar tahlili tayyor. Sessiyani 100 ballga yoping!
+          {t('landing.sub')}
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
@@ -89,7 +92,7 @@ export default function Landing() {
             className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl shadow-blue-500/30 transition-all hover:scale-105 active:scale-95"
           >
             <Send className="w-4 h-4 fill-current" />
-            <span>Telegram orqali boshlash</span>
+            <span>{t('landing.cta')}</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
 
@@ -98,7 +101,7 @@ export default function Landing() {
             className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-200 font-bold text-sm flex items-center justify-center gap-2 backdrop-blur-xl transition-all"
           >
             <Compass className="w-4 h-4 text-blue-400" />
-            <span>Ommaviy Kutubxona</span>
+            <span>{t('landing.library')}</span>
           </Link>
         </div>
 
@@ -108,9 +111,9 @@ export default function Landing() {
             <div className="w-12 h-12 rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center font-black text-lg border border-blue-500/30">
               1
             </div>
-            <h3 className="font-extrabold text-white text-base">Faylni yuklang</h3>
+            <h3 className="font-extrabold text-white text-base">{t('landing.s1')}</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              HEMIS Word (.docx) yoki (.txt) faylini saytga yoki Telegram botga tashlang.
+              {t('landing.s1d')}
             </p>
           </div>
 
@@ -118,9 +121,9 @@ export default function Landing() {
             <div className="w-12 h-12 rounded-2xl bg-purple-600/20 text-purple-400 flex items-center justify-center font-black text-lg border border-purple-500/30">
               2
             </div>
-            <h3 className="font-extrabold text-white text-base">Testga aylantiring</h3>
+            <h3 className="font-extrabold text-white text-base">{t('landing.s2')}</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Aqlli parser to'g'ri kalitlarni avtomatik aniqlab, interaktiv imtihon tuzadi.
+              {t('landing.s2d')}
             </p>
           </div>
 
@@ -128,9 +131,9 @@ export default function Landing() {
             <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center font-black text-lg border border-emerald-500/30">
               3
             </div>
-            <h3 className="font-extrabold text-white text-base">Yeching va o'rganing</h3>
+            <h3 className="font-extrabold text-white text-base">{t('landing.s3')}</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              O'rganish yoki imtihon rejimida yeching, faqat xatolar ustida qayta mashq qiling.
+              {t('landing.s3d')}
             </p>
           </div>
         </div>

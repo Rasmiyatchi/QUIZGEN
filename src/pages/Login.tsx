@@ -1,3 +1,5 @@
+import { useToast } from '../components/Toast';
+import { useI18n } from '../lib/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { Navigate } from 'react-router-dom';
@@ -11,6 +13,8 @@ import { cn } from '../lib/utils';
 const IS_DEV = import.meta.env.DEV;
 
 export default function Login() {
+  const toast = useToast();
+  const { t } = useI18n();
   const { user, loginWithTelegramWidget, loginWithTelegramUser, loginDemo } = useAuth();
   const [botUsername, setBotUsername] = useState('quizgenrobot');
   const [showTelegramModal, setShowTelegramModal] = useState(false);
@@ -39,7 +43,7 @@ export default function Login() {
 
     window.onTelegramAuth = (telegramUser: any) => {
       loginWithTelegramWidget(telegramUser).catch(err => {
-        alert("Telegram orqali kirishda xatolik: " + err.message);
+        toast.error(`${t('login.error')}: ${err.message}`);
       });
     };
 

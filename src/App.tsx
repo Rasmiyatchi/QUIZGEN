@@ -22,6 +22,9 @@ import Contacts from './pages/legal/Contacts';
 import Navbar from './components/Navbar';
 import ErrorBoundary from './components/ErrorBoundary';
 import { initTMA } from './lib/telegram-tma';
+import { applyTelegramTheme, useTelegramBackButton } from './lib/tma-hooks';
+import { I18nProvider, useI18n } from './lib/i18n';
+import { ToastProvider } from './components/Toast';
 import { Sparkles, Layers, History as HistoryIcon, LayoutGrid, Flame, Crown, BookOpen, PlusCircle, User } from 'lucide-react';
 import { cn } from './lib/utils';
 
@@ -41,6 +44,18 @@ function StartParamRedirect() {
       /* sessionStorage mavjud emas — e'tiborsiz */
     }
   }, []);
+  return null;
+}
+
+/** Telegram Mini App: BackButton (bosh sahifadan boshqa joyda ko'rinadi) va themeParams. */
+function TmaChrome() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => applyTelegramTheme(), []);
+  useTelegramBackButton(location.pathname !== '/' && location.pathname !== '/login', () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/');
+  });
   return null;
 }
 
@@ -69,12 +84,13 @@ function FloatingBottomNav() {
   
   if (!user || location.pathname === '/login') return null;
 
+  const { t } = useI18n();
   const navItems = [
-    { path: '/', label: 'Asosiy', icon: LayoutGrid },
-    { path: '/create', label: 'Yaratish', icon: PlusCircle },
-    { path: '/library', label: 'Kutubxona', icon: BookOpen },
-    { path: '/history', label: 'Tarix', icon: HistoryIcon },
-    { path: '/profile', label: 'Profil', icon: User },
+    { path: '/', label: t('nav.home'), icon: LayoutGrid },
+    { path: '/create', label: t('nav.create'), icon: PlusCircle },
+    { path: '/library', label: t('nav.library'), icon: BookOpen },
+    { path: '/history', label: t('nav.history'), icon: HistoryIcon },
+    { path: '/profile', label: t('nav.profile'), icon: User },
   ];
 
   return (
@@ -120,6 +136,8 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <I18nProvider>
+      <ToastProvider>
       <AuthProvider>
         <BrowserRouter>
           <div className="flex flex-col h-screen overflow-hidden text-slate-100 font-sans relative isolate mesh-gradient-bg">
@@ -131,6 +149,7 @@ export default function App() {
             {/* Main Scrollable View */}
             <main className="flex flex-col flex-1 overflow-x-hidden overflow-y-auto pb-safe no-scrollbar">
                <StartParamRedirect />
+               <TmaChrome />
                <Navbar />
                <div className="w-full pb-24 md:pb-12">
                  <Routes>
@@ -162,6 +181,8 @@ export default function App() {
           </div>
         </BrowserRouter>
       </AuthProvider>
+      </ToastProvider>
+      </I18nProvider>
     </ErrorBoundary>
   );
 }

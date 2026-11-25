@@ -466,6 +466,24 @@ function migrate008VisibilityFix(db: any) {
   `);
 }
 
+/** 009 — M7: flashcards oraliq takrorlash jarayoni. */
+function migrate009Flashcards(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS flashcard_progress (
+      user_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      box INTEGER NOT NULL DEFAULT 0,
+      due_at INTEGER NOT NULL,
+      reps INTEGER NOT NULL DEFAULT 0,
+      lapses INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, quiz_id, question_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_flash_due ON flashcard_progress(user_id, quiz_id, due_at);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -475,6 +493,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: 'bot_sessions_polls', up: migrate006BotSessions },
   { version: 7, name: 'ai_jobs', up: migrate007AiJobs },
   { version: 8, name: 'visibility_fix', up: migrate008VisibilityFix },
+  { version: 9, name: 'flashcards_srs', up: migrate009Flashcards },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

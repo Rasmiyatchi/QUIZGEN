@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { 
@@ -6,6 +6,9 @@ import {
   Download, Clock, Copy, Sparkles, Lock, Crown, ArrowRight, Check
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useToast } from '../components/Toast';
+import { useI18n } from '../lib/i18n';
+import { downloadExport, type ExportFormat } from '../lib/download';
 
 interface Question {
   id?: string;
@@ -26,8 +29,13 @@ export default function Editor() {
   const [sourceType, setSourceType] = useState('hemis');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const [status, setStatus] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const toast = useToast();
+  const { t } = useI18n();
+  const skipNextRef = useRef(false);
+  const savingRef = useRef(false);
+  const queuedRef = useRef(false);
   const [copied, setCopied] = useState(false);
 
   // M1: Entitlements tekshiruvi (faqat Pro va Master uchun)
@@ -45,6 +53,7 @@ export default function Editor() {
             setSubject(data.quiz.subject || 'Umumiy');
             setTimeLimit(data.quiz.time_limit_minutes || 0);
             setSourceType(data.quiz.source_type || 'hemis');
+            skipNextRef.current = true; // yuklangan holat "o'zgarish" emas
             setQuestions(data.quiz.questions || []);
             setLoading(false);
             return;
@@ -101,74 +110,73 @@ export default function Editor() {
     setQuestions(questions.filter((_, i) => i !== index));
   };
 
-  const saveQuiz = async () => {
+  const latest = useRef({ title, subject, timeLimit, questions });
+  latest.current = { title, subject, timeLimit, questions };
+
+  /**
+   * Saqlash (avtosaqlash va qo'lda). Bir vaqtda faqat bitta so'rov: saqlash paytida yangi o'zgarish bo'lsa,
+   * u tugagach darhol yana bir marta saqlanadi (oxirgi holat hech qachon yo'qolmaydi). Ko'rinish (isPublic) YUBORILMAYDI —
+   * avval har saqlashda test ommaviy bo'lib qolardi.
+   */
+  const persist = useCallback(async (manual = false) => {
     if (!quizId) return;
-    setSaving(true);
-    setSaveError('');
-    setSavedSuccess(false);
-
+    if (savingRef.current) { queuedRef.current = true; return; }
+    savingRef.current = true;
+    setStatus('saving');
     try {
-      const payload = {
-        title,
-        subject,
-        timeLimitMinutes: timeLimit,
-        isPublic: 1,
-        questions
-      };
-
+      const cur = latest.current;
       const res = await authFetch(`/api/quizzes/${quizId}`, {
         method: 'PUT',
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          ...(cur.title.trim() ? { title: cur.title.trim() } : {}),
+          subject: cur.subject,
+          timeLimitMinutes: cur.timeLimit,
+          questions: cur.questions,
+        }),
       });
-
       if (res.status === 402) {
-        throw new Error("Test muharriri (Editor) dan foydalanish uchun Sessiya Pro tarifi talab etiladi.");
+        setStatus('error');
+        toast.error(t('toast.paywall'));
+        return;
       }
-
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "O'zgarishlarni saqlashda xatolik");
+        throw new Error(data.details?.[0]?.message || data.error || t('editor.error'));
       }
-
-      localStorage.setItem(`quiz_${quizId}`, JSON.stringify({
-        id: quizId,
-        userId: user?.uid,
-        title,
-        questions,
-        timeLimitMinutes: timeLimit
-      }));
-
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
+      setStatus('saved');
+      setLastSavedAt(new Date());
+      if (manual) toast.success(t('editor.saved'));
     } catch (err: any) {
-      setSaveError(err.message || "Saqlashda xatolik yuz berdi");
+      setStatus('error');
+      if (manual) toast.error(err.message || t('editor.error'));
     } finally {
-      setSaving(false);
+      savingRef.current = false;
+      if (queuedRef.current) { queuedRef.current = false; persist(); }
     }
-  };
+  }, [quizId]);
 
-  const exportAsHemis = () => {
-    let output = '';
-    questions.forEach((q) => {
-      output += '++++\n';
-      output += q.question + '\n';
-      q.options.forEach((opt, idx) => {
-        output += '====\n';
-        if (idx === q.correctAnswer) {
-          output += '#' + opt + '\n';
-        } else {
-          output += opt + '\n';
-        }
-      });
-    });
+  // Avtosaqlash: o'zgarishdan 1.5 soniya keyin
+  useEffect(() => {
+    if (loading) return;
+    if (skipNextRef.current) { skipNextRef.current = false; return; }
+    setStatus('dirty');
+    const h = setTimeout(() => persist(), 1500);
+    return () => clearTimeout(h);
+  }, [title, subject, timeLimit, questions]);
 
-    const blob = new Blob([output], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${title.replace(/\s+/g, '_')}_HEMIS.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+  // Saqlanmagan o'zgarish bilan sahifani yopishdan ogohlantirish
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (status === 'dirty' || status === 'saving') { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [status]);
+
+  const doExport = async (format: ExportFormat) => {
+    if (!quizId) return;
+    const r = await downloadExport(authFetch, quizId, format, title || 'test');
+    if (r.ok) toast.success(t('export.done'));
+    else if (r.paywall) { toast.info(r.message || t('toast.paywall')); navigate('/pricing'); }
+    else toast.error(r.message || t('common.error'));
   };
 
   // Paywall ko'rsatish
@@ -224,37 +232,33 @@ export default function Editor() {
         </button>
 
         <div className="flex items-center gap-2">
-          <button 
-            onClick={exportAsHemis}
-            className="flex items-center gap-1.5 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-full text-xs font-bold text-slate-200 transition-all"
-            title="HEMIS .txt formatida yuklab olish"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-400" />
-            <span className="hidden sm:inline">HEMIS .txt Eksport</span>
-          </button>
+          <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-full p-1" role="group" aria-label={t('export.title')}>
+            <Download className="w-3.5 h-3.5 text-blue-400 ml-2" aria-hidden="true" />
+            {(['txt', 'docx', 'xlsx'] as ExportFormat[]).map((f) => (
+              <button key={f} onClick={() => doExport(f)} className="px-2.5 py-1 rounded-full text-[11px] font-black uppercase text-slate-200 hover:bg-white/10 transition-colors" title={`${t('export.title')} .${f}`}>
+                {f}
+              </button>
+            ))}
+          </div>
 
-          <button 
-            onClick={saveQuiz}
-            disabled={saving}
+          <span
+            role="status"
+            aria-live="polite"
+            className={cn('hidden sm:inline text-[11px] font-bold px-2', status === 'error' ? 'text-red-400' : status === 'saved' ? 'text-emerald-400' : 'text-slate-400')}
+          >
+            {status === 'saving' ? t('editor.saving') : status === 'dirty' ? t('editor.unsaved') : status === 'error' ? t('editor.error') : status === 'saved' && lastSavedAt ? `${t('editor.saved')} ${lastSavedAt.toLocaleTimeString()}` : ''}
+          </span>
+
+          <button
+            onClick={() => persist(true)}
+            disabled={status === 'saving'}
             className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-full font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25 transition-all"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
+            <span>{status === 'saving' ? t('editor.saving') : t('common.save')}</span>
           </button>
         </div>
       </div>
-
-      {savedSuccess && (
-        <div className="mb-4 p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4" /> O'zgarishlar muvaffaqiyatli saqlandi!
-        </div>
-      )}
-
-      {saveError && (
-        <div className="mb-4 p-4 rounded-2xl bg-red-500/20 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-2 animate-in fade-in">
-          <span>{saveError}</span>
-        </div>
-      )}
 
       {/* Test sarlavhasi kartasi */}
       <div className="glass-card rounded-[2.5rem] p-6 sm:p-8 mb-6 border border-white/10">
