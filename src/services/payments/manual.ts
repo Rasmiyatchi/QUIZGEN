@@ -9,18 +9,20 @@ import {
   submitOrderProof,
   addAuditLog
 } from '../../lib/db.ts';
+import { env } from '../../lib/env.ts';
+import { escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
 import { sendTelegramMessage } from '../telegram-bot.ts';
 
 export const MANUAL_PAYMENT_CONFIG = {
   get cardNumber() {
-    return process.env.MANUAL_PAYMENT_CARD || '9860 1201 3456 7890';
+    return env.MANUAL_PAYMENT_CARD || env.MANUAL_PAYMENT_CARD_NUMBER || '';
   },
   get cardHolder() {
-    return process.env.MANUAL_PAYMENT_CARD_HOLDER || 'QUIZGEN PLATFORMASI';
+    return env.MANUAL_PAYMENT_CARD_HOLDER || '';
   },
   get bankName() {
-    return process.env.MANUAL_PAYMENT_BANK || 'TBC Bank / Humo';
+    return env.MANUAL_PAYMENT_BANK || '';
   }
 };
 
@@ -42,8 +44,8 @@ export async function notifyAdminsNewPaymentProof(options: {
 
   const user = getUser(order.user_id);
   const planInfo = PRICING_PLANS[order.plan];
-  const userName = user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Noma\'lum';
-  const username = user?.username ? `@${user.username}` : `ID: ${order.user_id}`;
+  const userName = escapeHtml(user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Noma\'lum');
+  const username = escapeHtml(user?.username ? `@${user.username}` : `ID: ${order.user_id}`);
 
   const message = `🧾 <b>Yangi to'lov cheki qabul qilindi!</b>\n\n` +
     `📦 Buyurtma: <code>${order.id}</code>\n` +
@@ -129,7 +131,7 @@ export async function handleRejectManualPayment(
   if (botToken && !order.user_id.startsWith('demo_')) {
     const msg = `⚠️ <b>To'lov cheki qabul qilinmadi</b>\n\n` +
       `Buyurtma: <code>${orderId}</code>\n` +
-      `Sabab: ${reason || "Chekdagi summa mos kelmadi yoki to'lov tasdiqlanmadi."}\n\n` +
+      `Sabab: ${escapeHtml(reason || "Chekdagi summa mos kelmadi yoki to'lov tasdiqlanmadi.")}\n\n` +
       `Savollaringiz bo'lsa, qo'llab-quvvatlash xizmati bilan bog'laning.`;
     try {
       await sendTelegramMessage(botToken, order.user_id, msg);

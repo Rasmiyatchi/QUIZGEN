@@ -19,6 +19,11 @@ export function verifyTelegramWidgetAuth(data: Record<string, any>, botToken: st
 
   const { hash, ...userData } = data;
 
+  // Replay himoyasi: auth_date majburiy va 24 soatdan eski bo'lmasligi kerak
+  const authDate = Number(userData.auth_date);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(authDate) || nowSec - authDate > 86400 || authDate - nowSec > 300) return false;
+
   const checkString = Object.keys(userData)
     .sort()
     .map(key => `${key}=${userData[key]}`)
@@ -30,7 +35,13 @@ export function verifyTelegramWidgetAuth(data: Record<string, any>, botToken: st
   // HMAC-SHA256(check_string, secret_key)
   const hmac = crypto.createHmac('sha256', secretKey).update(checkString).digest('hex');
 
-  return hmac === hash;
+  return safeEqualHex(hmac, String(hash));
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
 /**
@@ -60,18 +71,15 @@ export function verifyTelegramWebAppData(initData: string, botToken: string): { 
     // HMAC-SHA256(dataCheckString, secretKey)
     const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
 
-    if (calculatedHash !== hash) {
+    if (!safeEqualHex(calculatedHash, hash)) {
       return { valid: false };
     }
 
-    // S8: auth_date tekshiruvi (Replay attack oldini olish: maksimal 24 soat)
-    const authDateStr = urlParams.get('auth_date');
-    if (authDateStr) {
-      const authDate = Number(authDateStr);
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (nowSec - authDate > 86400) {
-        return { valid: false };
-      }
+    // S8: auth_date MAJBURIY va <= 24 soat (replay himoyasi); kelajakdagi sana ham rad etiladi
+    const authDate = Number(urlParams.get('auth_date'));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(authDate) || authDate <= 0 || nowSec - authDate > 86400 || authDate - nowSec > 300) {
+      return { valid: false };
     }
 
     const userRaw = urlParams.get('user');

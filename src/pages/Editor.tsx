@@ -37,7 +37,7 @@ export default function Editor() {
     async function loadQuiz() {
       if (!quizId) return;
       try {
-        const res = await fetch(`/api/quizzes/${quizId}?mode=study`);
+        const res = await fetch(`/api/quizzes/${quizId}`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           if (data.quiz) {

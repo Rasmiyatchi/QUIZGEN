@@ -81,7 +81,7 @@ npm install
 ```bash
 cp .env.example .env
 ```
-`.env` fayliga o'zingizning Telegram bot tokeningiz va JWT kalitlaringizni kiriting.
+`.env` ga bot tokeni, `JWT_SECRET`/`JWT_REFRESH_SECRET` (>=32 belgi; `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`) va `ADMIN_TELEGRAM_IDS` ni kiriting. Qiymatlar ishga tushishda zod bilan tekshiriladi; productionda zaif/bo'sh sirlar bilan server ishga tushmaydi. **Sirlarni hech qachon README yoki git ga yozmang** — token oshkor bo'lsa BotFather'da `/revoke` qiling.
 
 ### 4. Dasturni ishga tushirish (Development)
 ```bash

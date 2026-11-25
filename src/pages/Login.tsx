@@ -75,8 +75,19 @@ export default function Login() {
         if (pollTimerRef.current) clearInterval(pollTimerRef.current);
         pollTimerRef.current = setInterval(async () => {
           try {
-            const checkRes = await fetch(`/api/auth/check-login-code?token=${data.token}`);
+            // secret faqat shu brauzerda (xotirada) turadi va URL ga qo'yilmaydi
+            const checkRes = await fetch('/api/auth/check-login-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: data.token, secret: data.secret })
+            });
             const checkData = await checkRes.json();
+
+            if (checkData.status === 'rejected' || checkData.status === 'expired' || checkData.status === 'invalid') {
+              clearInterval(pollTimerRef.current);
+              setWaitingForAuth(false);
+              return;
+            }
 
             if (checkData.authorized && checkData.user) {
               clearInterval(pollTimerRef.current);

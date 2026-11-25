@@ -19,6 +19,8 @@ export interface UserRecord {
   streak_days?: number;
   streak_updated_on?: string; // YYYY-MM-DD
   xp?: number;
+  is_banned?: number;
+  ban_reason?: string | null;
   created_at?: string;
 }
 
@@ -66,7 +68,7 @@ export interface ClickTxRecord {
 export interface AuthTokenRecord {
   token: string;
   user_id?: string;
-  status: 'pending' | 'authorized' | 'expired';
+  status: 'pending' | 'authorized' | 'rejected' | 'consumed' | 'expired';
   user_data?: any;
   created_at: number;
   expires_at: number;
@@ -133,7 +135,7 @@ export function generateId(): string {
   return crypto.randomUUID();
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), 'data');
 const JSON_DB_FILE = path.join(DATA_DIR, 'quizgen_store.json');
 const SQLITE_DB_FILE = path.join(DATA_DIR, 'quizgen.db');
 
@@ -264,6 +266,7 @@ export function initDatabase() {
 
       CREATE TABLE IF NOT EXISTS auth_tokens (
         token TEXT PRIMARY KEY,
+        secret_hash TEXT,
         user_id TEXT,
         status TEXT NOT NULL DEFAULT 'pending',
         user_data TEXT,
@@ -472,6 +475,10 @@ export function initDatabase() {
         dbInstance.exec(`ALTER TABLE quizzes ADD COLUMN ${col}`);
       } catch (e) {}
     }
+
+    try {
+      dbInstance.exec(`ALTER TABLE auth_tokens ADD COLUMN secret_hash TEXT`);
+    } catch (e) {}
 
     try {
       dbInstance.exec(`ALTER TABLE library_folders ADD COLUMN color TEXT DEFAULT '#3b82f6'`);
@@ -707,12 +714,15 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
         subject = COALESCE(?, subject),
         time_limit_minutes = COALESCE(?, time_limit_minutes),
         is_public = COALESCE(?, is_public),
+        visibility = CASE WHEN ? IS NULL THEN visibility WHEN ? = 1 THEN 'public' ELSE 'private' END,
         total_questions = ?
       WHERE id = ?
     `).run(
       quizData.title || null,
       quizData.subject || null,
       quizData.time_limit_minutes !== undefined ? quizData.time_limit_minutes : null,
+      quizData.is_public !== undefined ? quizData.is_public : null,
+      quizData.is_public !== undefined ? quizData.is_public : null,
       quizData.is_public !== undefined ? quizData.is_public : null,
       questions ? questions.length : existing.total_questions,
       id
@@ -1727,7 +1737,7 @@ export function recordAiTest(userId: string) {
 export function createOrder(data: {
   userId: string;
   plan: 'start' | 'pro' | 'master';
-  paymentMethod?: 'click' | 'payme' | 'telegram' | 'demo';
+  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo';
 }): OrderRecord {
   const planInfo = PRICING_PLANS[data.plan];
   const orderId = 'ORD-' + Math.floor(100000 + Math.random() * 900000);
@@ -1766,7 +1776,7 @@ export function getOrder(orderId: string): OrderRecord | null {
   return (row as OrderRecord) || null;
 }
 
-export function completeOrder(orderId: string, paymentMethod?: 'click' | 'payme' | 'telegram' | 'demo'): { success: boolean; user?: UserRecord; order?: OrderRecord; message?: string } {
+export function completeOrder(orderId: string, paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo'): { success: boolean; user?: UserRecord; order?: OrderRecord; message?: string } {
   const order = getOrder(orderId);
   if (!order) {
     return { success: false, message: "Buyurtma topilmadi" };
@@ -1983,41 +1993,39 @@ export function getPlanLevel(plan: string): number {
 }
 
 // 6. TELEGRAM BROWSER AUTH TOKENS (Qat'iy Telegram orqali xavfsiz kirish)
-// S7 fix: Math.random() o'rniga crypto.randomBytes
+//
+// Oqim (login-CSRF / phishing'dan himoyalangan):
+//  1. Brauzer so'raydi -> server `token` (ommaviy, botga ketadi) va `secret` (faqat shu brauzerda qoladi) beradi.
+//     Bazada faqat sha256(secret) saqlanadi.
+//  2. Foydalanuvchi botda token bilan ochadi va [Tasdiqlash]/[Rad etish] tugmasini bosadi.
+//  3. Brauzer token + secret bilan so'raydi; faqat secret mos kelsa va holat 'authorized' bo'lsa,
+//     sessiya beriladi va token bir martalik 'consumed' bo'ladi.
 import crypto from 'crypto';
 
-export function createAuthToken(): AuthTokenRecord {
-  // S7 — Kriptorafik xavfsiz 32-bayt hex token
-  const code = crypto.randomBytes(32).toString('hex');
+export const AUTH_TOKEN_TTL_MS = 5 * 60 * 1000; // 5 daqiqa
+
+function hashSecret(secret: string): string {
+  return crypto.createHash('sha256').update(secret).digest('hex');
+}
+
+export function createAuthToken(): AuthTokenRecord & { secret: string } {
+  const token = crypto.randomBytes(32).toString('hex');
+  const secret = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
-  const expiresAt = now + (10 * 60 * 1000); // 10 daqiqa amal qiladi
+  const expiresAt = now + AUTH_TOKEN_TTL_MS;
 
-  const record: AuthTokenRecord = {
-    token: code,
-    status: 'pending',
-    created_at: now,
-    expires_at: expiresAt
-  };
+  dbInstance.prepare(`
+    INSERT INTO auth_tokens (token, secret_hash, status, created_at, expires_at)
+    VALUES (?, ?, 'pending', ?, ?)
+  `).run(token, hashSecret(secret), now, expiresAt);
 
-  if (useJsonFallback || !dbInstance) {
-    memoryStore.authTokens[code] = record;
-    saveJsonStore();
-    return record;
-  }
+  // Eskirgan yozuvlarni tozalash
+  dbInstance.prepare('DELETE FROM auth_tokens WHERE expires_at < ?').run(now - 60 * 60 * 1000);
 
-  const stmt = dbInstance.prepare(`
-    INSERT INTO auth_tokens (token, status, created_at, expires_at)
-    VALUES (?, 'pending', ?, ?)
-  `);
-  stmt.run(code, now, expiresAt);
-
-  return record;
+  return { token, secret, status: 'pending', created_at: now, expires_at: expiresAt };
 }
 
 export function getAuthToken(token: string): AuthTokenRecord | null {
-  if (useJsonFallback || !dbInstance) {
-    return memoryStore.authTokens[token] || null;
-  }
   const row = dbInstance.prepare('SELECT * FROM auth_tokens WHERE token = ?').get(token) as any;
   if (!row) return null;
   return {
@@ -2030,13 +2038,11 @@ export function getAuthToken(token: string): AuthTokenRecord | null {
   };
 }
 
+/** Bot ichida "Tasdiqlash" bosilganda chaqiriladi. Faqat 'pending' va muddati o'tmagan token tasdiqlanadi. */
 export function authorizeAuthToken(token: string, userData: any): boolean {
-  const tokenRec = getAuthToken(token);
-  if (!tokenRec || tokenRec.status !== 'pending' || tokenRec.expires_at < Date.now()) {
-    return false;
-  }
+  const rec = getAuthToken(token);
+  if (!rec || rec.status !== 'pending' || rec.expires_at < Date.now()) return false;
 
-  // Foydalanuvchini bazada saqlaymiz yoki yangilaymiz
   const savedUser = upsertUser({
     id: String(userData.id),
     first_name: userData.first_name || 'Foydalanuvchi',
@@ -2045,25 +2051,50 @@ export function authorizeAuthToken(token: string, userData: any): boolean {
     photo_url: userData.photo_url
   });
 
-  const userDataJson = JSON.stringify(savedUser);
+  const res = dbInstance.prepare(`
+    UPDATE auth_tokens SET status = 'authorized', user_id = ?, user_data = ?
+    WHERE token = ? AND status = 'pending' AND expires_at >= ?
+  `).run(String(userData.id), JSON.stringify(savedUser), token, Date.now());
+  return Number(res.changes) === 1;
+}
 
-  if (useJsonFallback || !dbInstance) {
-    if (memoryStore.authTokens[token]) {
-      memoryStore.authTokens[token].status = 'authorized';
-      memoryStore.authTokens[token].user_id = String(userData.id);
-      memoryStore.authTokens[token].user_data = savedUser;
-      saveJsonStore();
-    }
-    return true;
-  }
+/** Bot ichida "Rad etish" bosilganda chaqiriladi. */
+export function rejectAuthToken(token: string): boolean {
+  const res = dbInstance.prepare(`
+    UPDATE auth_tokens SET status = 'rejected' WHERE token = ? AND status = 'pending'
+  `).run(token);
+  return Number(res.changes) === 1;
+}
 
-  const stmt = dbInstance.prepare(`
-    UPDATE auth_tokens 
-    SET status = 'authorized', user_id = ?, user_data = ?
-    WHERE token = ?
-  `);
-  stmt.run(String(userData.id), userDataJson, token);
-  return true;
+export type AuthPollResult =
+  | { state: 'pending' | 'rejected' | 'expired' | 'invalid' }
+  | { state: 'authorized'; user: UserRecord };
+
+/**
+ * Brauzer so'rovi: secret mos bo'lmasa 'invalid'. Muvaffaqiyatli bo'lsa token atomik tarzda
+ * 'consumed' qilinadi — ikkinchi so'rov hech qachon sessiya olmaydi (1 martalik).
+ */
+export function pollAuthToken(token: string, secret: string): AuthPollResult {
+  const row = dbInstance.prepare('SELECT * FROM auth_tokens WHERE token = ?').get(token) as any;
+  if (!row || !row.secret_hash) return { state: 'invalid' };
+
+  const given = Buffer.from(hashSecret(secret), 'hex');
+  const stored = Buffer.from(row.secret_hash, 'hex');
+  if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) return { state: 'invalid' };
+
+  if (row.status === 'consumed') return { state: 'invalid' };
+  if (row.status === 'rejected') return { state: 'rejected' };
+  if (row.expires_at < Date.now()) return { state: 'expired' };
+  if (row.status !== 'authorized') return { state: 'pending' };
+
+  const res = dbInstance.prepare(`
+    UPDATE auth_tokens SET status = 'consumed' WHERE token = ? AND status = 'authorized' AND expires_at >= ?
+  `).run(token, Date.now());
+  if (Number(res.changes) !== 1) return { state: 'invalid' };
+
+  const user = getUser(String(row.user_id));
+  if (!user) return { state: 'invalid' };
+  return { state: 'authorized', user };
 }
 
 // ===================================================

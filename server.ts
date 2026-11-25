@@ -23,12 +23,14 @@ import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
 import mammoth from 'mammoth';
 import { GoogleGenAI, Type } from '@google/genai';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
+import { z } from 'zod';
 
 import { parseHemisQuiz } from './src/lib/hemis-parser.ts';
 import { verifyTelegramWidgetAuth, verifyTelegramWebAppData } from './src/lib/telegram-auth.ts';
@@ -61,8 +63,7 @@ import {
   canGenerateAiTest,
   recordAiTest,
   createAuthToken,
-  getAuthToken,
-  authorizeAuthToken,
+  pollAuthToken,
   getUser,
   getPlanLevel,
   getAdminStats,
@@ -122,7 +123,8 @@ import {
   requireFeature,
   requireAiQuota,
   checkAndExpireSubscriptions,
-  activateSubscription
+  activateSubscription,
+  clearEntitlementsCache
 } from './src/lib/entitlements.ts';
 import { 
   handleClickPrepare, 
@@ -141,6 +143,10 @@ import {
   handleRejectManualPayment 
 } from './src/services/payments/manual.ts';
 import { submitOrderProof } from './src/lib/db.ts';
+import { env } from './src/lib/env.ts';
+import { createAttemptsRouter } from './src/routes/attempts.ts';
+import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
+import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
 
 const require = createRequire(import.meta.url);
@@ -201,9 +207,9 @@ async function startServer() {
   initDatabase();
 
   const app = express();
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
-  const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
-  const isDev = process.env.NODE_ENV !== 'production';
+  const PORT = env.PORT;
+  const APP_URL = env.APP_URL;
+  const isDev = env.isDev;
 
   // === S13 — Helmet (HTTP xavfsizlik sarlavhalari) ===
   app.use(helmet({
@@ -249,7 +255,7 @@ async function startServer() {
   // === S13 — Rate Limiting ===
   const authLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 soat
-    max: 20,
+    max: env.NODE_ENV === 'test' ? 100000 : 20,
     message: { error: "Juda ko'p urinish. 1 soatdan keyin qayta urinib ko'ring." },
     standardHeaders: true,
     legacyHeaders: false,
@@ -257,7 +263,7 @@ async function startServer() {
 
   const aiLimiter = rateLimit({
     windowMs: 60 * 1000, // 1 daqiqa
-    max: 5,
+    max: env.NODE_ENV === 'test' ? 100000 : 5,
     message: { error: "Juda ko'p AI so'rov. Biroz kuting." },
     standardHeaders: true,
     legacyHeaders: false,
@@ -266,16 +272,35 @@ async function startServer() {
 
   const generalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 200,
+    max: env.NODE_ENV === 'test' ? 100000 : 200,
     standardHeaders: true,
     legacyHeaders: false,
   });
 
   app.use('/api/', generalLimiter);
 
+  // === Sessiya cookie'lari (httpOnly) ===
+  function setSessionCookies(res: express.Response, accessToken: string, refreshToken: string) {
+    const base = { httpOnly: true, secure: !isDev, sameSite: 'strict' as const };
+    res.cookie('access_token', accessToken, { ...base, path: '/', maxAge: 15 * 60 * 1000 });
+    res.cookie('refresh_token', refreshToken, { ...base, path: '/api/auth', maxAge: 30 * 24 * 60 * 60 * 1000 });
+  }
+
+  // === CSRF himoyasi: cookie bilan keladigan o'zgartiruvchi so'rovlar Origin tekshiruvidan o'tadi ===
+  app.use('/api/', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    if (req.headers.authorization) return next(); // Bearer — CSRF xavfi yo'q
+    if (req.path.startsWith('/payments/')) return next(); // webhooklar o'z imzosi bilan himoyalangan
+    if (!req.cookies?.access_token && !req.cookies?.refresh_token) return next();
+    const origin = req.headers.origin || (req.headers.referer ? new URL(String(req.headers.referer)).origin : '');
+    const allowed = [APP_URL, `http://localhost:${PORT}`];
+    if (origin && allowed.includes(origin)) return next();
+    return res.status(403).json({ error: "So'rov manbasi ruxsat etilmagan.", code: 'CSRF' });
+  });
+
   // === Gemini AI ===
   let geminiAi: GoogleGenAI | null = null;
-  const geminiApiKey = process.env.GEMINI_API_KEY;
+  const geminiApiKey = env.GEMINI_API_KEY;
   if (geminiApiKey) {
     geminiAi = new GoogleGenAI({ apiKey: geminiApiKey });
     console.log("Google Gemini API muvaffaqiyatli ulandi.");
@@ -283,9 +308,9 @@ async function startServer() {
     console.warn("GEMINI_API_KEY topilmadi. HEMIS testlari ishlashda davom etadi.");
   }
 
-  const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN || '';
-  const telegramBotUsername = process.env.TELEGRAM_BOT_USERNAME || 'quizgenrobot';
-  const adminIds = (process.env.ADMIN_TELEGRAM_IDS || '').split(',').filter(Boolean);
+  const telegramBotToken = env.TELEGRAM_BOT_TOKEN || '';
+  const telegramBotUsername = env.TELEGRAM_BOT_USERNAME;
+  const adminIds = env.ADMIN_TELEGRAM_IDS;
 
   // Telegram Bot ishga tushirish
   if (telegramBotToken) {
@@ -297,8 +322,8 @@ async function startServer() {
   // ===================================================
   app.get('/api/config', (req, res) => {
     res.json({
-      hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
-      hasTelegramBot: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+      hasGeminiKey: Boolean(env.GEMINI_API_KEY),
+      hasTelegramBot: Boolean(env.TELEGRAM_BOT_TOKEN),
       telegramBotUsername,
       appUrl: APP_URL
     });
@@ -309,7 +334,7 @@ async function startServer() {
   // ===================================================
 
   // 2.1 — TMA initData server tekshiruvi (S8 fix)
-  app.post('/api/auth/tma', authLimiter, async (req, res) => {
+  app.post('/api/auth/tma', authLimiter, validateBody(z.object({ initData: z.string().min(10).max(4096) })), async (req, res) => {
     try {
       const { initData } = req.body;
       if (!initData || typeof initData !== 'string') {
@@ -346,6 +371,9 @@ async function startServer() {
         role: isAdmin ? 'admin' : 'student'
       });
 
+      if ((getUser(user.id) as any)?.is_banned) {
+        return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
+      }
       const sub = getUserSubscription(String(tgUser.id));
       const accessToken = createAccessToken({
         uid: user.id,
@@ -355,12 +383,7 @@ async function startServer() {
       const refreshToken = createRefreshToken(user.id);
 
       // S2 — Refresh token httpOnly cookie da saqlanadi
-      res.cookie('refresh_token', refreshToken, {
-        httpOnly: true,
-        secure: !isDev,
-        sameSite: isDev ? 'lax' : 'strict',
-        maxAge: 30 * 24 * 60 * 60 * 1000 // 30 kun
-      });
+      setSessionCookies(res, accessToken, refreshToken);
 
       return res.json({ 
         success: true, 
@@ -384,18 +407,18 @@ async function startServer() {
   });
 
   // 2.2 — Telegram Widget auth
-  app.post('/api/auth/telegram-widget', authLimiter, (req, res) => {
+  app.post('/api/auth/telegram-widget', authLimiter, validateBody(z.object({ widgetData: z.record(z.string(), z.any()) })), (req, res) => {
     try {
       const { widgetData } = req.body;
       if (!widgetData) {
         return res.status(400).json({ error: "widgetData talab qilinadi." });
       }
 
-      if (telegramBotToken) {
-        const isValid = verifyTelegramWidgetAuth(widgetData, telegramBotToken);
-        if (!isValid) {
-          return res.status(401).json({ error: "Telegram widget imzosi mos kelmadi." });
-        }
+      if (!telegramBotToken) {
+        return res.status(503).json({ error: "Bot sozlanmagan." });
+      }
+      if (!verifyTelegramWidgetAuth(widgetData, telegramBotToken)) {
+        return res.status(401).json({ error: "Telegram widget imzosi mos kelmadi yoki eskirgan." });
       }
 
       const isAdmin = adminIds.includes(String(widgetData.id));
@@ -408,6 +431,9 @@ async function startServer() {
         role: isAdmin ? 'admin' : 'student'
       });
 
+      if ((getUser(user.id) as any)?.is_banned) {
+        return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
+      }
       const sub = getUserSubscription(user.id);
       const accessToken = createAccessToken({
         uid: user.id,
@@ -416,12 +442,7 @@ async function startServer() {
       });
       const refreshToken = createRefreshToken(user.id);
 
-      res.cookie('refresh_token', refreshToken, {
-        httpOnly: true,
-        secure: !isDev,
-        sameSite: isDev ? 'lax' : 'strict',
-        maxAge: 30 * 24 * 60 * 60 * 1000
-      });
+      setSessionCookies(res, accessToken, refreshToken);
 
       return res.json({ 
         success: true,
@@ -454,14 +475,19 @@ async function startServer() {
 
       const payload = verifyRefreshToken(refreshToken);
       if (!payload) {
-        res.clearCookie('refresh_token');
+        res.clearCookie('refresh_token', { path: '/api/auth' });
         return res.status(401).json({ error: "Refresh token yaroqsiz." });
       }
 
       const user = getUser(payload.uid);
       if (!user) {
-        res.clearCookie('refresh_token');
+        res.clearCookie('refresh_token', { path: '/api/auth' });
         return res.status(401).json({ error: "Foydalanuvchi topilmadi." });
+      }
+      if ((user as any).is_banned) {
+        res.clearCookie('refresh_token', { path: '/api/auth' });
+        res.clearCookie('access_token', { path: '/' });
+        return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
       }
 
       const isAdmin = adminIds.includes(String(user.id));
@@ -473,6 +499,7 @@ async function startServer() {
         plan: (sub.plan as any) || 'free'
       });
 
+      res.cookie('access_token', newAccessToken, { httpOnly: true, secure: !isDev, sameSite: 'strict', path: '/', maxAge: 15 * 60 * 1000 });
       res.json({ success: true, accessToken: newAccessToken, subscription: sub, role });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -481,12 +508,13 @@ async function startServer() {
 
   // 2.4 — Chiqish (Logout)
   app.post('/api/auth/logout', (req, res) => {
-    res.clearCookie('refresh_token');
+    res.clearCookie('refresh_token', { path: '/api/auth' });
+    res.clearCookie('access_token', { path: '/' });
     res.json({ success: true });
   });
 
   // 2.5 — Demo auth (S3 fix — faqat test muhitida)
-  if (isDev && process.env.ENABLE_DEMO_AUTH === 'true') {
+  if (isDev && env.ENABLE_DEMO_AUTH) {
     app.post('/api/auth/demo', authLimiter, (req, res) => {
       const demoId = 'demo_' + generateId().substring(0, 8);
       const user = upsertUser({
@@ -499,65 +527,61 @@ async function startServer() {
     });
   }
 
-  // 2.6 — Telegram orqali brauzerga kirish kodi yaratish (S7 fix)
+  // 2.6 — Telegram orqali brauzerga kirish: token (botga) + secret (faqat shu brauzerga)
   app.post('/api/auth/telegram-code', authLimiter, (req, res) => {
     try {
-      // S7 — Kriptorafik xavfsiz 32-bayt token
-      const tokenRec = createAuthToken();
-      const botUrl = `https://t.me/${telegramBotUsername}?start=login_${tokenRec.token}`;
+      const rec = createAuthToken();
+      const botUrl = `https://t.me/${telegramBotUsername}?start=login_${rec.token}`;
       res.json({
         success: true,
-        token: tokenRec.token,
+        token: rec.token,
+        secret: rec.secret, // faqat bir marta qaytariladi; botga/URL ga qo'yilmaydi
         botUrl,
-        expiresAt: tokenRec.expires_at
+        expiresAt: rec.expires_at
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  // 2.7 — Brauzer login holatini tekshirish (polling)
-  app.get('/api/auth/check-login-code', authLimiter, (req, res) => {
+  // 2.7 — Brauzer login holatini tekshirish (polling). Secret URL da emas, POST body da.
+  const loginPollSchema = z.object({
+    token: z.string().regex(/^[0-9a-f]{64}$/, "Token noto'g'ri formatda"),
+    secret: z.string().regex(/^[0-9a-f]{64}$/, "Secret noto'g'ri formatda"),
+  });
+  const pollLimiter = rateLimit({
+    windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+    message: { error: "Juda ko'p so'rov." },
+  });
+  app.post('/api/auth/check-login-code', pollLimiter, validateBody(loginPollSchema), (req, res) => {
     try {
-      const token = req.query.token as string;
-      if (!token || !/^[0-9a-f]{64}$/.test(token)) {
-        return res.status(400).json({ error: "Token noto'g'ri formatda." });
+      const { token, secret } = req.body as z.infer<typeof loginPollSchema>;
+      const result = pollAuthToken(token, secret);
+      if (result.state !== 'authorized') {
+        return res.json({ authorized: false, status: result.state });
       }
-      const record = getAuthToken(token);
-      if (!record) {
-        return res.json({ authorized: false, status: 'not_found' });
+      const u = result.user;
+      const isAdmin = adminIds.includes(String(u.id));
+      const role = isAdmin ? 'admin' : (u.role || 'student');
+      if ((u as any).is_banned) {
+        return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
       }
-      if (record.status === 'authorized' && record.user_data) {
-        const sub = getUserSubscription(record.user_data.id);
-        const isAdmin = adminIds.includes(String(record.user_data.id));
-        const role = isAdmin ? 'admin' : (record.user_data.role || 'student');
-        const accessToken = createAccessToken({
-          uid: record.user_data.id,
+      const sub = getUserSubscription(u.id);
+      const accessToken = createAccessToken({ uid: u.id, role: role as any, plan: (sub.plan as any) || 'free' });
+      setSessionCookies(res, accessToken, createRefreshToken(u.id));
+      return res.json({
+        authorized: true,
+        status: 'authorized',
+        user: {
+          uid: u.id,
+          displayName: [u.first_name, u.last_name].filter(Boolean).join(' '),
+          username: u.username,
           role,
-          plan: (sub.plan as any) || 'free'
-        });
-        const refreshToken = createRefreshToken(record.user_data.id);
-        res.cookie('refresh_token', refreshToken, {
-          httpOnly: true,
-          secure: !isDev,
-          sameSite: isDev ? 'lax' : 'strict',
-          maxAge: 30 * 24 * 60 * 60 * 1000
-        });
-        return res.json({
-          authorized: true,
-          status: 'authorized',
-          user: {
-            uid: record.user_data.id,
-            displayName: [record.user_data.first_name, record.user_data.last_name].filter(Boolean).join(' '),
-            username: record.user_data.username,
-            role,
-            authType: 'telegram'
-          },
-          accessToken,
-          subscription: sub
-        });
-      }
-      res.json({ authorized: false, status: record.status });
+          authType: 'telegram'
+        },
+        accessToken,
+        subscription: sub
+      });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -637,7 +661,7 @@ async function startServer() {
   });
 
   // S4/S5 fix — Demo to'lov faqat test muhitida + qayta to'lov bloklanadi
-  if (isDev && process.env.ENABLE_DEMO_AUTH === 'true') {
+  if (isDev && env.ENABLE_DEMO_AUTH) {
     app.post('/api/subscriptions/pay-demo', requireAuth, (req, res) => {
       try {
         const { orderId } = req.body;
@@ -685,8 +709,8 @@ async function startServer() {
   app.get('/api/payments/config', (req, res) => {
     res.json({
       success: true,
-      click: Boolean(process.env.CLICK_SERVICE_ID && process.env.CLICK_SECRET_KEY),
-      payme: Boolean(process.env.PAYME_KEY),
+      click: Boolean(env.CLICK_SERVICE_ID && env.CLICK_SECRET_KEY),
+      payme: Boolean(env.PAYME_KEY),
       manual: true,
       manualConfig: {
         cardNumber: MANUAL_PAYMENT_CONFIG.cardNumber,
@@ -705,8 +729,8 @@ async function startServer() {
       if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Ruxsat yo'q." });
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
 
-      const serviceId = process.env.CLICK_SERVICE_ID || '12345';
-      const merchantId = process.env.CLICK_MERCHANT_ID || '67890';
+      const serviceId = env.CLICK_SERVICE_ID || '';
+      const merchantId = env.CLICK_MERCHANT_ID || '';
       const returnUrl = `${APP_URL}/pricing?paid=1&order=${order.id}`;
 
       const redirectUrl = generateClickPaymentUrl({
@@ -732,7 +756,7 @@ async function startServer() {
       if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Ruxsat yo'q." });
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
 
-      const merchantId = process.env.PAYME_MERCHANT_ID || 'payme_merchant_id';
+      const merchantId = env.PAYME_MERCHANT_ID || '';
       const callbackUrl = `${APP_URL}/pricing?paid=1&order=${order.id}`;
 
       const redirectUrl = generatePaymePaymentUrl({
@@ -750,7 +774,8 @@ async function startServer() {
 
   // Click Webhook (Prepare & Complete)
   const clickWebhookHandler = (req: any, res: any) => {
-    const secretKey = process.env.CLICK_SECRET_KEY || 'click_test_secret';
+    const secretKey = env.CLICK_SECRET_KEY;
+    if (!secretKey) return res.status(503).json({ error: -9, error_note: "Click sozlanmagan" });
     const action = Number(req.body?.action);
 
     if (action === 0) {
@@ -771,17 +796,20 @@ async function startServer() {
 
   app.post('/api/payments/click', express.urlencoded({ extended: true }), express.json(), clickWebhookHandler);
   app.post('/api/payments/click/prepare', express.urlencoded({ extended: true }), express.json(), (req, res) => {
-    const secretKey = process.env.CLICK_SECRET_KEY || 'click_test_secret';
+    const secretKey = env.CLICK_SECRET_KEY;
+    if (!secretKey) return res.status(503).json({ error: -9, error_note: "Click sozlanmagan" });
     res.json(handleClickPrepare(req.body, secretKey));
   });
   app.post('/api/payments/click/complete', express.urlencoded({ extended: true }), express.json(), (req, res) => {
-    const secretKey = process.env.CLICK_SECRET_KEY || 'click_test_secret';
+    const secretKey = env.CLICK_SECRET_KEY;
+    if (!secretKey) return res.status(503).json({ error: -9, error_note: "Click sozlanmagan" });
     res.json(handleClickComplete(req.body, secretKey));
   });
 
   // Payme Webhook (JSON-RPC 2.0)
   app.post('/api/payments/payme', async (req, res) => {
-    const paymeKey = process.env.PAYME_KEY || 'payme_test_key';
+    const paymeKey = env.PAYME_KEY;
+    if (!paymeKey) return res.status(503).json({ jsonrpc: '2.0', id: req.body?.id || null, error: { code: -32504, message: "Payme sozlanmagan" } });
     const authHeader = req.headers.authorization;
 
     if (!verifyPaymeAuth(authHeader, paymeKey)) {
@@ -1106,34 +1134,12 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.get('/api/quizzes/:id', optionalAuth, (req, res) => {
     try {
       const quiz = getQuiz(req.params.id);
-      if (!quiz) {
-        return res.status(404).json({ error: "Test topilmadi." });
+      if (!quiz || !canViewQuiz(quiz, req.user)) {
+        // Yopiq testning mavjudligini oshkor qilmaymiz
+        return res.status(quiz ? 403 : 404).json({ error: quiz ? "Bu testga kirish huquqingiz yo'q." : "Test topilmadi." });
       }
-
-      // S11 — Yopiq testni faqat egasi ko'ra oladi
-      if (!quiz.is_public && quiz.user_id !== req.user?.uid) {
-        return res.status(403).json({ error: "Bu test yopiq. Faqat egasi ko'ra oladi." });
-      }
-
-      const isStudyMode = req.query.mode === 'study';
-      const isOwner = Boolean(req.user && quiz.user_id === req.user.uid);
-
-      // S10 — Imtihon rejimida to'g'ri javoblar klientga yuborilmaydi
-      const sanitizedQuiz = {
-        ...quiz,
-        questions: quiz.questions?.map(q => ({
-          id: q.id,
-          quiz_id: q.quiz_id,
-          question: q.question,
-          options: q.options,
-          explanation: q.explanation,
-          order_num: q.order_num,
-          // Faqat o'rganish rejimida yoki test egasiga to'g'ri javob ko'rinadi
-          ...(isStudyMode || isOwner ? { correctAnswer: q.correctAnswer } : {})
-        }))
-      };
-
-      res.json({ success: true, quiz: sanitizedQuiz });
+      // S10 — to'g'ri javoblar faqat egasiga; yechuvchiga hech qachon (?mode=study ham ochmaydi)
+      res.json({ success: true, quiz: sanitizeQuizForClient(quiz, canSeeAnswers(quiz, req.user)) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1154,24 +1160,36 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // Testni yangilash / Tahrirlash (S11: faqat egasi, M1: Pro+ Editor huquqi talab qilinadi)
-  app.put('/api/quizzes/:id', requireAuth, requireFeature('editor'), (req, res) => {
+  const quizUpdateSchema = z.object({
+    title: z.string().trim().min(1).max(300).optional(),
+    subject: z.string().trim().max(100).optional(),
+    timeLimitMinutes: z.number().int().min(0).max(600).optional(),
+    isPublic: z.union([z.literal(0), z.literal(1)]).optional(),
+    questions: z.array(z.object({
+      id: z.string().max(100).optional(),
+      question: z.string().trim().min(1).max(2000),
+      options: z.array(z.string().max(1000)).min(2).max(6),
+      correctAnswer: z.number().int().min(0).max(5),
+      explanation: z.string().max(2000).optional().nullable(),
+    }).refine(q => q.correctAnswer < q.options.length, { message: "correctAnswer variantlar ichida bo'lishi kerak" })).max(1000).optional(),
+  });
+  app.put('/api/quizzes/:id', requireAuth, requireFeature('editor'), validateBody(quizUpdateSchema), (req, res) => {
     try {
       const quiz = getQuiz(req.params.id);
       if (!quiz) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-      // S11 — Egalilik tekshiruvi
-      if (quiz.user_id !== req.user!.uid && req.user!.role !== 'admin' && req.user!.role !== 'superadmin') {
+      if (!canEditQuiz(quiz, req.user)) {
         return res.status(403).json({ error: "Siz bu testni tahrirlash huquqiga ega emassiz." });
       }
 
-      const { title, subject, timeLimitMinutes, isPublic, questions } = req.body;
+      const { title, subject, timeLimitMinutes, isPublic, questions } = req.body as z.infer<typeof quizUpdateSchema>;
       const updated = updateQuiz(req.params.id, {
-        title: sanitizeString(title, 300),
-        subject: sanitizeString(subject, 100),
+        title,
+        subject,
         time_limit_minutes: timeLimitMinutes,
         is_public: isPublic
-      }, questions);
+      }, questions as any);
 
       if (!updated) {
         return res.status(404).json({ error: "Test topilmadi." });
@@ -1189,7 +1207,11 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!quiz) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-      res.json({ success: true, quiz });
+      if (!canViewQuiz(quiz, req.user)) {
+        return res.status(403).json({ error: "Bu testga kirish huquqingiz yo'q." });
+      }
+      // Flashcards — o'rganish rejimi (yechish emas): javoblar Pro+ foydalanuvchiga ruxsat etiladi
+      res.json({ success: true, quiz: sanitizeQuizForClient(quiz, true) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1202,8 +1224,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!quiz) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-      // S11 — Egalilik tekshiruvi
-      if (quiz.user_id !== req.user!.uid && req.user!.role !== 'admin' && req.user!.role !== 'superadmin') {
+      if (!canEditQuiz(quiz, req.user)) {
         return res.status(403).json({ error: "Siz bu testni o'chirish huquqiga ega emassiz." });
       }
       const ok = deleteQuiz(req.params.id, req.user!.uid);
@@ -1283,6 +1304,10 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 6. Testni kutubxonaga saqlash
   app.post('/api/library/saved/:quizId', requireAuth, (req, res) => {
     try {
+      const target = getQuiz(req.params.quizId);
+      if (!target || !canViewQuiz(target, req.user)) {
+        return res.status(404).json({ error: "Test topilmadi." });
+      }
       const { folderId } = req.body;
       const result = saveQuizToLibrary(req.user!.uid, req.params.quizId, folderId);
       if (!result.success) {
@@ -1353,28 +1378,10 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!quiz) {
         return res.status(404).json({ error: "Test topilmadi." });
       }
-
-      // Yopiq test faqat egasiga ko'rinadi
-      if (quiz.visibility === 'private' && quiz.user_id !== req.user?.uid && req.user?.role !== 'admin' && req.user?.role !== 'superadmin') {
+      if (!canViewQuiz(quiz, req.user)) {
         return res.status(403).json({ error: "Bu test yopiq." });
       }
-
-      // To'g'ri javoblarsiz tozalash (agar egasi bo'lmasa)
-      const isOwner = Boolean(req.user && quiz.user_id === req.user.uid);
-      const sanitized = {
-        ...quiz,
-        questions: quiz.questions?.map(q => ({
-          id: q.id,
-          quiz_id: q.quiz_id,
-          question: q.question,
-          options: q.options,
-          explanation: q.explanation,
-          order_num: q.order_num,
-          ...(isOwner ? { correctAnswer: q.correctAnswer } : {})
-        }))
-      };
-
-      res.json({ success: true, quiz: sanitized });
+      res.json({ success: true, quiz: sanitizeQuizForClient(quiz, canSeeAnswers(quiz, req.user)) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1387,7 +1394,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!original) {
         return res.status(404).json({ error: "Asl test topilmadi." });
       }
-      if (original.visibility === 'private' && original.user_id !== req.user!.uid && req.user!.role !== 'admin') {
+      if (!canViewQuiz(original, req.user)) {
         return res.status(403).json({ error: "Yopiq testdan nusxa olib bo'lmaydi." });
       }
 
@@ -1410,6 +1417,10 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         return res.status(400).json({ error: "Shikoyat sababi ko'rsatilishi shart." });
       }
 
+      const reported = getQuiz(req.params.id);
+      if (!reported || !canViewQuiz(reported, req.user)) {
+        return res.status(404).json({ error: "Test topilmadi." });
+      }
       const reporterId = req.user ? req.user.uid : 'anonymous_' + (req.ip || 'ip');
       const result = reportQuiz(reporterId, req.params.id, sanitizeString(reason, 500));
       res.json({
@@ -1429,395 +1440,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 8.5: server urinishlari (create, active, batch answers, study answer, finish)
   // ===================================================
 
-  // 6.1. Urinish yaratish yoki tugallangan natijani saqlash (POST /api/attempts)
-  app.post('/api/attempts', optionalAuth, (req, res) => {
-    try {
-      const { quizId, mode, retryWrongFromAttemptId, timeSpentSeconds, answersGiven } = req.body;
-
-      if (!quizId) {
-        return res.status(400).json({ error: "quizId talab qilinadi." });
-      }
-
-      const userId = req.user ? req.user.uid : 'anonymous';
-
-      // Qadimgi v2 format bilan moslik: agar bevosita answersGiven yuborilgan bo'lsa
-      if (Array.isArray(answersGiven)) {
-        const quizWithAnswers = getQuizWithAnswers(quizId);
-        if (!quizWithAnswers) {
-          return res.status(404).json({ error: "Test topilmadi." });
-        }
-
-        let score = 0;
-        const total = quizWithAnswers.questions?.length || 0;
-        const serverAnswers: number[] = [];
-        const wrongQuestionsList: any[] = [];
-
-        if (quizWithAnswers.questions) {
-          quizWithAnswers.questions.forEach((q, idx) => {
-            const clientAnswer = answersGiven[idx];
-            serverAnswers.push(typeof clientAnswer === 'number' ? clientAnswer : -1);
-            if (clientAnswer === q.correctAnswer) {
-              score++;
-            } else {
-              wrongQuestionsList.push({
-                index: idx,
-                question: q.question,
-                options: q.options,
-                userAnswer: clientAnswer,
-                correctAnswer: q.correctAnswer,
-                explanation: q.explanation
-              });
-            }
-          });
-        }
-
-        const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
-        const attempt = saveAttempt({
-          id: generateId(),
-          user_id: userId,
-          quiz_id: quizId,
-          mode: mode || 'exam',
-          status: 'completed',
-          score,
-          total,
-          percentage,
-          time_spent_seconds: timeSpentSeconds || 0,
-          answers_given: serverAnswers,
-          wrong_questions: wrongQuestionsList
-        });
-
-        // Gamifikatsiya (XP va streak) yangilash
-        let gamification = null;
-        if (req.user && !req.user.uid.startsWith('demo_') && !req.user.uid.startsWith('guest_')) {
-          const xpEarned = 15 + (score * 5) + (percentage >= 80 ? 15 : 0) + (percentage === 100 ? 30 : 0);
-          gamification = updateUserGamification(userId, xpEarned);
-        }
-
-        // Telegram xabar (S12: HTML escape)
-        if (telegramBotToken && req.user && !req.user.uid.startsWith('demo_') && !req.user.uid.startsWith('guest_')) {
-          const quizTitle = escapeHtml(quizWithAnswers.title || 'Test');
-          const mins = Math.floor((timeSpentSeconds || 0) / 60);
-          const secs = (timeSpentSeconds || 0) % 60;
-          const msg = `📊 <b>Yangi Test Natijasi!</b>\n\n` +
-            `📖 <b>Test:</b> ${quizTitle}\n` +
-            `🎯 <b>Natija:</b> ${score} / ${total} (${percentage}%)\n` +
-            `⏱ <b>Sarflangan vaqt:</b> ${mins}m ${secs}s\n\n` +
-            `${percentage >= 60 ? "🎉 Tabriklaymiz, muvaffaqiyatli topshirdingiz!" : "📚 Ko'proq shug'ullanish tavsiya etiladi."}`;
-          sendTelegramMessage(telegramBotToken, req.user.uid, msg);
-        }
-
-        return res.json({ success: true, attempt, gamification });
-      }
-
-      // Yangi v3 formati: Server nazoratidagi urinishni boshlash (Section 8.5)
-      const attemptMode = mode === 'study' ? 'study' : mode === 'retry_wrong' ? 'retry_wrong' : 'exam';
-      let questionsToUse: any[] = [];
-      let quizTitle = 'Test';
-      let timeLimit = 0;
-
-      // Agar xatolarni qayta ishlash rejimi bo'lsa
-      if (attemptMode === 'retry_wrong') {
-        let prevAttempt = null;
-        if (retryWrongFromAttemptId) {
-          prevAttempt = getAttempt(retryWrongFromAttemptId);
-        } else {
-          // Oxirgi yakunlangan urinishdan olish
-          const userAttempts = getUserAttempts(userId);
-          prevAttempt = userAttempts.find(a => a.quiz_id === quizId && a.wrong_questions && a.wrong_questions.length > 0);
-        }
-
-        if (prevAttempt && prevAttempt.wrong_questions && prevAttempt.wrong_questions.length > 0) {
-          questionsToUse = prevAttempt.wrong_questions.map((wq: any, idx: number) => ({
-            id: `retry_q_${idx}`,
-            quiz_id: quizId,
-            question: wq.question,
-            options: wq.options,
-            order_num: idx
-          }));
-          quizTitle = (prevAttempt.quiz_title || 'Test') + " (Xatolar ustida ishlash)";
-        }
-      }
-
-      // Agar oddiy rejim bo'lsa yoki xatolar topilmagan bo'lsa, asosiy testni yuklaymiz
-      if (questionsToUse.length === 0) {
-        const fullQuiz = getQuizWithAnswers(quizId);
-        if (!fullQuiz) {
-          return res.status(404).json({ error: "Test topilmadi." });
-        }
-        if (!fullQuiz.is_public && fullQuiz.user_id !== userId && req.user?.role !== 'admin' && req.user?.role !== 'superadmin') {
-          return res.status(403).json({ error: "Bu test yopiq." });
-        }
-        quizTitle = fullQuiz.title;
-        timeLimit = fullQuiz.time_limit_minutes || 0;
-        // Savollar to'g'ri javoblarsiz tozalanadi (S10)
-        questionsToUse = (fullQuiz.questions || []).map(q => ({
-          id: q.id,
-          quiz_id: q.quiz_id,
-          question: q.question,
-          options: q.options,
-          order_num: q.order_num
-        }));
-      }
-
-      const total = questionsToUse.length;
-      if (total === 0) {
-        return res.status(400).json({ error: "Testda savollar mavjud emas." });
-      }
-
-      const questionOrder = questionsToUse.map((_, idx) => idx);
-      const attempt = createAttempt({
-        user_id: userId,
-        quiz_id: quizId,
-        mode: attemptMode,
-        total,
-        time_limit_minutes: timeLimit,
-        question_order: questionOrder
-      });
-
-      res.json({
-        success: true,
-        attempt: {
-          id: attempt.id,
-          quiz_id: attempt.quiz_id,
-          mode: attempt.mode,
-          status: attempt.status,
-          started_at: attempt.started_at,
-          deadline_at: attempt.deadline_at,
-          total: attempt.total,
-          time_limit_minutes: timeLimit,
-          quiz_title: quizTitle
-        },
-        questions: questionsToUse
-      });
-    } catch (err: any) {
-      console.error("Create attempt error:", err);
-      res.status(500).json({ error: err.message || "Urinish yaratishda xatolik" });
-    }
-  });
-
-  // 6.2. Faol (davom etayotgan) urinishni tekshirish (Resume imkoniyati)
-  app.get('/api/attempts/active/:quizId', requireAuth, (req, res) => {
-    try {
-      const active = getActiveAttempt(req.user!.uid, req.params.quizId);
-      if (!active) {
-        return res.json({ success: true, hasActive: false });
-      }
-
-      // Agar vaqti tugagan bo'lsa avtomatik expired deb belgilash
-      if (active.deadline_at && new Date(active.deadline_at).getTime() < Date.now()) {
-        finishAttempt(active.id, {
-          score: active.score,
-          total: active.total,
-          percentage: active.percentage,
-          time_spent_seconds: active.time_spent_seconds,
-          answers_given: active.answers_given,
-          status: 'expired'
-        });
-        return res.json({ success: true, hasActive: false, message: "Avvalgi urinish vaqti tugagan." });
-      }
-
-      // To'g'ri javoblarsiz savollarni olamiz
-      const fullQuiz = getQuizWithAnswers(active.quiz_id);
-      const sanitizedQuestions = (fullQuiz?.questions || []).map(q => ({
-        id: q.id,
-        quiz_id: q.quiz_id,
-        question: q.question,
-        options: q.options,
-        order_num: q.order_num
-      }));
-
-      res.json({
-        success: true,
-        hasActive: true,
-        attempt: active,
-        questions: sanitizedQuestions
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 6.3. Javoblarni oraliq saqlash (Batch answers — progress yo'qolmasligi uchun)
-  app.put('/api/attempts/:id/answers', optionalAuth, (req, res) => {
-    try {
-      const attempt = getAttempt(req.params.id);
-      if (!attempt) {
-        return res.status(404).json({ error: "Urinish topilmadi." });
-      }
-
-      if (req.user && attempt.user_id !== 'anonymous' && attempt.user_id !== req.user.uid) {
-        return res.status(403).json({ error: "Ruxsat berilmagan." });
-      }
-
-      const { answersGiven, timeSpentSeconds } = req.body;
-      if (!Array.isArray(answersGiven)) {
-        return res.status(400).json({ error: "answersGiven massiv bo'lishi kerak." });
-      }
-
-      updateAttemptAnswers(attempt.id, answersGiven, timeSpentSeconds);
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 6.4. O'rganish rejimida har bir savolga darhol javob olish (Study mode answer)
-  app.post('/api/attempts/:id/answer', optionalAuth, (req, res) => {
-    try {
-      const attempt = getAttempt(req.params.id);
-      if (!attempt) {
-        return res.status(404).json({ error: "Urinish topilmadi." });
-      }
-
-      const { questionIndex, chosenOption } = req.body;
-      if (typeof questionIndex !== 'number' || typeof chosenOption !== 'number') {
-        return res.status(400).json({ error: "questionIndex va chosenOption talab qilinadi." });
-      }
-
-      const fullQuiz = getQuizWithAnswers(attempt.quiz_id);
-      if (!fullQuiz || !fullQuiz.questions || !fullQuiz.questions[questionIndex]) {
-        return res.status(404).json({ error: "Savol topilmadi." });
-      }
-
-      const targetQuestion = fullQuiz.questions[questionIndex];
-      const isCorrect = targetQuestion.correctAnswer === chosenOption;
-
-      // Urinish javobini yangilash
-      const updatedAnswers = [...attempt.answers_given];
-      updatedAnswers[questionIndex] = chosenOption;
-      updateAttemptAnswers(attempt.id, updatedAnswers);
-
-      res.json({
-        success: true,
-        isCorrect,
-        correctAnswer: targetQuestion.correctAnswer,
-        explanation: targetQuestion.explanation || (isCorrect ? "To'g'ri javob!" : "Noto'g'ri javob.")
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 6.5. Urinishni yakunlash va baholash (POST /api/attempts/:id/finish)
-  app.post('/api/attempts/:id/finish', optionalAuth, (req, res) => {
-    try {
-      const attempt = getAttempt(req.params.id);
-      if (!attempt) {
-        return res.status(404).json({ error: "Urinish topilmadi." });
-      }
-
-      const { answersGiven, timeSpentSeconds } = req.body;
-      const finalAnswers = Array.isArray(answersGiven) ? answersGiven : attempt.answers_given;
-      const finalTime = typeof timeSpentSeconds === 'number' ? timeSpentSeconds : attempt.time_spent_seconds;
-
-      const fullQuiz = getQuizWithAnswers(attempt.quiz_id);
-      if (!fullQuiz || !fullQuiz.questions) {
-        return res.status(404).json({ error: "Test savollari topilmadi." });
-      }
-
-      let score = 0;
-      const total = fullQuiz.questions.length;
-      const wrongQuestionsList: any[] = [];
-
-      fullQuiz.questions.forEach((q, idx) => {
-        const userChoice = finalAnswers[idx];
-        if (userChoice === q.correctAnswer) {
-          score++;
-        } else {
-          wrongQuestionsList.push({
-            index: idx,
-            question: q.question,
-            options: q.options,
-            userAnswer: typeof userChoice === 'number' ? userChoice : -1,
-            correctAnswer: q.correctAnswer,
-            explanation: q.explanation
-          });
-        }
-      });
-
-      const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
-      const completed = finishAttempt(attempt.id, {
-        score,
-        total,
-        percentage,
-        time_spent_seconds: finalTime,
-        answers_given: finalAnswers,
-        wrong_questions: wrongQuestionsList,
-        status: 'completed'
-      });
-
-      // Gamifikatsiya (XP va streak)
-      let gamification = null;
-      const userId = attempt.user_id;
-      if (userId && userId !== 'anonymous' && !userId.startsWith('demo_') && !userId.startsWith('guest_')) {
-        const xpEarned = 15 + (score * 5) + (percentage >= 80 ? 15 : 0) + (percentage === 100 ? 30 : 0);
-        gamification = updateUserGamification(userId, xpEarned);
-      }
-
-      // Telegram xabar (S12: HTML escape)
-      if (telegramBotToken && userId && !userId.startsWith('demo_') && !userId.startsWith('guest_')) {
-        const quizTitle = escapeHtml(fullQuiz.title || 'Test');
-        const mins = Math.floor(finalTime / 60);
-        const secs = finalTime % 60;
-        const msg = `📊 <b>Test Yakunlandi!</b>\n\n` +
-          `📖 <b>Test:</b> ${quizTitle}\n` +
-          `🎯 <b>Natija:</b> ${score} / ${total} (${percentage}%)\n` +
-          `⏱ <b>Vaqt:</b> ${mins}m ${secs}s\n` +
-          `⭐ <b>XP:</b> +${15 + (score * 5)} ball\n\n` +
-          `${percentage >= 60 ? "🎉 Ajoyib natija!" : "📚 Xatolar ustida ishlab, qayta urinib ko'ring."}`;
-        sendTelegramMessage(telegramBotToken, userId, msg);
-      }
-
-      res.json({
-        success: true,
-        attempt: completed,
-        wrong_questions: wrongQuestionsList,
-        gamification
-      });
-    } catch (err: any) {
-      console.error("Finish attempt error:", err);
-      res.status(500).json({ error: err.message || "Urinishni yakunlashda xatolik" });
-    }
-  });
-
-  // 6.6. Natijani olish (S11: faqat egasi yoki admin ko'ra oladi)
-  app.get('/api/attempts/:id', optionalAuth, (req, res) => {
-    try {
-      const attempt = getAttempt(req.params.id);
-      if (!attempt) {
-        return res.status(404).json({ error: "Natija topilmadi." });
-      }
-
-      // S11 — Egalik tekshiruvi
-      if (attempt.user_id && attempt.user_id !== 'anonymous' && req.user) {
-        if (attempt.user_id !== req.user.uid && req.user.role !== 'admin' && req.user.role !== 'superadmin') {
-          return res.status(403).json({ error: "Bu natijani ko'rish huquqingiz yo'q." });
-        }
-      }
-
-      const fullQuiz = getQuizWithAnswers(attempt.quiz_id);
-
-      // Agar urinish hali yakunlanmagan bo'lsa (in_progress), to'g'ri javoblarsiz qaytaramiz (S10)
-      if (attempt.status === 'in_progress') {
-        const sanitizedQuiz = fullQuiz ? {
-          ...fullQuiz,
-          questions: fullQuiz.questions?.map(q => ({
-            id: q.id,
-            quiz_id: q.quiz_id,
-            question: q.question,
-            options: q.options,
-            order_num: q.order_num
-          }))
-        } : null;
-        return res.json({ success: true, attempt, quiz: sanitizedQuiz });
-      }
-
-      // Tugallangan urinishda to'liq quiz qaytariladi
-      res.json({ success: true, attempt, quiz: fullQuiz });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
+  // 6.1–6.6. Urinishlar (yaratish, davom ettirish, javoblar, yakunlash, natija) — src/routes/attempts.ts
+  app.use('/api/attempts', createAttemptsRouter({ botToken: telegramBotToken }));
 
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {
@@ -1840,9 +1464,13 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // 6.9. Test bo'yicha reyting (Leaderboard)
-  app.get('/api/quizzes/:id/leaderboard', (req, res) => {
+  app.get('/api/quizzes/:id/leaderboard', optionalAuth, (req, res) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 10;
+      const lbQuiz = getQuiz(req.params.id);
+      if (!lbQuiz || !canViewQuiz(lbQuiz, req.user)) {
+        return res.status(404).json({ error: "Test topilmadi." });
+      }
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 10, 1), 100);
       const leaderboard = getQuizLeaderboard(req.params.id, limit);
       res.json({ success: true, leaderboard });
     } catch (err: any) {
@@ -2215,7 +1843,12 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 8. FRONTEND SPA
   // S14 fix: production da faqat dist/ ko'rsatiladi
   // ===================================================
-  if (isDev) {
+  // Noma'lum /api marshrutlari — JSON 404 (SPA fallback ga tushmasin)
+  app.use('/api', (req, res) => res.status(404).json({ error: "Marshrut topilmadi.", code: 'NOT_FOUND' }));
+
+  if (env.NODE_ENV === 'test') {
+    // Avtomatik testlarda faqat API (Vite ishga tushirilmaydi)
+  } else if (isDev) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -2260,10 +1893,6 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 }
 
-// S10 uchun: to'liq quiz (correctAnswer bilan) — faqat server ichida ishlatiladi
-function getQuizWithAnswers(quizId: string) {
-  return getQuiz(quizId); // DB dan to'g'ri javoblar bilan olinadi (klientga yuborilmaydi)
-}
 
 startServer();
 

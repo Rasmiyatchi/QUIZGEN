@@ -182,7 +182,7 @@ export default function Quiz() {
         }
 
         // 4. Standart / fallback yuklash
-        const queryParam = initialMode === 'study' ? '?mode=study' : '';
+        const queryParam = '';
         const res = await fetch(`/api/quizzes/${quizId}${queryParam}`);
         if (res.ok) {
           const data = await res.json();

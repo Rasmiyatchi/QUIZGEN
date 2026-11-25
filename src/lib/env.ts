@@ -1,0 +1,111 @@
+/**
+ * M0 — Muhit o'zgaruvchilari (.env) ni zod bilan tekshirish.
+ *
+ * - Productionda: JWT sirlari va bot tokeni majburiy; zaif/namuna qiymatlar rad etiladi (server ishga tushmaydi).
+ * - Development/test: JWT sirlari bo'lmasa, jarayon uchun tasodifiy vaqtinchalik sir yaratiladi
+ *   (kod ichida hech qanday qattiq yozilgan sir yo'q).
+ */
+import 'dotenv/config';
+import crypto from 'crypto';
+import { z } from 'zod';
+
+const WEAK_MARKERS = ['change_in_production', 'changeme', 'your_', 'secret_here', 'example', 'AIzaSyYour'];
+
+const csvIds = z
+  .string()
+  .optional()
+  .transform((v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean))
+  .pipe(z.array(z.string().regex(/^\d{3,20}$/, "ADMIN_TELEGRAM_IDS faqat raqamli Telegram ID lardan iborat bo'lishi kerak")));
+
+const optionalStr = z.string().trim().optional().transform((v) => (v ? v : undefined));
+
+const baseSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  APP_URL: optionalStr,
+
+  TELEGRAM_BOT_TOKEN: optionalStr,
+  TELEGRAM_BOT_USERNAME: z.string().trim().default('quizgenrobot'),
+  TELEGRAM_WEBHOOK_SECRET: optionalStr,
+  ADMIN_TELEGRAM_IDS: csvIds,
+
+  JWT_SECRET: optionalStr,
+  JWT_REFRESH_SECRET: optionalStr,
+
+  ENABLE_DEMO_AUTH: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+
+  GEMINI_API_KEY: optionalStr,
+
+  CLICK_SERVICE_ID: optionalStr,
+  CLICK_MERCHANT_ID: optionalStr,
+  CLICK_SECRET_KEY: optionalStr,
+  PAYME_MERCHANT_ID: optionalStr,
+  PAYME_KEY: optionalStr,
+  PAYME_SECRET_KEY: optionalStr,
+
+  MANUAL_PAYMENT_CARD: optionalStr,
+  MANUAL_PAYMENT_CARD_NUMBER: optionalStr,
+  MANUAL_PAYMENT_CARD_HOLDER: optionalStr,
+  MANUAL_PAYMENT_BANK: optionalStr,
+});
+
+export type AppEnv = Omit<z.infer<typeof baseSchema>, 'JWT_SECRET' | 'JWT_REFRESH_SECRET' | 'PAYME_KEY' | 'PAYME_SECRET_KEY'> & {
+  JWT_SECRET: string;
+  JWT_REFRESH_SECRET: string;
+  /** Payme Merchant API kaliti (PAYME_KEY yoki PAYME_SECRET_KEY) */
+  PAYME_KEY?: string;
+  isProduction: boolean;
+  isDev: boolean;
+  APP_URL: string;
+};
+
+function isWeak(value: string): boolean {
+  const lower = value.toLowerCase();
+  return value.length < 32 || WEAK_MARKERS.some((m) => lower.includes(m.toLowerCase()));
+}
+
+export function parseEnv(source: Record<string, string | undefined>): AppEnv {
+  const parsed = baseSchema.safeParse(source);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`.env noto'g'ri sozlangan:\n${msg}`);
+  }
+  const e = parsed.data;
+  const isProduction = e.NODE_ENV === 'production';
+  const problems: string[] = [];
+
+  let jwtSecret = e.JWT_SECRET;
+  let jwtRefresh = e.JWT_REFRESH_SECRET;
+
+  if (isProduction) {
+    if (!jwtSecret || isWeak(jwtSecret)) problems.push("JWT_SECRET: kamida 32 belgili tasodifiy sir kerak (namuna qiymat ruxsat etilmaydi)");
+    if (!jwtRefresh || isWeak(jwtRefresh)) problems.push("JWT_REFRESH_SECRET: kamida 32 belgili tasodifiy sir kerak (namuna qiymat ruxsat etilmaydi)");
+    if (jwtSecret && jwtSecret === jwtRefresh) problems.push("JWT_SECRET va JWT_REFRESH_SECRET bir xil bo'lmasligi kerak");
+    if (!e.TELEGRAM_BOT_TOKEN) problems.push("TELEGRAM_BOT_TOKEN: productionda majburiy");
+    if (!e.APP_URL || !/^https:\/\//.test(e.APP_URL)) problems.push("APP_URL: productionda https:// bilan boshlanishi shart");
+    if (e.ENABLE_DEMO_AUTH) problems.push("ENABLE_DEMO_AUTH productionda 'false' bo'lishi shart");
+    if (e.ADMIN_TELEGRAM_IDS.length === 0) problems.push("ADMIN_TELEGRAM_IDS: kamida bitta admin ID kerak");
+  }
+  if (e.TELEGRAM_BOT_TOKEN && !/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(e.TELEGRAM_BOT_TOKEN)) {
+    problems.push("TELEGRAM_BOT_TOKEN formati noto'g'ri (<raqam>:<kalit>)");
+  }
+  if (problems.length) {
+    throw new Error(`.env tekshiruvidan o'tmadi:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+  }
+
+  // Dev/test: tasodifiy vaqtinchalik sirlar (har ishga tushirishda yangi)
+  if (!jwtSecret) jwtSecret = crypto.randomBytes(48).toString('hex');
+  if (!jwtRefresh) jwtRefresh = crypto.randomBytes(48).toString('hex');
+
+  return {
+    ...e,
+    JWT_SECRET: jwtSecret,
+    JWT_REFRESH_SECRET: jwtRefresh,
+    PAYME_KEY: e.PAYME_KEY || e.PAYME_SECRET_KEY,
+    isProduction,
+    isDev: !isProduction,
+    APP_URL: e.APP_URL || `http://localhost:${e.PORT}`,
+  };
+}
+
+export const env: AppEnv = parseEnv(process.env as Record<string, string | undefined>);

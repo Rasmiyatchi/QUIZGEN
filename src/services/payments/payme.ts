@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 /**
  * M3 — Payme Merchant API xizmati
  * 
@@ -54,6 +55,12 @@ export interface PaymeRpcResponse {
 /**
  * Payme HTTP Basic Auth tekshirish
  */
+function safeEq(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
 export function verifyPaymeAuth(authHeader: string | undefined, paymeKey: string): boolean {
   if (!authHeader || !authHeader.startsWith('Basic ')) {
     return false;
@@ -61,7 +68,7 @@ export function verifyPaymeAuth(authHeader: string | undefined, paymeKey: string
   const credentials = Buffer.from(authHeader.substring(6), 'base64').toString('utf8');
   const [login, password] = credentials.split(':');
   // Paycom login nomi standart bo'yicha Paycom
-  return (login === 'Paycom' || login === 'paycom') && password === paymeKey;
+  return (login === 'Paycom' || login === 'paycom') && safeEq(password, paymeKey);
 }
 
 /**

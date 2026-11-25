@@ -4,6 +4,7 @@
  * Qoida 5: Web va Telegram bot bitta yagona servis orqali test yaratadi.
  * Kod takrorlanmaydi.
  */
+import { env } from '../lib/env.ts';
 import { createRequire } from 'module';
 import { GoogleGenAI, Type } from '@google/genai';
 import { 
@@ -207,7 +208,7 @@ export class QuizCreationService {
       };
     }
 
-    const apiKey = options.apiKey || process.env.GEMINI_API_KEY;
+    const apiKey = options.apiKey || env.GEMINI_API_KEY;
     if (!apiKey) {
       return { success: false, message: "GEMINI_API_KEY serverda sozlanmagan." };
     }

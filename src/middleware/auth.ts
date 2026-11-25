@@ -6,10 +6,12 @@
  */
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { env } from '../lib/env.ts';
+import { getUser } from '../lib/db.ts';
 
-// JWT sirlarini .env dan olamiz
-export const JWT_SECRET = process.env.JWT_SECRET || 'quizgen_jwt_secret_change_in_production';
-export const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'quizgen_refresh_secret_change_in_production';
+// JWT sirlari faqat zod bilan tekshirilgan env dan olinadi (kodda qattiq yozilgan sir yo'q)
+export const JWT_SECRET = env.JWT_SECRET;
+export const JWT_REFRESH_SECRET = env.JWT_REFRESH_SECRET;
 export const JWT_ACCESS_EXPIRES = '15m';
 export const JWT_REFRESH_EXPIRES = '30d';
 
@@ -90,8 +92,30 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
 
-  req.user = payload;
+  const fresh = refreshFromDb(payload);
+  if (fresh === 'banned') {
+    res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
+    return;
+  }
+  if (fresh === 'missing') {
+    res.status(401).json({ error: "Foydalanuvchi topilmadi. Qayta kiring.", code: 'UNAUTHORIZED' });
+    return;
+  }
+  req.user = fresh;
   next();
+}
+
+/**
+ * Token ichidagi rol/tarifga ishonmaymiz: ban va rol har so'rovda bazadan olinadi
+ * (admin huquqi olib tashlansa yoki foydalanuvchi ban qilinsa, token yaroqli bo'lsa ham darhol kuchga kiradi).
+ */
+function refreshFromDb(payload: JwtPayload): JwtPayload | 'banned' | 'missing' {
+  const u = getUser(payload.uid) as any;
+  if (!u) return 'missing';
+  if (u.is_banned) return 'banned';
+  const isEnvAdmin = env.ADMIN_TELEGRAM_IDS.includes(String(u.id));
+  const role = isEnvAdmin ? 'admin' : (u.role || 'student');
+  return { ...payload, role, plan: (u.subscription_plan as any) || payload.plan };
 }
 
 /**
@@ -103,7 +127,8 @@ export function optionalAuth(req: Request, res: Response, next: NextFunction): v
   if (token) {
     const payload = verifyAccessToken(token);
     if (payload) {
-      req.user = payload;
+      const fresh = refreshFromDb(payload);
+      if (fresh !== 'banned' && fresh !== 'missing') req.user = fresh;
     }
   }
   next();

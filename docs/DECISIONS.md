@@ -42,3 +42,27 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
   - Telegram bot xabarlarida `escapeHtml` majburiy qilindi.
   - Production static: faqat `dist/` papkasi ko'rsatiladi, `.env` va `data/` ochiq bo'lmaydi.
 
+
+## [DEC-006] v3/M0: Brauzer kirishi — bot tasdiqlashi + brauzerga bog'liq secret (DEC-004 o'rniga)
+- **Muammo:** Eski oqimda `/start login_<token>` darhol tasdiqlanar, token esa ham bot havolasida, ham brauzer so'rovida bir xil edi: havolani olgan kishi (yoki phishing) sessiyani o'g'irlay olardi.
+- **Qaror:** brauzerga `token` (ommaviy, botga ketadi) va `secret` (faqat shu brauzerda, POST tanasida) beriladi; bazada faqat `sha256(secret)`. Bot `[Tasdiqlash]/[Rad etish]` ko'rsatadi, avtomatik tasdiqlamaydi. Muddat 5 daqiqa, token bir martalik (`consumed`). 8 xonali kod va `/login <kod>` olib tashlandi.
+- **Qolgan xavf:** insayder havolani qurbonga yuborib "Tasdiqlash" bosdirishi mumkin (social engineering). Xabarda "so'rovni o'zingiz boshlaganmisiz?" deb ogohlantiriladi.
+
+## [DEC-007] v3/M0: Sessiya va CSRF
+- Access JWT (15 daqiqa) httpOnly `access_token` cookie sifatida ham beriladi (SameSite=Strict), refresh — `path=/api/auth`. Bearer sarlavhasi ham qo'llab-quvvatlanadi (TMA/klient kodi uchun).
+- Har so'rovda rol, ban va tarif bazadan qayta o'qiladi: ban qilingan yoki admindan olingan foydalanuvchi eski tokeni bilan ham darhol cheklanadi.
+- Cookie bilan (Authorization'siz) keluvchi o'zgartiruvchi so'rovlar `Origin`/`Referer` ni APP_URL bilan solishtiradi (CSRF). To'lov webhooklari bundan mustasno (o'z imzosi bor).
+- TMA `auth_date` endi MAJBURIY (avval yo'q bo'lsa tekshiruv o'tkazib yuborilardi), kelajakdagi sana (>5 daqiqa) rad etiladi, imzo `timingSafeEqual` bilan solishtiriladi.
+- Login widget: bot tokeni bo'lmasa avval imzo tekshirilmay qabul qilinardi — endi 503.
+
+## [DEC-008] v3/M0: Sirlar faqat .env da, zod bilan
+- `src/lib/env.ts`: productionda JWT sirlari (>=32 belgi, namuna so'zlarsiz, o'zaro farqli), bot tokeni, https APP_URL, kamida bitta admin ID majburiy; `ENABLE_DEMO_AUTH=true` productionda server ishga tushishini to'xtatadi.
+- Development/test: JWT sirlari bo'lmasa har ishga tushirishda tasodifiy sir yaratiladi (kodda hech qanday standart sir yo'q).
+- Click/Payme sirlari bo'lmasa tegishli webhook 503 qaytaradi (avval `click_test_secret` kabi standart qiymat bilan ishlardi — kimdir shu imzo bilan to'lovni "to'langan" qila olardi). Qo'lda to'lov kartasi uchun uydirma standart raqam ham olib tashlandi.
+- **Bot tokeni git tarixida qoldi** (README ning eski versiyalarida). Tarixni qayta yozish qaror egasiga qoldirildi; asosiy chora — BotFather'da `/revoke`.
+
+## [DEC-009] v3/M0: Egalik — yagona `access.ts`
+- `canViewQuiz / canEditQuiz / canSeeAnswers` barcha test marshrutlarida ishlatiladi. `visibility` + `status` haqiqat manbai (`is_public` faqat moslik uchun, `updateQuiz` ikkalasini sinxron qiladi).
+- Admin begona testni tahrirlay/o'chira olmaydi (moderatsiya `/api/admin/quizzes/:id/hide` orqali); ko'rish mumkin.
+- `?mode=study` endi javoblarni ochmaydi; flashcards javoblarni faqat Pro+ va faqat ko'rish huquqi bor test uchun beradi.
+- Urinishlar (`src/routes/attempts.ts`) to'liq qayta yozildi: faqat egasi (403), imtihon rejimida `/answer` taqiqlangan (avval har kim to'g'ri javobni bilib olardi), `finish` idempotent (avval qayta chaqirib XP "ishlab olish" mumkin edi), muddat+30s grace dan keyin yangi javoblar qabul qilinmaydi, lekin serverda saqlanganlari bilan baholanadi.

@@ -10,6 +10,7 @@ import {
   completeOrder, 
   getOrder, 
   authorizeAuthToken, 
+  rejectAuthToken,
   getAuthToken, 
   getUserSubscription,
   getAdminStats,
@@ -24,6 +25,7 @@ import {
   getUser
 } from '../lib/db.ts';
 import { escapeHtml, generateId } from '../lib/security.ts';
+import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements, activateSubscription, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { 
   handleApproveManualPayment, 
@@ -228,33 +230,34 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
 
     const paymentButtons: any[] = [];
 
-    // Click to'lov havolasi
-    const clickServiceId = process.env.CLICK_SERVICE_ID || '12345';
-    const clickMerchantId = process.env.CLICK_MERCHANT_ID || '67890';
-    const clickUrl = generateClickPaymentUrl({
-      serviceId: clickServiceId,
-      merchantId: clickMerchantId,
-      amount: planInfo.price,
-      orderId: order.id,
-      returnUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
-    });
-    paymentButtons.push([{ text: "💳 Click orqali to'lash", url: clickUrl }]);
+    // Click to'lov havolasi (faqat sozlangan bo'lsa)
+    if (env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY) {
+      const clickUrl = generateClickPaymentUrl({
+        serviceId: env.CLICK_SERVICE_ID,
+        merchantId: env.CLICK_MERCHANT_ID,
+        amount: planInfo.price,
+        orderId: order.id,
+        returnUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
+      });
+      paymentButtons.push([{ text: "💳 Click orqali to'lash", url: clickUrl }]);
+    }
 
-    // Payme to'lov havolasi
-    const paymeMerchantId = process.env.PAYME_MERCHANT_ID || 'payme_merchant';
-    const paymeUrl = generatePaymePaymentUrl({
-      merchantId: paymeMerchantId,
-      orderId: order.id,
-      amount: planInfo.price,
-      callbackUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
-    });
-    paymentButtons.push([{ text: "🅿️ Payme orqali to'lash", url: paymeUrl }]);
+    // Payme to'lov havolasi (faqat sozlangan bo'lsa)
+    if (env.PAYME_MERCHANT_ID && env.PAYME_KEY) {
+      const paymeUrl = generatePaymePaymentUrl({
+        merchantId: env.PAYME_MERCHANT_ID,
+        orderId: order.id,
+        amount: planInfo.price,
+        callbackUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
+      });
+      paymentButtons.push([{ text: "🅿️ Payme orqali to'lash", url: paymeUrl }]);
+    }
 
     // Karta orqali to'lov (qo'lda)
     paymentButtons.push([{ text: "🏦 Karta orqali o'tkazma (Chek bilan)", callback_data: `manual_pay_${order.id}` }]);
 
     // Test muhiti uchun Demo to'lov
-    if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEMO_AUTH === 'true') {
+    if (env.isDev && env.ENABLE_DEMO_AUTH) {
       paymentButtons.push([{ text: "⚡ Tezkor Sinov To'lovi (Dev)", callback_data: `pay_demo_${order.id}` }]);
     }
 
@@ -335,6 +338,13 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
   }
 
   // 5. Kirishni tasdiqlash
+  if (data.startsWith('auth_reject_')) {
+    const token = data.replace('auth_reject_', '');
+    rejectAuthToken(token);
+    await answerCallbackQuery(botToken, queryId, "Rad etildi", true);
+    return sendTelegramMessage(botToken, chatId, `❌ <b>Kirish rad etildi.</b> Agar bu siz bo'lmasangiz, hech narsa qilish shart emas.`);
+  }
+
   if (data.startsWith('auth_confirm_')) {
     const token = data.replace('auth_confirm_', '');
     const success = authorizeAuthToken(token, user);
@@ -348,7 +358,7 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
 
   // 6. Admin: Qo'lda to'lov chekini tasdiqlash
   if (data.startsWith('approve_order_')) {
-    const adminIds = (process.env.ADMIN_TELEGRAM_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+    const adminIds = env.ADMIN_TELEGRAM_IDS;
     if (!adminIds.includes(String(user.id))) {
       return answerCallbackQuery(botToken, queryId, "Kirish huquqi yo'q (Faqat adminlar uchun)", true);
     }
@@ -364,7 +374,7 @@ async function handleCallbackQuery(botToken: string, appUrl: string, query: any)
 
   // 7. Admin: Qo'lda to'lov chekini rad etish
   if (data.startsWith('reject_order_')) {
-    const adminIds = (process.env.ADMIN_TELEGRAM_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+    const adminIds = env.ADMIN_TELEGRAM_IDS;
     if (!adminIds.includes(String(user.id))) {
       return answerCallbackQuery(botToken, queryId, "Kirish huquqi yo'q", true);
     }
@@ -446,11 +456,11 @@ async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: 
     type: 'article',
     id: quiz.id,
     title: quiz.title,
-    description: `${quiz.questions_count || 0} ta savol • ${quiz.category || 'Umumiy'} • ${quiz.views_count || 0} ko'rish`,
+    description: `${quiz.total_questions || 0} ta savol • ${quiz.category || 'Umumiy'} • ${quiz.views_count || 0} ko'rish`,
     input_message_content: {
       message_text: `📚 <b>${escapeHtml(quiz.title)}</b>\n\n` +
         `📂 Kategoriya: <b>${escapeHtml(quiz.category || 'Umumiy')}</b>\n` +
-        `❓ Savollar soni: <b>${quiz.questions_count || 0} ta</b>\n` +
+        `❓ Savollar soni: <b>${quiz.total_questions || 0} ta</b>\n` +
         `👁 Ko'rishlar: <b>${quiz.views_count || 0}</b>\n\n` +
         `Testni yechish uchun quyidagi tugmani bosing:`,
       parse_mode: 'HTML'
@@ -484,41 +494,34 @@ async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
 
   const rawText = (msg.text || '').trim();
 
-  // 1. SAYTGA KIRISH TOKENINI ANIQLASH:
-  // Foydalanuvchi quyidagilardan birini yuborgan bo'lishi mumkin:
-  // a) /start login_ABCDEFGH
-  // b) login_ABCDEFGH
-  // c) ABCDEFGH (saytda ko'rsatilgan 8 xonali kod)
-  // d) /login ABCDEFGH
-  let tokenCandidate = '';
-  if (rawText.startsWith('/start login_')) {
-    tokenCandidate = rawText.replace('/start login_', '').trim();
-  } else if (rawText.startsWith('login_')) {
-    tokenCandidate = rawText.replace('login_', '').trim();
-  } else if (rawText.startsWith('/login ')) {
-    tokenCandidate = rawText.replace('/login ', '').trim();
-  } else if (/^[A-Z0-9]{8}$/i.test(rawText)) {
-    tokenCandidate = rawText.toUpperCase();
-  }
-
-  if (tokenCandidate) {
-    const success = authorizeAuthToken(tokenCandidate, user);
-    if (success) {
-      console.log(`[Telegram Auth] Token tasdiqlandi (User: ${user?.first_name}, ID: ${user?.id})`);
-      // S12 — HTML escape
-      const safeName = escapeHtml(user?.first_name || 'Foydalanuvchi');
-      const confirmMsg = `✅ <b>Kirish muvaffaqiyatli tasdiqlandi!</b>\n\n` +
-        `Hurmatli <b>${safeName}</b>, brauzeringizdagi QUIZGEN saytiga kirish tasdiqlandi.\n\n` +
-        `Brauzer oynasiga qaytishingiz mumkin! Sayt avtomatik ravishda ochiladi. 🚀`;
-
-      return sendTelegramMessage(botToken, chatId, confirmMsg);
-    } else {
+  // 1. SAYTGA KIRISH: faqat /start login_<64 hex> deep-linki. Avtomatik tasdiqlanmaydi —
+  // foydalanuvchi aniq [Tasdiqlash] yoki [Rad etish] ni bosishi shart (phishing/login-CSRF himoyasi).
+  const loginMatch = /^\/start login_([0-9a-f]{64})$/.exec(rawText);
+  if (loginMatch) {
+    const rec = getAuthToken(loginMatch[1]);
+    if (!rec || rec.status !== 'pending' || rec.expires_at < Date.now()) {
       return sendTelegramMessage(
-        botToken, 
-        chatId, 
-        `⚠️ <b>Kirish kodi yaroqsiz yoki muddati tugagan.</b>\n\nIltimos, saytdan yangi kirish tugmasini bosing va yangi kodni yuboring.`
+        botToken,
+        chatId,
+        `⚠️ <b>Kirish so'rovi yaroqsiz yoki muddati tugagan.</b>
+
+Saytdan yangi kirish tugmasini bosing.`
       );
     }
+    return sendTelegramMessage(
+      botToken,
+      chatId,
+      `🔐 <b>QUIZGEN saytiga kirish so'rovi</b>
+
+Siz ushbu so'rovni o'zingiz boshlaganmisiz?
+Faqat o'zingiz ochgan bo'lsangiz tasdiqlang. So'rov 5 daqiqa amal qiladi.`,
+      {
+        inline_keyboard: [[
+          { text: '✅ Tasdiqlash', callback_data: `auth_confirm_${loginMatch[1]}` },
+          { text: '❌ Rad etish', callback_data: `auth_reject_${loginMatch[1]}` }
+        ]]
+      }
+    );
   }
 
   // 2. Quiz Deep-link: /start quiz_<slugOrId> yoki /start q_<slugOrId>
@@ -528,7 +531,7 @@ async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
     if (quiz) {
       const safeTitle = escapeHtml(quiz.title);
       const cat = escapeHtml(quiz.category || 'Umumiy');
-      const qCount = quiz.questions_count || 0;
+      const qCount = quiz.total_questions || 0;
       const isHttps = appUrl.startsWith('https://');
       const keyboard: any[] = [];
       if (isHttps) {
@@ -595,7 +598,7 @@ async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
   }
 
   // 4.1. Admin buyruqlari (/admin, /stats, /grant, /revoke)
-  const adminIds = (process.env.ADMIN_TELEGRAM_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const adminIds = env.ADMIN_TELEGRAM_IDS;
   const isAdmin = adminIds.includes(String(user?.id || chatId));
 
   if (isAdmin) {
@@ -647,7 +650,7 @@ async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
       if (!found) return sendTelegramMessage(botToken, chatId, "❌ Foydalanuvchi topilmadi.");
       const uMsg = `👤 <b>Foydalanuvchi ma'lumotlari:</b>\n\n` +
         `Ism: <b>${escapeHtml(found.first_name)}</b>\n` +
-        `Username: @${found.username || 'yo\'q'}\n` +
+        `Username: @${escapeHtml(found.username || 'yo\'q')}\n` +
         `Telegram ID: <code>${found.id}</code>\n` +
         `Tarif: <b>${found.subscription_plan || 'free'}</b>\n` +
         `Seriya (Streak): <b>${found.streak_days || 0} kun</b>\n` +

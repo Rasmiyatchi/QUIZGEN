@@ -137,3 +137,4 @@ export function setMainButton(params: {
     console.warn("setMainButton xatosi:", e);
   }
 }
+
