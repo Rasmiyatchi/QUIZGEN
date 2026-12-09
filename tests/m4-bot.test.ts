@@ -9,6 +9,7 @@ import { getSession } from '../src/lib/bot-state.ts';
 import { createBot, MENU } from '../src/bot/index.ts';
 import { aiClient } from '../src/services/ai-generator.ts';
 import { getEffectiveEntitlements } from '../src/lib/entitlements.ts';
+import { env } from '../src/lib/env.ts';
 
 const TOKEN = '123456789:AAEhBOweik6ad5a9ToKenForTestsOnly_abcdef';
 const botInfo = {
@@ -167,7 +168,8 @@ describe('M4 — Telegram bot (grammY)', () => {
     await bot.handleUpdate(docUpdate('rasm.png'));
     assert.match(lastText(), /Faqat/);
     await bot.handleUpdate(docUpdate('katta.docx', 20 * 1024 * 1024));
-    assert.match(lastText(), /15 MB/);
+    // DEC-019: chegara MAX_UPLOAD_MB (default 5) — web va bot uchun bir xil
+    assert.match(lastText(), new RegExp(`${env.MAX_UPLOAD_MB} MB`));
     fileContent = Buffer.from('bu test emas');
     await bot.handleUpdate(docUpdate('bosh.txt'));
     assert.match(lastText(), /❌/);

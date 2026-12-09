@@ -3,82 +3,83 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /**
- * QUIZGEN v3 — SQLite Ma'lumotlar bazasini xavfsiz zaxiralash (Backup & Integrity)
+ * QUIZGEN — SQLite bazasini xavfsiz zaxiralash (F0.4).
+ *
+ * `VACUUM INTO` ishlab turgan (WAL) bazadan bir lahzalik, izchil nusxa yaratadi: WAL'dagi commit qilingan
+ * o'zgarishlar ham nusxaga kiradi, nusxa bitta mustaqil fayl (-wal/-shm kerak emas). Fayllarni `copyFileSync`
+ * bilan nusxalash yozuv paytida buzilgan nusxa berishi mumkin edi.
+ * Yaxlitlik NUSXAning o'zida `PRAGMA integrity_check` bilan tekshiriladi; buzilgan nusxa o'chiriladi.
  */
-export function createDatabaseBackup(dbPath = './data/quizgen.db', backupDir = './data/backups', retentionDays = 14): {
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), 'data');
+
+export function createDatabaseBackup(
+  dbPath = path.join(DATA_DIR, 'quizgen.db'),
+  backupDir = path.join(DATA_DIR, 'backups'),
+  retentionDays = 14,
+): {
   success: boolean;
   backupFile?: string;
   integrityOk: boolean;
   message: string;
 } {
+  let target: string | undefined;
   try {
     if (!fs.existsSync(dbPath)) {
       return { success: false, integrityOk: false, message: `Asosiy baza fayli topilmadi: ${dbPath}` };
     }
+    fs.mkdirSync(backupDir, { recursive: true });
 
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupFileName = `quizgen_backup_${timestamp}.db`;
+    target = path.join(backupDir, backupFileName);
+
+    // 1. Izchil nusxa (asosiy jarayon yozayotgan bo'lsa ham; busy_timeout — qisqa qulflarni kutish)
+    // readOnly emas: WAL bazani read-only ochish -shm fayli bo'lmasa xato beradi. VACUUM INTO manbani o'zgartirmaydi.
+    const src = new DatabaseSync(dbPath);
+    try {
+      src.exec('PRAGMA busy_timeout = 10000;');
+      src.prepare('VACUUM INTO ?').run(target);
+    } finally {
+      src.close();
     }
 
-    // 1. Asosiy bazaning yaxlitligini tekshirish (PRAGMA integrity_check)
-    const db = new DatabaseSync(dbPath);
-    const integrityRow = db.prepare('PRAGMA integrity_check').get() as any;
-    db.close();
-
-    const integrityOk = integrityRow && integrityRow.integrity_check === 'ok';
+    // 2. Nusxaning yaxlitligi
+    const copy = new DatabaseSync(target, { readOnly: true });
+    let rows: any[];
+    try {
+      rows = copy.prepare('PRAGMA integrity_check').all() as any[];
+    } finally {
+      copy.close();
+    }
+    const integrityOk = rows.length === 1 && rows[0].integrity_check === 'ok';
     if (!integrityOk) {
+      fs.rmSync(target, { force: true });
       return {
         success: false,
         integrityOk: false,
-        message: `Ma'lumotlar bazasi yaxlitlik tekshiruvidan o'tmadi: ${JSON.stringify(integrityRow)}`
+        message: `Zaxira nusxasi yaxlitlik tekshiruvidan o'tmadi: ${JSON.stringify(rows.slice(0, 5))}`,
       };
     }
 
-    // 2. Vaqt tamg'asi bilan nusxa yaratish
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backupFileName = `quizgen_backup_${timestamp}.db`;
-    const targetPath = path.join(backupDir, backupFileName);
-
-    // SQLite WAL rejimida bo'lsa, xavfsiz nusxalash
-    fs.copyFileSync(dbPath, targetPath);
-
-    // Agar WAL yoki SHM fayllari bo'lsa, ularni ham nusxalaymiz
-    if (fs.existsSync(`${dbPath}-wal`)) {
-      fs.copyFileSync(`${dbPath}-wal`, `${targetPath}-wal`);
-    }
-    if (fs.existsSync(`${dbPath}-shm`)) {
-      fs.copyFileSync(`${dbPath}-shm`, `${targetPath}-shm`);
-    }
-
-    // 3. Eski zaxira nusxalarini tozalash (Retention policy)
-    const now = Date.now();
+    // 3. Eski zaxiralarni tozalash (retention)
     const maxAgeMs = retentionDays * 24 * 60 * 60 * 1000;
-    const files = fs.readdirSync(backupDir);
-
-    for (const f of files) {
-      if (f.startsWith('quizgen_backup_') && f.endsWith('.db')) {
-        const filePath = path.join(backupDir, f);
-        const stat = fs.statSync(filePath);
-        if (now - stat.mtimeMs > maxAgeMs) {
-          fs.unlinkSync(filePath);
-          if (fs.existsSync(`${filePath}-wal`)) fs.unlinkSync(`${filePath}-wal`);
-          if (fs.existsSync(`${filePath}-shm`)) fs.unlinkSync(`${filePath}-shm`);
-        }
+    const now = Date.now();
+    for (const f of fs.readdirSync(backupDir)) {
+      if (!f.startsWith('quizgen_backup_') || !f.endsWith('.db')) continue;
+      const filePath = path.join(backupDir, f);
+      if (filePath === target) continue;
+      if (now - fs.statSync(filePath).mtimeMs > maxAgeMs) {
+        fs.rmSync(filePath, { force: true });
+        // v3 copyFileSync usulidan qolgan yondosh fayllar
+        fs.rmSync(`${filePath}-wal`, { force: true });
+        fs.rmSync(`${filePath}-shm`, { force: true });
       }
     }
 
-    return {
-      success: true,
-      backupFile: targetPath,
-      integrityOk: true,
-      message: `Zaxira muvaffaqiyatli yaratildi: ${backupFileName}`
-    };
+    return { success: true, backupFile: target, integrityOk: true, message: `Zaxira muvaffaqiyatli yaratildi: ${backupFileName}` };
   } catch (err: any) {
-    return {
-      success: false,
-      integrityOk: false,
-      message: `Zaxira yaratishda xatolik: ${err.message}`
-    };
+    if (target) try { fs.rmSync(target, { force: true }); } catch { /* ignore */ }
+    return { success: false, integrityOk: false, message: `Zaxira yaratishda xatolik: ${err.message}` };
   }
 }
 
@@ -89,4 +90,3 @@ if (process.argv[1] && process.argv[1].endsWith('backup.ts')) {
   console.log(res.message);
   process.exit(res.success ? 0 : 1);
 }
-

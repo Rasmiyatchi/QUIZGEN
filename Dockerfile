@@ -39,7 +39,7 @@ ENV DATA_DIR=/app/data
 EXPOSE 3000
 
 # Sog'liq tekshiruvi
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:3000/api/config >/dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1
 
 # Ishga tushirish
 CMD ["node", "dist/server.js"]

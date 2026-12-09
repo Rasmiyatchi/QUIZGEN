@@ -21,12 +21,10 @@ import express from 'express';
 import 'dotenv/config';
 import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
-import mammoth from 'mammoth';
 import { GoogleGenAI, Type } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
 import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
@@ -104,7 +102,7 @@ import {
   exportQuizzesCsv
 } from './src/lib/db.ts';
 import { sendTelegramMessage } from './src/services/telegram-bot.ts';
-import { prepareBot, launchBot, createWebhookHandler, botMode } from './src/bot/index.ts';
+import { prepareBot, launchBot, createWebhookHandler, botMode, stopBot } from './src/bot/index.ts';
 import { 
   createAccessToken, 
   createRefreshToken, 
@@ -148,7 +146,11 @@ import {
   handleRejectManualPayment 
 } from './src/services/payments/manual.ts';
 import { submitOrderProof } from './src/lib/db.ts';
-import { env } from './src/lib/env.ts';
+import { env, parseTrustProxy } from './src/lib/env.ts';
+import { pingDatabase, closeDatabase } from './src/lib/db.ts';
+import { FileParseError, closeParsePool, parsePoolStats } from './src/lib/file-parse.ts';
+import { mountSpa, resolveDistPath } from './src/lib/spa.ts';
+import { createShutdown } from './src/lib/shutdown.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter } from './src/routes/attempts.ts';
@@ -161,56 +163,27 @@ import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from '
 import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
 
-const require = createRequire(import.meta.url);
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// S13 — multer: file size limit va storage
-const upload = multer({ 
+/** /api/health uchun versiya: package.json (manbada — yonida, bundle'da — dist/ ning ota papkasida) */
+const APP_VERSION: string = (() => {
+  for (const p of [path.join(__dirname, 'package.json'), path.join(__dirname, '..', 'package.json')]) {
+    try { return JSON.parse(fs.readFileSync(p, 'utf8')).version; } catch { /* keyingisi */ }
+  }
+  return process.env.npm_package_version || 'unknown';
+})();
+
+// S13 / F0.7 — multer: hajm chegarasi MAX_UPLOAD_MB (default 5). Parse worker thread'da (src/lib/file-parse.ts)
+const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 } // 15MB limit
+  limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
 });
 
-// === FAYL MATNINI AJRATIB OLISH ===
-async function extractTextFromFile(file: Express.Multer.File): Promise<string> {
-  // S13 — Magic bytes tekshiruvi
-  const ext = file.originalname.split('.').pop() || '';
-  const isValidMagic = checkFileMagicBytes(file.buffer, ext);
-  if (!isValidMagic) {
-    throw new Error(`Fayl turi mos kelmaydi. Faqat .docx, .pdf, .txt fayllar qabul qilinadi.`);
-  }
-
-  let text = '';
-
-  if (file.mimetype === 'application/pdf' || file.originalname.endsWith('.pdf')) {
-    try {
-      const pdfParseModule = require('pdf-parse');
-      if (typeof pdfParseModule === 'function') {
-        const data = await pdfParseModule(file.buffer);
-        text = data.text || '';
-      } else if (pdfParseModule.PDFParse) {
-        const parser = new pdfParseModule.PDFParse({ data: file.buffer });
-        const data = await parser.getText();
-        text = data.text || '';
-      }
-    } catch (pdfErr: any) {
-      console.warn("PDF parsing failed:", pdfErr.message);
-      throw new Error(`PDF faylini o'qishda xatolik: ${pdfErr.message}`);
-    }
-  } else if (
-    file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || 
-    file.originalname.endsWith('.docx')
-  ) {
-    const data = await mammoth.extractRawText({ buffer: file.buffer });
-    text = data.value || '';
-  } else if (file.mimetype === 'text/plain' || file.originalname.endsWith('.txt')) {
-    text = file.buffer.toString('utf8');
-  } else {
-    throw new Error("Qo'llab-quvvatlanmaydigan fayl formati. Iltimos, Word (.docx), PDF (.pdf) yoki Matn (.txt) fayl yuklang.");
-  }
-
-  return text;
+/** Fayl bilan ishlovchi marshrutlar uchun: FileParseError (429 navbat to'la, 422 timeout, 400 yaroqsiz) → mos status */
+function sendFileError(res: express.Response, err: any, fallbackStatus: number) {
+  if (err instanceof FileParseError) return res.status(err.status).json({ error: err.message, code: err.code });
+  return res.status(fallbackStatus).json({ error: err?.message || "Faylni qayta ishlashda xatolik yuz berdi." });
 }
 
 // === SERVER ISHGA TUSHIRISH ===
@@ -221,6 +194,8 @@ async function startServer() {
   if (recovered) console.log(`Yarim qolgan ${recovered} ta AI vazifasi bekor qilindi, kvota qaytarildi.`);
 
   const app = express();
+  // F0.3 — nginx orqasida haqiqiy klient IP (rate-limit har foydalanuvchiga alohida bo'lishi uchun)
+  app.set('trust proxy', parseTrustProxy(env.TRUST_PROXY));
   const PORT = env.PORT;
   const APP_URL = env.APP_URL;
   const isDev = env.isDev;
@@ -290,7 +265,7 @@ async function startServer() {
   const generalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: env.NODE_ENV === 'test' ? 100000 : 200,
-    skip: (req) => req.path === '/telegram/webhook',
+    skip: (req) => req.path === '/telegram/webhook' || req.path === '/health',
     standardHeaders: true,
     legacyHeaders: false,
   });
@@ -343,6 +318,20 @@ async function startServer() {
   // ===================================================
   // 1. TIZIM KONFIGURATSIYASI (ochiq endpoint)
   // ===================================================
+  // F0.6 — monitoring/HEALTHCHECK uchun (auth talab qilinmaydi, rate-limitdan tashqarida)
+  app.get('/api/health', (req, res) => {
+    const db = pingDatabase();
+    res.status(db ? 200 : 503).setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: db,
+      db: db ? 'ok' : 'error',
+      uptime: Math.round(process.uptime()),
+      version: APP_VERSION,
+      memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      parse: parsePoolStats(),
+    });
+  });
+
   app.get('/api/config', (req, res) => {
     res.json({
       hasGeminiKey: Boolean(env.GEMINI_API_KEY),
@@ -916,7 +905,7 @@ async function startServer() {
         return res.status(400).json({ error: "Hech qanday fayl yuklanmadi." });
       }
 
-      const text = await extractTextFromFile(req.file);
+      const text = await QuizCreationService.extractTextFromFile(req.file.buffer, req.file.originalname, req.file.mimetype);
 
       if (!text || !text.trim()) {
         return res.status(400).json({ error: "Hujjatdan matn ajratib bo'lmadi. Fayl bo'sh emasligiga ishonch hosil qiling." });
@@ -1017,7 +1006,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     } catch (err: any) {
       console.error(err);
       try { refundQuotaOnFailure?.(); } catch {}
-      res.status(500).json({ error: err.message || "Testni qayta ishlashda xatolik yuz berdi." });
+      sendFileError(res, err, 500);
     }
   });
 
@@ -1040,7 +1029,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       }
       res.json({ success: true, quiz: result.quiz, report: result.report });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendFileError(res, err, 500);
     }
   });
 
@@ -1108,7 +1097,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         report: { ...d.report, questions: undefined }
       });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      sendFileError(res, err, 400);
     }
   });
 
@@ -1979,19 +1968,20 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     });
     app.use(vite.middlewares);
   } else {
-    // S14 — Faqat dist/ papkasi, boshqa hech narsa emas
-    // esbuild bundle dist/server.js bo'lib ishlaganda __dirname allaqachon dist/ — qo'shimcha 'dist' qo'shilmaydi
-    const distPath = path.basename(__dirname) === 'dist' ? __dirname : path.join(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => {
-      if (!req.path.startsWith('/api/')) {
-        res.sendFile(path.join(distPath, 'index.html'));
-      }
-    });
+    // S14 / F0.1 — faqat dist/ (server bundle'lari bundan mustasno), src/lib/spa.ts
+    mountSpa(app, resolveDistPath(__dirname));
   }
 
   // Global xato handler
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof multer.MulterError) {
+      const tooBig = err.code === 'LIMIT_FILE_SIZE';
+      res.status(tooBig ? 413 : 400).json({
+        error: tooBig ? `Fayl hajmi ${env.MAX_UPLOAD_MB} MB dan oshmasligi kerak.` : "Fayl yuklashda xatolik.",
+        code: tooBig ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR',
+      });
+      return;
+    }
     if (req.path.startsWith('/api/')) {
        console.error("API Error:", err.message);
        res.status(500).json({ error: "Ichki server xatoligi." });
@@ -2001,18 +1991,42 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // M1: Obuna cron — tugash va 3/1 kun oldin Telegram eslatma (har 30 daqiqa; test rejimida o'chiq)
+  const timers: NodeJS.Timeout[] = [];
   if (env.NODE_ENV !== 'test') {
     const tick = () => runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
-    setTimeout(tick, 10_000);
-    setInterval(tick, 30 * 60 * 1000);
+    timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Muhit: ${isDev ? 'development' : 'production'}`);
   });
+
+  // F0.8 — Graceful shutdown: bot polling → HTTP (jarayondagi so'rovlar tugaydi) → worker'lar → DB
+  const shutdown = createShutdown({
+    server,
+    timeoutMs: 10_000,
+    before: [
+      { name: 'cron', run: () => timers.forEach((t) => clearTimeout(t)) },
+      { name: 'bot', run: () => stopBot() },
+    ],
+    after: [
+      { name: 'parse-pool', run: () => closeParsePool() },
+      { name: 'db', run: () => closeDatabase() },
+    ],
+  });
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
 }
 
+// F0.9 — tutilmagan promise rad etilishi jarayonni yiqitmaydi, faqat loglanadi
+process.on('unhandledRejection', (reason: any) => {
+  console.error('[unhandledRejection]', reason?.stack || reason);
+});
 
-startServer();
+// Ishga tushishdagi xato (masalan, baza ochilmadi — F0.5) — darhol, nol bo'lmagan kod bilan chiqish
+startServer().catch((e) => {
+  console.error('Server ishga tushmadi:', e?.stack || e);
+  process.exit(1);
+});
 

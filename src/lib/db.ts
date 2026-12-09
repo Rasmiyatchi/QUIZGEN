@@ -166,6 +166,23 @@ export function initDatabase() {
   return dbInstance;
 }
 
+/** F0.6 — /api/health uchun: baza javob beradimi */
+export function pingDatabase(): boolean {
+  try {
+    return Boolean(dbInstance && dbInstance.prepare('SELECT 1 AS ok').get()?.ok === 1);
+  } catch {
+    return false;
+  }
+}
+
+/** F0.8 — Graceful shutdown: WAL'ni asosiy faylga yozib, ulanishni yopadi. */
+export function closeDatabase(): void {
+  if (!dbInstance) return;
+  try { dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* band bo'lsa ham yopamiz */ }
+  dbInstance.close();
+  dbInstance = null;
+}
+
 // 1. FOYDALANUVCHILAR (Users)
 export function upsertUser(user: UserRecord): UserRecord {
 

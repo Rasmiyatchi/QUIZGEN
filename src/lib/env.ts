@@ -51,7 +51,26 @@ const baseSchema = z.object({
   MANUAL_PAYMENT_CARD_NUMBER: optionalStr,
   MANUAL_PAYMENT_CARD_HOLDER: optionalStr,
   MANUAL_PAYMENT_BANK: optionalStr,
+
+  /** Express 'trust proxy': nginx orqasida 1 (bitta proksi). Raqam, true/false yoki 'loopback' kabi qiymat. */
+  TRUST_PROXY: z.string().trim().default('1'),
+  /** Yuklanadigan fayl hajmi chegarasi (MB) — web va bot uchun bir xil */
+  MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(20).default(5),
+  /** Fayl parse worker'lari soni (1 vCPU uchun 1; ko'pi bilan 2) */
+  PARSE_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
+  /** Parse navbatida kutishi mumkin bo'lgan fayllar soni; to'lsa 429 */
+  PARSE_QUEUE_MAX: z.coerce.number().int().min(0).max(50).default(4),
+  /** Bitta faylni parse qilish uchun vaqt chegarasi (ms) */
+  PARSE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
 });
+
+/** TRUST_PROXY qiymatini Express 'trust proxy' sozlamasiga aylantiradi. */
+export function parseTrustProxy(v: string): boolean | number | string {
+  if (/^\d+$/.test(v)) return Number(v);
+  if (v === 'true') return true;
+  if (v === 'false' || v === '') return false;
+  return v; // 'loopback', '10.0.0.1' va h.k.
+}
 
 export type AppEnv = Omit<z.infer<typeof baseSchema>, 'JWT_SECRET' | 'JWT_REFRESH_SECRET' | 'PAYME_KEY' | 'PAYME_SECRET_KEY'> & {
   JWT_SECRET: string;

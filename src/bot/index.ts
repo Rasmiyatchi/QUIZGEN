@@ -49,7 +49,7 @@ export const MENU = {
   profile: '👤 Profil',
 } as const;
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_FILE_BYTES = env.MAX_UPLOAD_MB * 1024 * 1024; // F0.7: web bilan bir xil chegara
 const TIME_OPTIONS = [0, 10, 20, 30, 45, 60];
 const VIS_LABEL: Record<Visibility, string> = { private: '🔒 Yopiq', unlisted: '🔗 Havola orqali', public: '🌍 Ommaviy' };
 
@@ -404,7 +404,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if (!['docx', 'txt', 'pdf'].includes(ext)) {
       return say(ctx, '⚠️ Faqat <b>.docx</b>, <b>.txt</b> yoki <b>.pdf</b> fayllarni qabul qilaman.');
     }
-    if ((doc.file_size || 0) > MAX_FILE_BYTES) return say(ctx, '⚠️ Fayl 15 MB dan katta.');
+    if ((doc.file_size || 0) > MAX_FILE_BYTES) return say(ctx, `⚠️ Fayl hajmi ${env.MAX_UPLOAD_MB} MB dan oshmasligi kerak.`);
     const wait = await say(ctx, '⏳ Fayl o\'qilmoqda…');
     try {
       const buf = await downloadFile(ctx, doc.file_id);

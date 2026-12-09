@@ -6,7 +6,6 @@
  */
 import { env } from '../lib/env.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
-import { createRequire } from 'module';
 import { GoogleGenAI, Type } from '@google/genai';
 import { 
   createQuiz, 
@@ -17,12 +16,10 @@ import {
 } from '../lib/db.ts';
 import { 
   parseHemisQuizWithReport, 
-  preprocessHtmlDocx, 
   ParseReport, 
   HemisQuestion 
 } from '../lib/hemis-parser.ts';
-import { checkFileMagicBytes } from '../lib/security.ts';
-import { extractDocxText } from '../../shared/parser/docx-extract.ts';
+import { extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
 import { generateQuestions, type Difficulty } from './ai-generator.ts';
 import { 
   getEffectiveEntitlements, 
@@ -30,18 +27,8 @@ import {
   refundAiQuota
 } from '../lib/entitlements.ts';
 
-const require = createRequire(import.meta.url);
-
-/** UTF-8, buzilgan bo'lsa Windows-1251 (HEMIS .txt fayllari ko'pincha kirillcha cp1251). */
-export function decodeText(buf: Buffer): string {
-  let t = buf.toString('utf8');
-  if (t.charCodeAt(0) === 0xfeff) t = t.slice(1);
-  const bad = (t.match(/\uFFFD/g) || []).length;
-  if (bad > 0 && bad / Math.max(1, t.length) > 0.002) {
-    try { return new TextDecoder('windows-1251').decode(buf); } catch { /* ignore */ }
-  }
-  return t;
-}
+/** Moslik: dekodlash endi `file-extract.ts` da (worker bilan umumiy). */
+export { decodeText } from '../lib/file-extract.ts';
 
 export type Visibility = 'private' | 'unlisted' | 'public';
 export interface DraftQuestion {
@@ -56,62 +43,8 @@ export class QuizCreationService {
    * Fayldan matn ajratib olish (Magic bytes va format tekshiruvi bilan)
    */
   static async extractTextFromFile(buffer: Buffer, fileName: string, mimeType?: string): Promise<string> {
-    const ext = (fileName.split('.').pop() || '').toLowerCase();
-    
-    // S13 — Magic bytes tekshiruvi
-    const isValidMagic = checkFileMagicBytes(buffer, ext);
-    if (!isValidMagic) {
-      throw new Error(`Fayl turi mos kelmaydi yoki buzilgan. Faqat haqiqiy .docx, .pdf, .txt fayllar qabul qilinadi.`);
-    }
-
-    let text = '';
-
-    // 1. PDF fayl
-    if (ext === 'pdf' || mimeType === 'application/pdf') {
-      try {
-        const pdfParseModule = require('pdf-parse');
-        if (typeof pdfParseModule === 'function') {
-          const data = await pdfParseModule(buffer);
-          text = data.text || '';
-        } else if (pdfParseModule.PDFParse) {
-          const parser = new pdfParseModule.PDFParse({ data: buffer });
-          const data = await parser.getText();
-          text = data.text || '';
-        }
-      } catch (pdfErr: any) {
-        throw new Error(`PDF faylini tahlil qilishda xatolik: ${pdfErr.message}`);
-      }
-    } 
-    // 2. Word (.docx) fayl: avval OOXML (rang/qalin/jadval/avtoraqamlash), bo'lmasa mammoth zaxirasi
-    else if (ext === 'docx' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      try {
-        const x = await extractDocxText(buffer);
-        if (x.text.length >= 20 && parseHemisQuizWithReport(x.text).isHemis) text = x.text;
-      } catch (e: any) {
-        if (/haqiqiy \.docx/.test(e.message)) throw e;
-      }
-      if (!text) {
-        const mammoth = require('mammoth');
-        try {
-          const htmlRes = await mammoth.convertToHtml({ buffer });
-          if (htmlRes.value && htmlRes.value.length > 50) text = preprocessHtmlDocx(htmlRes.value);
-        } catch {
-          /* quyidagi raw zaxira */
-        }
-        if (!text || text.length < 20) {
-          const rawRes = await mammoth.extractRawText({ buffer });
-          text = rawRes.value || '';
-        }
-      }
-    }
-    // 3. Matn (.txt) fayl
-    else if (ext === 'txt' || mimeType === 'text/plain') {
-      text = decodeText(buffer);
-    } else {
-      throw new Error("Qo'llab-quvvatlanmaydigan fayl formati. Word (.docx), PDF (.pdf) yoki Matn (.txt) yuboring.");
-    }
-
-    return text.trim();
+    // F0.7: magic-bytes asosiy oqimda, pdf/docx parse esa worker thread'da (navbat + timeout)
+    return extractTextInWorker(buffer, fileName, mimeType);
   }
 
   /**

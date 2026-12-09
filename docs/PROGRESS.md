@@ -13,7 +13,20 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **M6** Kutubxona | visibility yagona manba, birlashgan nashr, strict fork/report/papka, server aralashtirish | `0626e01` | ✅ |
 | **M7** Web/Mini App | eksport, flashcards SRS, Editor avtosaqlash, /create, i18n uz/ru, toast, TMA | `55dfef6` | ✅ |
 
+## v4 (TZ: `docs/TZ_V4.md`)
+
+| Bosqich | Mazmun | Branch | Holat |
+|---|---|---|---|
+| **F0** Production blokerlari | SPA/dist (server bundle sizishi yopildi), /api 404, trust proxy, VACUUM INTO backup, fail-fast, /api/health, 5 MB + worker parse navbati, graceful shutdown, unhandledRejection (DEC-019) | `v4/f0-hardening` | ✅ 214/214 test |
+| **F1** AI xarajati | | `v4/f1-ai-cost` | ⏳ |
+| **F2** TMA native | | `v4/f2-tma` | ⏳ |
+| **F3** O'sish | | `v4/f3-growth` | ⏳ |
+| **F4** Deploy | | `v4/f4-deploy` | ⏳ |
+
 ## Ma'lum cheklovlar / keyingi qadamlar
+* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test tests/*.test.ts` umumiy bazada ishlaydi va testlar bekor bo'ladi.
+* Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
+* SIGTERM bilan graceful shutdown Windows'da jarayon darajasida sinab bo'lmaydi (signal yo'q); mantiq unit-testda, Linux serverda `systemctl stop` bilan tekshirilsin.
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
 * **Haqiqiy tashqi tizimlar bilan qo'lda sinov kerak:** Telegram webhook/polling, Click/Payme sandbox, Telegram Payments tokeni, Gemini (testlarda tarmoqqa chiqilmaydi, chaqiruvlar tutib olinadi).
 * i18n: Landing, navigatsiya, /create, Flashcards, Editor uz/ru; Admin, Pricing, Profile, huquqiy sahifalar hozircha faqat o'zbekcha.
