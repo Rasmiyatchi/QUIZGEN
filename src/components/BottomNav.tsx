@@ -3,13 +3,14 @@ import { BookOpen, History, Home, Plus, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
+import { FOCUS_PAGES } from './Navbar';
 
 /** Telefonda pastki menyu. O'rtadagi sariq tugma: yangi test. */
 export default function BottomNav() {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const { t } = useI18n();
-  if (!user || pathname === '/login') return null;
+  if (!user || pathname === '/login' || FOCUS_PAGES.test(pathname)) return null;
 
   const item = (to: string, label: string, Icon: typeof Home) => {
     const active = pathname === to;

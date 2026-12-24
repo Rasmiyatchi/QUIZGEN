@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useMaxUploadMb } from '../lib/upload-limit';
 import { useI18n } from '../lib/i18n';
@@ -30,7 +30,8 @@ const STEPS: Step[] = ['source', 'review', 'settings', 'done'];
 export default function CreateQuiz() {
   const [params] = useSearchParams();
   const reviewId = params.get('review');
-  return reviewId ? <AnswerReview key={reviewId} quizId={reviewId} /> : <CreateWizard />;
+  // Bot xabarlaridagi va t.me havolalaridagi eski manzil
+  return reviewId ? <Navigate to={`/review/${reviewId}`} replace /> : <CreateWizard />;
 }
 
 /** Fayldagi noaniqlik sababi va asl matni */
@@ -44,80 +45,6 @@ function ReviewNote({ reason, source }: { reason?: 'none' | 'multiple'; source?:
           <summary className="cursor-pointer text-ink-3">{t('create.review.source')}</summary>
           <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-sm">{source}</pre>
         </details>
-      )}
-    </div>
-  );
-}
-
-/** /create?review=<testId>: saqlangan testdagi javobi noaniq savollar. Har bir javob darhol saqlanadi. */
-function AnswerReview({ quizId }: { quizId: string; key?: React.Key }) {
-  const { authFetch } = useAuth();
-  const { t } = useI18n();
-  const toast = useToast();
-  const [quiz, setQuiz] = useState<any>(null);
-  const [items, setItems] = useState<{ id: string; question: string; options: string[]; reviewReason?: 'none' | 'multiple'; sourceText?: string }[]>([]);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [saving, setSaving] = useState<string | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let alive = true;
-    authFetch(`/api/quizzes/${quizId}/review`)
-      .then(async (r) => {
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || t('common.error'));
-        if (alive) { setQuiz(d.quiz); setItems(d.questions); }
-      })
-      .catch((e) => alive && setError(e.message));
-    return () => { alive = false; };
-  }, [quizId]);
-
-  const mark = async (questionId: string, correctAnswer: number) => {
-    setSaving(questionId);
-    try {
-      const r = await authFetch(`/api/quizzes/${quizId}/questions/${questionId}/answer`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correctAnswer }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || t('common.error'));
-      setAnswers((a) => ({ ...a, [questionId]: correctAnswer }));
-      setQuiz((q: any) => ({ ...q, total_questions: d.total_questions }));
-    } catch (e: any) {
-      toast.error(e.message);
-    } finally {
-      setSaving(null);
-    }
-  };
-
-  const left = items.filter((q) => answers[q.id] === undefined).length;
-
-  return (
-    <div className="max-w-3xl mx-auto w-full px-4 pt-4 pb-28 space-y-4">
-      <h1 className="text-2xl font-extrabold text-ink">{t('create.review.title')}</h1>
-      {error && <p className="text-base text-red" role="alert">{error}</p>}
-      {!quiz && !error && <Loader2 className="w-6 h-6 animate-spin text-ink-3" aria-label={t('common.loading')} />}
-      {quiz && (
-        <>
-          <p className="text-base text-ink-2">{quiz.title} · {t('common.questions', { n: quiz.total_questions })}</p>
-          <p className="text-sm font-bold text-ink" role="status">{left > 0 ? t('create.review.left', { n: left }) : t('create.review.empty')}</p>
-          {items.map((q, i) => (
-            <div key={q.id} className="bg-paper border rounded-card p-5 sm:p-6 border-line">
-              <span className="text-sm font-bold text-link">{i + 1} / {items.length}</span>
-              <p className="text-sm font-bold text-ink my-2 whitespace-pre-wrap">{q.question}</p>
-              <ReviewNote reason={q.reviewReason} source={q.sourceText} />
-              <div className="space-y-2">
-                {q.options.map((o, k) => (
-                  <button key={k} onClick={() => mark(q.id, k)} disabled={saving === q.id} aria-pressed={answers[q.id] === k} className={cn('w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-sm disabled:opacity-60', answers[q.id] === k ? 'bg-green-soft border-green-line/40 text-ink' : 'border-line hover:border-pen text-ink-2')}>
-                    <span className={cn('w-7 h-7 rounded-lg text-sm font-bold shrink-0 flex items-center justify-center', answers[q.id] === k ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-3')}>{String.fromCharCode(65 + k)}</span>
-                    {o}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            {quiz.total_questions > 0 && <Link to={`/quiz/${quiz.id}`} className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm min-h-11">{t('create.open')}</Link>}
-            <Link to="/library?tab=mine" className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 font-bold text-sm min-h-11">{t('nav.library')}</Link>
-          </div>
-        </>
       )}
     </div>
   );
@@ -269,7 +196,7 @@ function CreateWizard() {
 
   // Telegram Mini App: pastdagi asosiy tugma joriy bosqichning amalini bajaradi
   const answerable = (created?.total_questions || 0) > 0;
-  const reviewPath = `/create?review=${created?.id}`;
+  const reviewPath = `/review/${created?.id}`;
   const main = step === 'source' ? { text: t('create.parse'), fn: readSource, ok: !busy }
     : step === 'review' ? { text: t('common.next'), fn: toSettings, ok: true }
     : step === 'settings' ? { text: t('common.publish'), fn: publish, ok: !busy }

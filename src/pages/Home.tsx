@@ -170,7 +170,7 @@ export default function Home() {
               <p className="mb-8 rounded-btn border border-marker bg-marker-soft px-4 py-3 text-base text-ink">{generatedQuizMeta.notice}</p>
             )}
             {generatedQuizMeta.review > 0 && (
-              <Link to={`/create?review=${generatedQuizId}`} className="block mb-8 rounded-btn border border-marker bg-marker-soft px-4 py-3 text-base text-ink">
+              <Link to={`/review/${generatedQuizId}`} className="block mb-8 rounded-btn border border-marker bg-marker-soft px-4 py-3 text-base text-ink">
                 {generatedQuizMeta.review} ta savolda to'g'ri javob aniqlanmadi, ular testda chiqmaydi. <span className="font-bold underline">Javobini belgilash</span>
               </Link>
             )}

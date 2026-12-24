@@ -1,0 +1,80 @@
+/** Fayl yuklash: fayl → savollar → saqlangan test. Kabinet va "Yangi test" sahifasi shu yerdan foydalanadi. */
+import { useCallback, useRef, useState } from 'react';
+import { ApiError, useApi } from './api';
+import { useAppConfig } from './app-config';
+import { mergeDraft, type DraftQuestion } from '../../shared/draft';
+
+export const FILE_TYPES = '.docx,.pdf,.txt';
+
+export interface UploadProblem {
+  text: string;
+  /** pick — boshqa fayl tanlash, retry — shu faylni qayta yuborish, plans — tariflar */
+  action: 'pick' | 'retry' | 'plans';
+}
+
+export interface UploadedQuiz {
+  id: string;
+  slug: string;
+  title: string;
+  visibility: string;
+  total_questions: number;
+  review_count?: number;
+  /** AI yoki tarif chegarasi haqida eslatma */
+  notice?: string;
+}
+
+const UNREADABLE = "Bu fayldan savol topa olmadik. Savollar ++++ yoki 1., 2. bilan ajratilganini tekshiring.";
+const tooBig = (mb: number) => `Fayl ${mb} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.`;
+
+export function uploadProblem(e: unknown, maxMb: number): UploadProblem {
+  if (!(e instanceof ApiError)) return { text: UNREADABLE, action: 'pick' };
+  if (e.status === 413) return { text: maxMb ? tooBig(maxMb) : e.message, action: 'pick' };
+  if (e.status === 402) return { text: e.message, action: 'plans' };
+  if (e.status === 429) return { text: "Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring.", action: 'retry' };
+  if (e.status === 0 || e.status === 422) return { text: e.message, action: 'retry' };
+  // HEMIS yozuvi topilmadi, AI ham yordam bera olmadi (kalit yo'q, o'chiq, budjet tugagan, javob bermadi)
+  if (e.code?.startsWith('AI_') || !e.code) return { text: UNREADABLE, action: 'pick' };
+  return { text: e.message, action: 'pick' };
+}
+
+export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void) {
+  const api = useApi();
+  const maxMb = useAppConfig()?.maxUploadMb || 0;
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<UploadProblem | null>(null);
+  /** O'qilgan, lekin saqlanmagan fayl: qayta urinishda ikkinchi marta o'qilmaydi (AI limiti ham ketmaydi) */
+  const parsed = useRef<{ file: File; questions: DraftQuestion[]; source: string; notice?: string } | null>(null);
+  const running = useRef(false);
+
+  const upload = useCallback(async (next: File) => {
+    if (running.current) return;
+    setFile(next);
+    setProblem(null);
+    if (!FILE_TYPES.split(',').some((ext) => next.name.toLowerCase().endsWith(ext))) return setProblem({ text: 'Bu turdagi fayl ochilmaydi. Word (.docx), PDF yoki matn (.txt) fayl yuklang.', action: 'pick' });
+    if (maxMb && next.size > maxMb * 1024 * 1024) return setProblem({ text: tooBig(maxMb), action: 'pick' });
+    running.current = true;
+    setBusy(true);
+    try {
+      if (parsed.current?.file !== next) {
+        const form = new FormData();
+        form.append('file', next);
+        const d = await api('POST', '/api/generate-quiz', form);
+        parsed.current = { file: next, questions: mergeDraft(d.questions || [], d.review), source: d.source || 'hemis', notice: d.notice };
+      }
+      const { questions, source, notice } = parsed.current!;
+      if (!questions.length) throw new Error();
+      const saved = await api('POST', '/api/quizzes', { title: next.name.replace(/\.[^/.]+$/, '').slice(0, 200) || undefined, sourceType: source, questions, timeLimitMinutes: 0 });
+      parsed.current = null;
+      const cut = saved.truncated ? `Tarifingizda bitta testga ${saved.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.` : undefined;
+      onDone({ ...saved.quiz, notice: [notice, cut].filter(Boolean).join(' ') || undefined });
+    } catch (e) {
+      setProblem(uploadProblem(e, maxMb));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }, [api, maxMb, onDone]);
+
+  return { file, busy, problem, maxMb, upload, clear: () => { setProblem(null); setFile(null); } };
+}

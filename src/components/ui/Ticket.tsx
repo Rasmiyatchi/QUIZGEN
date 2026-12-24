@@ -22,7 +22,7 @@ export function Ticket({ title, aside, tone = 'marker', className, children }: T
             tone === 'marker' ? 'border-on-marker bg-marker text-on-marker' : 'border-ink bg-marker-soft text-ink',
           )}
         >
-          <div className="min-w-0 truncate text-lg font-extrabold" title={typeof title === 'string' ? title : undefined}>{title}</div>
+          <div className="line-clamp-2 min-w-0 text-lg leading-tight font-extrabold break-words" title={typeof title === 'string' ? title : undefined}>{title}</div>
           {aside != null && <div className="shrink-0 font-mono font-bold">{aside}</div>}
         </div>
         <div className="px-6 py-7 sm:px-8 sm:py-8">{children}</div>

@@ -698,7 +698,7 @@ export default function Library() {
                   </div>
 
                   {activeTab === 'mine' && Boolean(quiz.review_count) && (
-                    <Link to={`/create?review=${quiz.id}`} className="mt-2.5 block p-2 rounded-xl bg-marker-soft border border-marker text-sm font-bold text-ink hover:text-ink">
+                    <Link to={`/review/${quiz.id}`} className="mt-2.5 block p-2 rounded-xl bg-marker-soft border border-marker text-sm font-bold text-ink hover:text-ink">
                       {quiz.review_count} ta savolning javobini belgilang
                     </Link>
                   )}

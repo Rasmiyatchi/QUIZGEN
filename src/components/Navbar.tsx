@@ -9,6 +9,8 @@ import { Button } from './ui/Button';
 
 /** Kirmagan odam ko'radigan sahifalar. Bosh sahifaning o'z sarlavhasi bor. */
 const GUEST_PAGES = /^\/(library|pricing|q\/)/;
+/** O'z sarlavhasi bor sahifalar: diqqat chalg'imasligi uchun menyular ko'rinmaydi */
+export const FOCUS_PAGES = /^\/(review|quiz|mistakes)(\/|$)/;
 const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
 
 function NavLink({ to, className, children }: { to: string; className?: string; children: string }) {
@@ -29,6 +31,7 @@ export default function Navbar() {
   const { t } = useI18n();
   const location = useLocation();
 
+  if (FOCUS_PAGES.test(location.pathname)) return null;
   if (!user && (loading || !GUEST_PAGES.test(location.pathname))) return null;
 
   const plan = subscription?.is_active ? PLAN_NAMES[subscription.plan] : undefined;

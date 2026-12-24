@@ -25,11 +25,13 @@ interface AnswerOptionProps {
   /** Berilmasa, variant bosilmaydi (natija va tekshirish ko'rinishi) */
   onSelect?: () => void;
   disabled?: boolean;
+  /** Ekran o'quvchiga "tanlangan" deb aytiladi. Berilmasa, state = selected bo'lganda */
+  pressed?: boolean;
   className?: string;
   children: ReactNode;
 }
 
-export function AnswerOption({ letter, state = 'idle', onSelect, disabled, className, children }: AnswerOptionProps) {
+export function AnswerOption({ letter, state = 'idle', onSelect, disabled, pressed = state === 'selected', className, children }: AnswerOptionProps) {
   const box = cn('flex min-h-17 w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-2.5 text-left text-lg leading-snug text-ink', BOX[state], className);
   const inner = (
     <>
@@ -44,7 +46,7 @@ export function AnswerOption({ letter, state = 'idle', onSelect, disabled, class
   );
   if (!onSelect) return <div className={box}>{inner}</div>;
   return (
-    <button type="button" aria-pressed={state === 'selected'} disabled={disabled} onClick={onSelect} className={cn(box, 'transition-colors enabled:hover:border-pen disabled:cursor-default')}>
+    <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onSelect} className={cn(box, 'transition-colors enabled:hover:border-pen disabled:cursor-default')}>
       {inner}
     </button>
   );
