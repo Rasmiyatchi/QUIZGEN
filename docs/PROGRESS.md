@@ -30,6 +30,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F0** Buzuq joylar | server aralashtirish, `wrong_only`, `pay_demo` teshigi, cheklar himoyasi va admin tasdig'i, `start_code`, vidjet, Telegram Web sessiyasi, limitlar, kutubxona/natija/yuklash sahifalari (DEC-020) | `v5/f0-fixes` | ✅ 250/250 test |
 | **F1** Bot, mehmon, matnlar | chatlar navbati, fonda `/broadcast`, Mini App tugmalari, sodda xato matnlari, noaniq javobni egasi belgilaydi, `/library` va `/pricing` mehmonga ochiq, yangi test `unlisted`, SEO va OG, va'dalar olib tashlandi (DEC-021) | `v5/f1-bot-guest` | ✅ 281/281 test |
 | **F2** AI xarajati | Gemini bitta modulda, `GEMINI_MODEL`, matn va chiqish chegarasi, `ai_usage`, kunlik budjet va adminga xabar, fayl keshi, admin panelda xarajat (DEC-022) | `v5/f2-ai-cost` | ✅ 315/315 test |
+| **F3** Serverga chiqarish | `deploy/` (systemd, nginx, `setup.sh`, `quizgen-release`), CI va qo'lda chiqarish, o'zi qaytish, tungi zaxira va tiklash, `docs/RUNBOOK.md`, server kodi ochilib qoladigan teshik yopildi (DEC-023) | `v5/f3-deploy` | ✅ 332/332 test, server sinovi egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
@@ -41,7 +42,8 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Google Fonts CSP tomonidan to'siladi, sahifalar tizim shriftida ochiladi (F4 da shrift lokal bo'ladi).
 * Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` umumiy bazada ishlaydi: faqat `--test-concurrency=1` bilan yuriting.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
-* SIGTERM bilan graceful shutdown Windows'da jarayon darajasida sinab bo'lmaydi (signal yo'q); mantiq unit-testda, Linux serverda `systemctl stop` bilan tekshirilsin.
+* Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.
+* 2 GB swap, haqiqiy domen sertifikati va GitHub Actions hali haqiqiy serverda sinalmagan (DEC-023).
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
 * **Haqiqiy tashqi tizimlar bilan qo'lda sinov kerak:** Telegram webhook/polling, Click/Payme sandbox, Telegram Payments tokeni, Gemini (testlarda tarmoqqa chiqilmaydi, chaqiruvlar tutib olinadi).
 * i18n: Landing, navigatsiya, /create, Flashcards, Editor uz/ru; Admin, Pricing, Profile, huquqiy sahifalar hozircha faqat o'zbekcha.

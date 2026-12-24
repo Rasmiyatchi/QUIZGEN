@@ -193,3 +193,23 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Kesh xatosi** (baza band, disk to'la) faylni o'qishga xalaqit bermaydi.
 - **Fayldan AI testi.** Savollar soni matn hajmiga qarab 5 dan 50 gacha (avval ko'rsatmada 60 gacha edi). Javob endi boshqa AI yo'llaridagi kabi tekshiriladi, takrorlar tashlanadi, variantlar aralashtiriladi.
 - **Testlar.** Mavjud testlar o'zgarmadi. `tests/helpers/private-db.ts`: `m12` jadvallarni tozalaydi, shuning uchun `DATA_DIR` berilmasa ham `./data` ga tegmaydi.
+
+## [DEC-023] v5/F3: serverga chiqarish
+- **Chiqarish faqat qo'lda** (`workflow_dispatch`), faqat `main` dan va CI'dan keyin. Har push'da o'zi chiqmaydi: imtihon paytida sayt qayta yonib qolmasin.
+- **Tartib.** GitHub `dist/` va `package*.json` ni yuboradi. Serverda `quizgen-release` paketlarni o'rnatadi, bazadan nusxa oladi, `current` havolasini almashtiradi va `/api/health` ni 40 soniyagacha kutadi. Javob bo'lmasa yoki jarayon uch marta yiqilsa, eski versiya o'zi qaytadi. Paketlar past ustunlikda o'rnatiladi (`CPUWeight=10`): protsessor bitta, sayt sekinlashmasin. Ishlab turgani, oldingisi va eng yangi uchtasi saqlanadi.
+- **Baza orqaga qaytarilmaydi:** migratsiya faqat ustun va jadval qo'shadi, eski kod yangi bazada ishlayveradi.
+- **Huquqlar.** Sayt `quizgen` nomidan ishlaydi va faqat `/var/lib/quizgen` ga yoza oladi. GitHub `deploy` nomidan kiradi, unga bitta `sudo` buyrug'i ochiq: `quizgen-release`. `.env` va bazani o'qiy olmaydi. Kod fayllari root'niki. Paketlarning o'rnatish skriptlari ishlatilmaydi (`--ignore-scripts`).
+- **GitHub'dagi log ochiq bo'lishi mumkin**, shuning uchun reliz skripti server logini ham, `.env` ni ham chiqarmaydi, faqat qaysi buyruq bilan ko'rishni aytadi.
+- **Sozlamalar** `/etc/quizgen/.env` da, versiya papkasidan tashqarida (`DOTENV_CONFIG_PATH`). `setup.sh` bor faylni o'zgartirmaydi, yetishmagan nomlarni aytadi.
+- **Zaxira** (`scripts/nightly-backup.ts`). Alohida qisqa jarayon, 03:30 Toshkent. Siqilgan nusxa qayta ochib tekshiriladi. Telegram bot 50 MB gacha fayl qabul qiladi, kattasi 45 MB dan bo'linadi. Kanalga bormasa ham nusxa serverda qoladi, adminga xabar boradi. 14 kundan eski **zaxira nusxalari** o'chiriladi (TZ).
+- **Zaxirada nima yo'q:** chek rasmlari (`proofs/`). Zaxira faylida hamma foydalanuvchi va to'lov ma'lumoti bor, kanal yopiq bo'lishi shart. `BACKUP_CHAT_ID` bo'sh bo'lsa, nusxa faqat serverda turadi: buni `setup.sh` va zaxira logi aytadi.
+- **nginx.** Ubuntu 24.04 da 1.24, u faqat `listen 443 ssl http2;` shaklini biladi. `X-Forwarded-For` ga mijoz yuborgan qiymat qo'shilmaydi, faqat haqiqiy IP: aks holda so'rovlar limitini aylanib o'tib bo'lardi. `/assets/` Node'siz diskdan beriladi, yangi versiyadan keyin eski sahifa so'ragan fayl `previous` dan olinadi.
+- **Loglar.** Sayt logi journald'da (200 MB gacha), nginx logini Ubuntu'ning o'z `logrotate` qoidasi aylantiradi.
+- **SSH paroli** avtomatik o'chirilmaydi: kalit sozlanmagan bo'lsa, egasi serverga kira olmay qolardi. Qo'lda o'chirish RUNBOOK 8-bo'limda.
+- **Paketlar.** `@tailwindcss/vite` va `@vitejs/plugin-react` `devDependencies` ga o'tdi, `vite` faqat dev rejimida yuklanadi. Serverga 191 ta paket o'rnatiladi, qurish vositalari bormaydi. Yangi paket qo'shilmadi, versiyalar o'zgarmadi.
+- **Topilgan teshik.** `/server%2ejs`, `//server.js` kabi manzillar server kodini ochib berardi (ichida kalit yo'q). `src/lib/spa.ts` endi manzilni ochib tekshiradi, `m13-deploy` da testi bor.
+- **Kompyuterda yig'ilgan build** `.env` dagi `NODE_ENV=development` ni olib, React'ning ishlab chiqish variantini chiqarardi (231 KB, demo tugmasi bilan). `vite.config.ts` da `envDir: false`: build `.env` ni o'qimaydi. Hajm tekshiruvi ham buni ushlaydi.
+- **Bundle chegarasi** hozir 165 KB gzip (haqiqatda 156 KB). TZ'dagi 110 KB F4 vazifasi, chegara o'shanda tushiriladi (`scripts/bundle-size.mjs`).
+- **Yangilanish paytida** (2-3 soniya) sahifa ochgan odam o'zi yangilanadigan sahifani, API so'rovi 503 JSON ni ko'radi.
+- **Qanday sinaldi.** Ubuntu 24.04 konteyneri (systemd, 1 CPU, 1 GB), sertifikat Pebble'dan (Let's Encrypt'ning sinov serveri), Telegram o'rnida mahalliy soxta server. Tekshirildi: `setup.sh` ni qayta-qayta yurgizish, reliz, yiqiladigan va osilib qoladigan versiyadan qaytish, `rollback`, 60 MB bazaning zaxirasi va tiklanishi, qayta yonish, SIGTERM.
+- **Nima sinalmadi:** 2 GB swap yaratish (konteynerda bo'lmaydi), haqiqiy domen va Let's Encrypt, sertifikatning uzaytirilishi, GitHub Actions'ning o'zi (qadamlari qo'lda, Linux'da yurgizildi), haqiqiy Telegram kanaliga yuborish.
