@@ -38,9 +38,9 @@ describe('M6 — Kutubxona va yechish (HTTP)', () => {
     await srv?.stop();
   });
 
-  test("web yaratish: standart YOPIQ; visibility/kategoriya/vaqt saqlanadi; yaroqsiz savol 400; /settings faqat egasi, bepul", async () => {
+  test("web yaratish: standart HAVOLA ORQALI (DEC-021, E1); visibility/kategoriya/vaqt saqlanadi; yaroqsiz savol 400; /settings faqat egasi, bepul", async () => {
     const def = await mk(A, 'Standart');
-    assert.equal(def.visibility, 'private');
+    assert.equal(def.visibility, 'unlisted');
     assert.equal(def.is_public, 0);
     const pub = await mk(A, 'Ochiq fizika', { visibility: 'public', category: 'Aniq fanlar', timeLimitMinutes: 15 });
     assert.equal(pub.visibility, 'public');

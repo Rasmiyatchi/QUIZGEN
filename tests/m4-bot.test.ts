@@ -228,7 +228,9 @@ describe('M4 — Telegram bot (grammY)', () => {
       await bot.handleUpdate(textUpdate('Yana mavzu'));
       await bot.handleUpdate(cbUpdate('w:ai:n:10'));
       for (let i = 0; i < 50 && getSession(USER).state === 'ai_wait'; i++) await new Promise((r) => setTimeout(r, 40));
-      assert.match(lastText(), /Gemini ishlamayapti/);
+      // DEC-021: xom xato matni odamga chiqmaydi, faqat logda qoladi
+      assert.match(lastText(), /limitingizdan yechilmadi/);
+      assert.doesNotMatch(lastText(), /Gemini ishlamayapti/);
       assert.equal(getSession(USER).state, 'idle');
       assert.equal(getEffectiveEntitlements(String(USER)).ai_today, before, 'kvota qaytarilishi kerak');
     } finally {

@@ -175,7 +175,8 @@ Qirg'iziston
       userId: authorId,
       text: `++++\nKutubxona savoli?\n====\n#To'g'ri\n====\nNoto'g'ri`,
       title: 'Ommaviy Fizika Testi',
-      subject: 'Aniq fanlar'
+      subject: 'Aniq fanlar',
+      visibility: 'public' // DEC-021 (E1): yangi test o'zi kutubxonaga chiqmaydi
     });
     const quizId = createRes.quiz!.id;
 

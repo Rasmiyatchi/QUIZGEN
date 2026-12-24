@@ -28,8 +28,12 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | Bosqich | Mazmun | Branch | Holat |
 |---|---|---|---|
 | **F0** Buzuq joylar | server aralashtirish, `wrong_only`, `pay_demo` teshigi, cheklar himoyasi va admin tasdig'i, `start_code`, vidjet, Telegram Web sessiyasi, limitlar, kutubxona/natija/yuklash sahifalari (DEC-020) | `v5/f0-fixes` | ✅ 250/250 test |
+| **F1** Bot, mehmon, matnlar | chatlar navbati, fonda `/broadcast`, Mini App tugmalari, sodda xato matnlari, noaniq javobni egasi belgilaydi, `/library` va `/pricing` mehmonga ochiq, yangi test `unlisted`, SEO va OG, va'dalar olib tashlandi (DEC-021) | `v5/f1-bot-guest` | ✅ 281/281 test |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
+* Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
+* Oferta 3.3 to'lov ma'lumotlari saqlanmaydi deydi, lekin karta orqali to'lovda chek rasmi `DATA_DIR/proofs` da saqlanadi. Matnni egasi aniqlashtirishi kerak.
+* Rus tilidagi brauzerda sahifalar aralash chiqadi: kutubxona, bosh sahifa va tariflar faqat o'zbekcha.
 * Tarix sahifasi tugallanmagan urinishni ham "0%" deb ko'rsatadi.
 * Reyting bir foydalanuvchini bir necha marta ko'rsatadi. `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
 * Google Fonts CSP tomonidan to'siladi, sahifalar tizim shriftida ochiladi (F4 da shrift lokal bo'ladi).
