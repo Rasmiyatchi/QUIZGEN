@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>QUIZGEN — bosh sahifa</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2448D8}a:hover{color:#16308F}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #FFD23F;outline-offset:3px;border-radius:8px}
+summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:700 26px/1 "JetBrains Mono",monospace;color:#2448D8}
+.faq details[open] summary::after{content:"–"}
+.only-phone{display:none}
+@container (max-width:760px){.only-wide{display:none!important}.only-phone{display:block}}
+</style>
+</helmet>
+<div style="container-type: inline-size; font-family: Onest, system-ui, sans-serif; color: #14213D; background: #FFFFFF; font-size: 17px; line-height: 1.55">
+
+  <div style="background-image: linear-gradient(#EDF1F8 1px, transparent 1px), linear-gradient(90deg, #EDF1F8 1px, transparent 1px); background-size: 24px 24px">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box">
+      <div style="border-left: 1.5px solid #E9A7A1; padding-left: clamp(14px, 3cqw, 40px)">
+
+        <header style="display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 84px">
+          <a href="WebLanding.dc.html" style="display: flex; align-items: center; gap: 11px; text-decoration: none; color: #14213D">
+            <span aria-hidden="true" style="width: 40px; height: 40px; border-radius: 12px; background: #14213D; color: #FFD23F; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px">Q</span>
+            <span style="font-weight: 800; font-size: 20px">QUIZGEN</span>
+          </a>
+          <nav class="only-wide" aria-label="Asosiy" style="display: flex; align-items: center; gap: 30px; font-size: 16px; font-weight: 600">
+            <a href="#rejimlar" style="text-decoration: none; color: #14213D; padding: 10px 0">Qanday ishlaydi</a>
+            <a href="WebLibrary.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Kutubxona</a>
+            <a href="WebPricing.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Tariflar</a>
+            <a href="#savollar" style="text-decoration: none; color: #14213D; padding: 10px 0">Savollar</a>
+          </nav>
+          <a href="WebHome.dc.html" style="min-height: 44px; box-sizing: border-box; padding: 0 20px; border-radius: 12px; border: 1.5px solid #14213D; color: #14213D; background: #FFFFFF; text-decoration: none; display: flex; align-items: center; font-weight: 700; font-size: 15.5px">Kirish</a>
+        </header>
+
+        <section style="padding: clamp(28px, 4cqw, 56px) 0 clamp(48px, 6cqw, 88px)">
+          <h1 style="margin: 0; font-size: clamp(42px, 9cqw, 116px); font-weight: 800; line-height: 1; letter-spacing: -0.035em; text-wrap: balance">Imtihonni avval <span style="background: linear-gradient(transparent 56%, #FFD23F 56%, #FFD23F 92%, transparent 92%); white-space: nowrap">uyda</span> topshiring</h1>
+
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px 56px; margin-top: clamp(22px, 2.6cqw, 36px)">
+            <p style="margin: 0; flex: 1 1 320px; max-width: 580px; font-size: clamp(17px, 1.5cqw, 20px); line-height: 1.5; color: #2C3754">O'qituvchi bergan test faylini yuklang. QUIZGEN undan vaqtli imtihon, kartochkalar va shaxsiy xatolar ro'yxatini tuzadi. HEMIS fayllari uchun bepul.</p>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px">
+              <a href="WebReview.dc.html" style="min-height: 60px; box-sizing: border-box; padding: 0 30px; border-radius: 16px; background: #2448D8; color: #FFFFFF; text-decoration: none; display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg>
+                Fayl yuklash
+              </a>
+              <span style="font-size: 15.5px; line-height: 1.4; color: #4A5368">yoki Telegramda<br><a href="Main.dc.html" style="font-weight: 700">@quizgenrobot</a> ga yuboring</span>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 28px 0; margin-top: clamp(36px, 4.4cqw, 64px)">
+
+            <figure style="margin: 0; flex: 1 1 290px; max-width: 450px; min-width: 0">
+              <figcaption style="font-size: 15px; font-weight: 600; color: #4A5368; margin-bottom: 12px">Siz yuborgan fayl</figcaption>
+              <div style="background: #FFFFFF; border: 1px solid #CDD5E5; border-radius: 4px; box-shadow: 0 18px 40px -18px rgba(20,33,61,0.28); transform: rotate(-1.2deg)">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 22px; border-bottom: 1px solid #E3E8F2; font-size: 14px; font-weight: 600; color: #4A5368"><span>Fiziologiya_yakuniy.docx</span><span style="font-family: 'JetBrains Mono', monospace; font-weight: 500">1-bet</span></div>
+                <div style="padding: 20px 22px 24px; font-family: 'JetBrains Mono', monospace; font-size: clamp(12.5px, 1.02cqw, 14px); line-height: 1.85; color: #2C3754">
+                  <div>Yurak qisqarishini qaysi tugun boshlaydi?</div>
+                  <div style="color: #75809A">====</div>
+                  <div><span style="background: #FFE68A; color: #14213D; font-weight: 700">#Sinus-bo'lmacha tuguni</span></div>
+                  <div style="color: #75809A">====</div>
+                  <div>Atrioventrikulyar tugun</div>
+                  <div style="color: #75809A">====</div>
+                  <div>Gis tutami</div>
+                  <div style="color: #75809A">====</div>
+                  <div>Purkinye tolalari</div>
+                  <div style="color: #75809A">++++</div>
+                  <div>Eritrotsitlarning asosiy vazifasi nima?</div>
+                  <div style="color: #75809A">====</div>
+                </div>
+              </div>
+            </figure>
+
+            <div class="only-wide" style="flex: 0 0 150px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 128px">
+              <svg width="124" height="70" viewBox="0 0 124 70" fill="none" stroke="#2448D8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 52C24 20 62 8 112 30"/><path d="M95 12c6 6 11 12 17 18-9 1-16 4-23 9"/></svg>
+              <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 13.5px; color: #2448D8; text-align: center; line-height: 1.4">soniyalarda,<br>AI'siz</span>
+            </div>
+
+            <div style="flex: 1 1 310px; max-width: 540px; min-width: 0">
+              <div style="font-size: 15px; font-weight: 600; color: #4A5368; margin-bottom: 12px">Siz oladigan imtihon: javobni bosib ko'ring</div>
+              <div style="filter: drop-shadow(0 0 0.8px rgba(20,33,61,0.55)) drop-shadow(0 20px 26px rgba(20,33,61,0.14))">
+                <div style="background: #FFFFFF; border-radius: 20px; mask: radial-gradient(circle at 0 70px, transparent 11px, #000 11.5px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 70px, transparent 11px, #000 11.5px) right / 51% 100% no-repeat; overflow: hidden">
+                  <div style="height: 70px; box-sizing: border-box; padding: 0 24px; background: #FFD23F; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 2px dashed #14213D">
+                    <span style="font-weight: 800; font-size: 17px">Fiziologiya, yakuniy</span>
+                    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 15px">chipta 07</span>
+                  </div>
+                  <div style="padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 16px">
+                    <div style="font-size: 21px; font-weight: 700; line-height: 1.32; text-wrap: balance">Yurak qisqarishini qaysi tugun boshlaydi?</div>
+                    <div style="display: flex; flex-direction: column; gap: 9px">
+                      <sc-for list="{{options}}" as="o" hint-placeholder-count="4">
+                        <button onClick="{{o.pick}}" style="{{o.style}}"><span style="{{o.badgeStyle}}">{{o.badge}}</span><span style="{{o.textStyle}}">{{o.text}}</span></button>
+                      </sc-for>
+                    </div>
+                    <div style="min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 15px; line-height: 1.45; color: #2C3754" aria-live="polite">
+                      <span>{{feedback}}</span>
+                      <sc-if value="{{picked}}" hint-placeholder-val="{{ false }}"><button onClick="{{reset}}" style="flex-shrink: 0; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: #2448D8; font-family: inherit; font-weight: 700; font-size: 15px; cursor: pointer">Qaytadan</button></sc-if>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <section id="rejimlar" style="background: #F3F6FB; border-top: 1px solid #DDE4F0; border-bottom: 1px solid #DDE4F0; padding: clamp(52px, 6.4cqw, 96px) 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box">
+      <h2 style="margin: 0; font-size: clamp(32px, 4.4cqw, 56px); font-weight: 800; line-height: 1.06; letter-spacing: -0.025em; text-wrap: balance">Bitta savol, to'rt xil mashq</h2>
+      <div style="margin-top: clamp(26px, 3cqw, 44px); background: #FFFFFF; border: 1px solid #CDD5E5; border-radius: 22px; overflow: hidden; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(262px, 100%), 1fr)); gap: 0">
+
+        <div style="padding: 26px 24px 28px; box-shadow: 1px 1px 0 #CDD5E5; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; align-items: baseline; justify-content: space-between"><h3 style="margin: 0; font-size: 21px; font-weight: 800">Imtihon</h3><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 15px">24:10</span></div>
+          <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 7px; font-size: 14px">
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #D5DCEA">Atrioventrikulyar tugun</span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #2448D8; background: #EEF2FF; font-weight: 600">Sinus-bo'lmacha tuguni</span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #D5DCEA">Gis tutami</span>
+          </div>
+          <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #2C3754">Vaqt ketadi, to'g'ri javob esa faqat oxirida ochiladi. Xuddi auditoriyadagidek.</p>
+        </div>
+
+        <div style="padding: 26px 24px 28px; box-shadow: 1px 1px 0 #CDD5E5; display: flex; flex-direction: column; gap: 14px">
+          <h3 style="margin: 0; font-size: 21px; font-weight: 800">O'rganish</h3>
+          <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 7px; font-size: 14px">
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #D5DCEA">Atrioventrikulyar tugun</span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #1F8A4C; background: #E3F5EA; font-weight: 600; display: flex; align-items: center; justify-content: space-between">Sinus-bo'lmacha tuguni<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#1F8A4C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #D5DCEA">Gis tutami</span>
+          </div>
+          <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #2C3754">Har bir javobdan keyin darhol natija ko'rinadi. Shoshmasdan, birinchi o'qish uchun.</p>
+        </div>
+
+        <div style="padding: 26px 24px 28px; box-shadow: 1px 1px 0 #CDD5E5; display: flex; flex-direction: column; gap: 14px">
+          <h3 style="margin: 0; font-size: 21px; font-weight: 800">Xatolarim</h3>
+          <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 7px; font-size: 14px">
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px solid #C8372D; background: #FCEBE9; font-weight: 600; text-decoration: line-through; text-decoration-color: #C8372D; text-decoration-thickness: 2px">Gis tutami</span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px dashed #9FB2E8; color: #2448D8; font-weight: 600">Ertaga yana so'raymiz</span>
+            <span style="padding: 9px 12px; border-radius: 10px; border: 1.5px dashed #D5DCEA; color: #4A5368">To'g'ri topsangiz, o'chadi</span>
+          </div>
+          <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #2C3754">Faqat adashgan savollaringiz qaytadi. Bilganingizga vaqt ketmaydi.</p>
+        </div>
+
+        <div style="padding: 26px 24px 28px; box-shadow: 1px 1px 0 #CDD5E5; display: flex; flex-direction: column; gap: 14px">
+          <h3 style="margin: 0; font-size: 21px; font-weight: 800">Kartochkalar</h3>
+          <div aria-hidden="true" style="position: relative; height: 138px">
+            <div style="position: absolute; inset: 12px 0 0 14px; border-radius: 14px; background: #C9D4F5"></div>
+            <div style="position: absolute; inset: 0 14px 12px 0; border-radius: 14px; background: #14213D; color: #FFFFFF; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 16px; font-weight: 700; font-size: 17px; line-height: 1.35; text-wrap: balance">Yurak qisqarishini qaysi tugun boshlaydi?</div>
+          </div>
+          <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #2C3754">Old tomonda savol, orqasida javob. Avtobusda, navbatda yodlash uchun.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding: clamp(52px, 6.4cqw, 96px) 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 36px 72px">
+      <div style="flex: 1 1 320px; max-width: 460px">
+        <h2 style="margin: 0; font-size: clamp(32px, 4.4cqw, 56px); font-weight: 800; line-height: 1.06; letter-spacing: -0.025em; text-wrap: balance">Faylni qayta terish shart emas</h2>
+        <p style="margin: 20px 0 0; color: #2C3754">O'qituvchilar testni turlicha belgilaydi. Eng ko'p uchraydigan uch xil yozuvni o'zimiz taniymiz, lotin va kirill harflarida.</p>
+      </div>
+      <div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding: 18px 0; border-top: 1.5px solid #14213D"><b style="flex: 1 1 190px; font-size: 18px">HEMIS belgilari</b><code style="flex: 2 1 260px; font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #2C3754">++++ savol ==== <span style="background: #FFE68A; font-weight: 700">#javob</span></code></div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding: 18px 0; border-top: 1px solid #CDD5E5"><b style="flex: 1 1 190px; font-size: 18px">Raqam va harflar</b><code style="flex: 2 1 260px; font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #2C3754">1. savol A) B) C) <span style="background: #FFE68A; font-weight: 700">Javob: A</span></code></div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding: 18px 0; border-top: 1px solid #CDD5E5"><b style="flex: 1 1 190px; font-size: 18px">Wordda qalin harf</b><code style="flex: 2 1 260px; font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #2C3754">A) variant <span style="background: #FFE68A; font-weight: 700; color: #14213D">B) to'g'ri variant</span></code></div>
+        <div style="display: flex; gap: 14px; align-items: flex-start; margin-top: 10px; padding: 18px 20px; background: #FFF6D1; border-radius: 16px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8A5A00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 2px"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
+          <span style="font-size: 16.5px; line-height: 1.5"><b>To'g'ri javob belgilanmagan bo'lsa, taxmin qilmaymiz.</b> Bunday savollarni alohida ko'rsatamiz, siz bir bosishda tuzatasiz. <a href="WebReview.dc.html" style="font-weight: 700">Qanday ko'rinishini oching</a></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="background-color: #14213D; color: #FFFFFF; background-image: linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px); background-size: 24px 24px; padding: clamp(56px, 7cqw, 104px) 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 40px 72px">
+      <div style="flex: 1.3 1 360px">
+        <h2 style="margin: 0; font-size: clamp(34px, 4.7cqw, 62px); font-weight: 800; line-height: 1.04; letter-spacing: -0.03em; text-wrap: balance">Bir kishi yuklaydi, butun guruh tayyorlanadi</h2>
+        <p style="margin: 22px 0 0; max-width: 480px; font-size: 18px; color: #D3DBEC">Guruhda fayl baribir bitta. Havolani Telegram guruhiga tashlang: hamma bir xil testni yechadi, reyting umumiy bo'ladi, hamma adashayotgan savol ko'rinadi.</p>
+      </div>
+      <figure style="margin: 0; flex: 1 1 380px; min-width: 0">
+        <div style="background: #FFFFFF; color: #14213D; border-radius: 22px; padding: 24px 26px 22px; display: flex; flex-direction: column; gap: 15px">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px"><b style="font-size: 19px">Fiziologiya, 2-23 guruh</b><span style="font-size: 15px; color: #4A5368">18 kishi yechdi</span></div>
+          <div style="display: grid; grid-template-columns: 24px 74px minmax(0, 1fr) 50px; align-items: center; gap: 12px; font-size: 16px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700">1</span><b>Madina</b><span style="height: 14px; border-radius: 4px; background: #EDF1F8; display: flex"><span style="width: 94%; border-radius: 4px; background: #FFD23F"></span></span><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; text-align: right">94%</span></div>
+          <div style="display: grid; grid-template-columns: 24px 74px minmax(0, 1fr) 50px; align-items: center; gap: 12px; font-size: 16px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700">2</span><b>Aziza</b><span style="height: 14px; border-radius: 4px; background: #EDF1F8; display: flex"><span style="width: 88%; border-radius: 4px; background: #2448D8"></span></span><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; text-align: right">88%</span></div>
+          <div style="display: grid; grid-template-columns: 24px 74px minmax(0, 1fr) 50px; align-items: center; gap: 12px; font-size: 16px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700">3</span><b>Jasur</b><span style="height: 14px; border-radius: 4px; background: #EDF1F8; display: flex"><span style="width: 81%; border-radius: 4px; background: #2448D8"></span></span><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; text-align: right">81%</span></div>
+          <div style="padding-top: 14px; border-top: 2px dashed #CDD5E5; font-size: 16px">Guruh eng ko'p adashgan joy: <b>137-savol</b></div>
+        </div>
+        <figcaption style="margin-top: 12px; font-size: 14px; color: #B4C0D8">Namuna. Ismlar va natijalar o'ylab topilgan.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section style="padding: clamp(56px, 6.8cqw, 100px) 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 48px">
+        <h2 style="margin: 0; flex: 1 1 420px; max-width: 700px; font-size: clamp(32px, 4.4cqw, 56px); font-weight: 800; line-height: 1.06; letter-spacing: -0.025em; text-wrap: balance">Necha kun kerak bo'lsa, shuncha katak</h2>
+        <p style="margin: 0; flex: 1 1 300px; max-width: 420px; color: #2C3754">Faylni testga aylantirish va yechish bepul. Pullik tariflar kartochkalar, xatolar mashqi va AI uchun.</p>
+      </div>
+      <div style="margin-top: clamp(26px, 3cqw, 44px); display: flex; flex-direction: column">
+        <sc-for list="{{plans}}" as="p" hint-placeholder-count="3">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 40px; padding: 24px 0; border-top: 1.5px solid #14213D">
+            <div style="flex: 1 1 190px; max-width: 230px"><div style="font-weight: 800; font-size: 22px">{{p.name}}</div><div style="font-size: 16px; color: #4A5368">{{p.note}}</div></div>
+            <div aria-hidden="true" style="flex: 3 1 300px; display: flex; flex-wrap: wrap; gap: 4px">
+              <sc-for list="{{p.cells}}" as="c" hint-placeholder-count="30"><span style="{{c.style}}"></span></sc-for>
+            </div>
+            <div style="flex: 0 1 190px"><div style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 23px; white-space: nowrap; word-spacing: -0.28em">{{p.price}}</div><div style="font-size: 15px; color: #4A5368">{{p.perDay}}</div></div>
+          </div>
+        </sc-for>
+      </div>
+      <a href="WebPricing.dc.html" style="margin-top: 14px; min-height: 48px; display: inline-flex; align-items: center; font-weight: 700; font-size: 17px">Tariflarni solishtirish</a>
+    </div>
+  </section>
+
+  <section id="savollar" style="background: #F3F6FB; border-top: 1px solid #DDE4F0; padding: clamp(52px, 6.4cqw, 92px) 0">
+    <div class="faq" style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 28px 72px">
+      <h2 style="margin: 0; flex: 1 1 280px; max-width: 360px; font-size: clamp(32px, 4.4cqw, 56px); font-weight: 800; line-height: 1.06; letter-spacing: -0.025em">Ko'p so'raladi</h2>
+      <div style="flex: 2 1 480px; min-width: 0">
+        <details open style="border-top: 1.5px solid #14213D; padding: 6px 0"><summary style="display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; font-weight: 700; font-size: 19px">Test yaratish pullikmi?</summary><p style="margin: 0 0 18px; max-width: 620px; color: #2C3754">Yo'q. HEMIS formatidagi Word, PDF va matn fayllarini testga aylantirish, imtihon topshirish va natijani ko'rish bepul.</p></details>
+        <details style="border-top: 1px solid #CDD5E5; padding: 6px 0"><summary style="display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; font-weight: 700; font-size: 19px">Bot va sayt bir-biriga bog'langanmi?</summary><p style="margin: 0 0 18px; max-width: 620px; color: #2C3754">Ha. Ikkalasiga ham bitta Telegram akkaunt bilan kirasiz. Botga yuborgan faylingiz saytda ham ko'rinadi, natijalar va obuna umumiy.</p></details>
+        <details style="border-top: 1px solid #CDD5E5; padding: 6px 0"><summary style="display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; font-weight: 700; font-size: 19px">Qanday to'layman?</summary><p style="margin: 0 0 18px; max-width: 620px; color: #2C3754">Click yoki Payme orqali. Uzcard va Humo kartasidan o'tkazib, chekni yuklash ham mumkin.</p></details>
+        <details style="border-top: 1px solid #CDD5E5; border-bottom: 1px solid #CDD5E5; padding: 6px 0"><summary style="display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; font-weight: 700; font-size: 19px">Pulni qaytarib olsa bo'ladimi?</summary><p style="margin: 0 0 18px; max-width: 620px; color: #2C3754">Texnik nosozlik tufayli xizmat ishlamasa, to'lovdan keyin 7 kun ichida ariza bering, summa to'liq qaytariladi.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section style="background: #FFD23F; padding: clamp(48px, 6cqw, 88px) 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px 48px">
+      <h2 style="margin: 0; flex: 1 1 420px; font-size: clamp(36px, 6cqw, 80px); font-weight: 800; line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance">Fayl telefoningizda turibdi</h2>
+      <a href="WebReview.dc.html" style="min-height: 64px; box-sizing: border-box; padding: 0 34px; border-radius: 16px; background: #14213D; color: #FFFFFF; text-decoration: none; display: flex; align-items: center; font-weight: 700; font-size: 19px">Fayl yuklash</a>
+    </div>
+  </section>
+
+  <footer style="background: #14213D; color: #D3DBEC; padding: 34px 0">
+    <div style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3cqw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; font-size: 15px">
+      <span>© 2026 QUIZGEN</span>
+      <nav aria-label="Huquqiy" style="display: flex; flex-wrap: wrap; gap: 4px 26px">
+        <a href="#savollar" style="color: #FFFFFF; text-decoration: none; padding: 10px 0">Oferta</a>
+        <a href="#savollar" style="color: #FFFFFF; text-decoration: none; padding: 10px 0">Maxfiylik</a>
+        <a href="#savollar" style="color: #FFFFFF; text-decoration: none; padding: 10px 0">Pulni qaytarish</a>
+        <a href="#savollar" style="color: #FFFFFF; text-decoration: none; padding: 10px 0">Aloqa</a>
+      </nav>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: null };
+  }
+  renderVals() {
+    const picked = this.state.picked;
+    const correct = 'b';
+    const base = 'display: flex; align-items: center; gap: 13px; min-height: 52px; width: 100%; box-sizing: border-box; padding: 6px 14px; border-radius: 13px; font-family: inherit; font-size: 16.5px; text-align: left; color: #14213D; cursor: pointer; ';
+    const badge = 'width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 15px; ';
+    const options = [
+      { id: 'a', badge: 'A', text: 'Atrioventrikulyar tugun' },
+      { id: 'b', badge: 'B', text: "Sinus-bo'lmacha tuguni" },
+      { id: 'c', badge: 'C', text: 'Purkinye tolalari' },
+      { id: 'd', badge: 'D', text: 'Gis tutami' }
+    ].map((o) => {
+      let style = base + 'background: #FFFFFF; border: 1.5px solid #CDD5E5; font-weight: 500;';
+      let badgeStyle = badge + 'background: #EDF1F8; color: #14213D;';
+      let textStyle = 'flex-grow: 1;';
+      let mark = o.badge;
+      if (picked && o.id === correct) {
+        style = base + 'background: #E3F5EA; border: 1.5px solid #1F8A4C; font-weight: 700;';
+        badgeStyle = badge + 'background: #1F7A44; color: #FFFFFF;';
+        mark = '✓';
+      } else if (picked && o.id === picked) {
+        style = base + 'background: #FCEBE9; border: 1.5px solid #C8372D; font-weight: 600;';
+        badgeStyle = badge + 'background: #C8372D; color: #FFFFFF;';
+        textStyle = 'flex-grow: 1; text-decoration: line-through; text-decoration-color: #C8372D; text-decoration-thickness: 2px;';
+        mark = '×';
+      }
+      return { ...o, style, badgeStyle, textStyle, badge: mark, pick: () => { if (!this.state.picked) this.setState({ picked: o.id }); } };
+    });
+    const feedback = !picked ? "Fayldagi # belgisi to'g'ri javobni bildiradi."
+      : picked === correct ? "To'g'ri. Keyingi savolga o'tsa bo'ladi."
+      : "Xato. Bu savol «Xatolarim» ro'yxatiga tushadi.";
+    const mk = (n) => Array.from({ length: n }, (_, i) => ({
+      style: 'width: 17px; height: 17px; border-radius: 4px; background: ' + (i === n - 1 ? '#FFD23F; box-shadow: inset 0 0 0 1.5px #14213D;' : '#2448D8;')
+    }));
+    const plans = [
+      { name: 'Talaba Start', note: '7 kun, nazorat haftasi', price: "7 999 so'm", perDay: "kuniga 1 143 so'm", cells: mk(7) },
+      { name: 'Sessiya Pro', note: "30 kun, butun sessiya", price: "29 999 so'm", perDay: "kuniga 1 000 so'm", cells: mk(30) },
+      { name: 'Grand Master', note: '90 kun, bir semestr', price: "59 900 so'm", perDay: "kuniga 666 so'm", cells: mk(90) }
+    ];
+    return { options, picked: !!picked, reset: () => this.setState({ picked: null }), feedback, plans };
+  }
+}
+</script>
+</body>
+</html>

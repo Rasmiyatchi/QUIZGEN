@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>QUIZGEN — test yechish</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2448D8}a:hover{color:#16308F}
+a:focus-visible,button:focus-visible{outline:3px solid #FFD23F;outline-offset:2px}
+@media (max-width:760px){.map{order:2}}
+</style>
+</helmet>
+<div onKeyDown="{{onKey}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; font-family: Onest, system-ui, sans-serif; color: #14213D; background-color: #F3F6FB; background-image: linear-gradient(#E4EAF5 1px, transparent 1px), linear-gradient(90deg, #E4EAF5 1px, transparent 1px); background-size: 24px 24px; font-size: 16px; line-height: 1.5">
+
+  <header style="background: #FFFFFF; border-bottom: 1px solid #DDE4F0">
+    <div style="padding: 14px clamp(16px, 3vw, 44px); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+      <a href="WebHome.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2448D8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Fiziologiya, tezkor 12 ta</a>
+      <div role="group" aria-label="Rejim" style="display: flex; padding: 4px; gap: 4px; background: #E6ECF8; border-radius: 14px">
+        <button onClick="{{setExam}}" aria-pressed="{{isExam}}" style="{{examStyle}}">Imtihon</button>
+        <button onClick="{{setStudy}}" aria-pressed="{{isStudy}}" style="{{studyStyle}}">O'rganish</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 20px"><sc-if value="{{isExam}}" hint-placeholder-val="{{ true }}"><span role="timer" aria-label="Qolgan vaqt" style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 22px">{{clock}}</span></sc-if><button onClick="{{finish}}" style="min-height: 46px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #14213D; background: #FFFFFF; color: #14213D; font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer">Yakunlash</button></div>
+    </div>
+  </header>
+
+  <sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+    <main style="flex-grow: 1; width: 100%; max-width: 1240px; margin: 0 auto; box-sizing: border-box; padding: 44px clamp(16px, 3vw, 44px) 40px; display: flex; flex-wrap: wrap; align-items: flex-start; align-content: center; gap: 32px 60px">
+
+      <aside class="map" style="flex: 1 1 250px; max-width: 300px">
+        <div style="display: flex; align-items: baseline; justify-content: space-between"><h2 style="margin: 0; font-size: 18px; font-weight: 800">Savollar</h2><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700">{{doneLabel}}</span></div>
+        <div style="margin-top: 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{cells}}" as="c" hint-placeholder-count="12"><button onClick="{{c.go}}" aria-label="{{c.aria}}" style="{{c.style}}">{{c.n}}<sc-if value="{{c.flag}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 18px; height: 18px; background: #FFD23F; clip-path: polygon(0 0, 100% 0, 100% 100%); border-radius: 0 10px 0 0"></span></sc-if></button></sc-for>
+        </div>
+        <div style="margin-top: 26px; padding-top: 18px; border-top: 2px dashed #B9C5DE; color: #2C3754; font-size: 15px; line-height: 1.9">
+          <div>Javob: <b style="font-family: 'JetBrains Mono', monospace">A B C D</b></div>
+          <div>Keyingi yoki oldingi: <b style="font-family: 'JetBrains Mono', monospace">→ ←</b></div>
+          <div>Belgilab qo'yish: <b style="font-family: 'JetBrains Mono', monospace">F</b></div>
+        </div>
+      </aside>
+
+      <section style="flex: 3 1 520px; min-width: 0">
+        <div style="filter: drop-shadow(0 0 0.8px rgba(20,33,61,0.55)) drop-shadow(0 22px 30px rgba(20,33,61,0.12))">
+          <div style="background: #FFFFFF; border-radius: 24px; overflow: hidden; mask: radial-gradient(circle at 0 66px, transparent 12px, #000 12.5px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 66px, transparent 12px, #000 12.5px) right / 51% 100% no-repeat">
+            <div style="height: 66px; box-sizing: border-box; padding: 0 34px; background: #FFD23F; border-bottom: 2px dashed #14213D; display: flex; align-items: center; justify-content: space-between; gap: 16px"><span style="font-weight: 800; font-size: 18px">{{title}}</span><button onClick="{{flag}}" aria-pressed="{{flagged}}" style="min-height: 44px; border: 0; background: transparent; color: #14213D; font-family: inherit; font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 0 4px"><svg width="18" height="18" viewBox="0 0 24 24" fill="{{flagFill}}" stroke="#14213D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>{{flagLabel}}</button></div>
+            <div style="padding: 36px 34px 34px; display: flex; flex-direction: column; gap: 28px">
+              <h1 style="margin: 0; min-height: 2.5em; font-size: clamp(24px, 2.4vw, 34px); font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; text-wrap: balance">{{question}}</h1>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px">
+                <sc-for list="{{options}}" as="o" hint-placeholder-count="4"><button onClick="{{o.pick}}" style="{{o.style}}"><span style="{{o.badgeStyle}}">{{o.badge}}</span><span style="{{o.textStyle}}">{{o.text}}</span></button></sc-for>
+              </div>
+              <div aria-live="polite" style="min-height: 26px; font-size: 17px; color: #2C3754">{{feedback}}</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: space-between; gap: 14px; margin-top: 26px">
+          <button onClick="{{prev}}" style="min-height: 54px; padding: 0 26px; border-radius: 14px; border: 1.5px solid #B9C5DE; background: #FFFFFF; color: #14213D; font-family: inherit; font-size: 17px; font-weight: 700; cursor: pointer">Oldingi</button>
+          <button onClick="{{next}}" style="min-height: 54px; padding: 0 34px; border-radius: 14px; border: 0; background: #2448D8; color: #FFFFFF; font-family: inherit; font-size: 17px; font-weight: 700; cursor: pointer">{{nextLabel}}</button>
+        </div>
+      </section>
+    </main>
+  </sc-if>
+
+  <sc-if value="{{finished}}" hint-placeholder-val="{{ false }}">
+    <main style="flex-grow: 1; width: 100%; max-width: 1120px; margin: 0 auto; box-sizing: border-box; padding: 56px clamp(16px, 3vw, 44px); display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 72px">
+      <section style="flex: 1 1 320px; max-width: 420px">
+        <div style="position: relative; width: 300px; height: 190px; display: flex; align-items: center; justify-content: center">
+          <svg viewBox="0 0 200 120" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M30 64C26 26 172 14 176 58 180 100 44 112 28 74 22 58 60 30 118 30" fill="none" stroke="#FFD23F" stroke-width="9" stroke-linecap="round"/></svg>
+          <span style="position: relative; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 76px; letter-spacing: -0.04em">{{score}}</span>
+        </div>
+        <h1 style="margin: 14px 0 0; font-size: 34px; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance">{{verdict}}</h1>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px">
+          <button onClick="{{restart}}" style="min-height: 54px; padding: 0 26px; border-radius: 14px; border: 0; background: #2448D8; color: #FFFFFF; font-family: inherit; font-size: 17px; font-weight: 700; cursor: pointer">Qaytadan yechish</button>
+          <a href="WebHome.dc.html" style="min-height: 54px; box-sizing: border-box; padding: 0 22px; border-radius: 14px; border: 1.5px solid #B9C5DE; background: #FFFFFF; color: #14213D; text-decoration: none; display: flex; align-items: center; font-size: 17px; font-weight: 700">Daftarga qaytish</a>
+        </div>
+      </section>
+      <section style="flex: 2 1 460px; min-width: 0; background: #FFFFFF; border: 1px solid #CDD5E5; border-radius: 22px; padding: 26px 30px 14px">
+        <h2 style="margin: 0 0 12px; font-size: 22px; font-weight: 800">{{reviewTitle}}</h2>
+        <sc-for list="{{review}}" as="r" hint-placeholder-count="4">
+          <div style="padding: 15px 0; border-top: 1px solid #DDE4F0"><div style="font-weight: 700; font-size: 17px">{{r.q}}</div><div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px 20px"><span style="color: #B5301F; text-decoration: line-through">{{r.mine}}</span><span style="color: #1A6B3B; font-weight: 700">{{r.right}}</span></div></div>
+        </sc-for>
+      </section>
+    </main>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.start = { at: 3, ans: [1, 0, 1, null, null, null, null, null, null, null, null, null], flags: [false, true, false, false, false, false, false, false, false, false, false, false], done: false };
+    this.state = { ...this.start, mode: 'exam', left: 582, touched: false };
+  }
+  componentDidMount() {
+    this.tick = setInterval(() => this.setState((s) => {
+      if (!s.touched || s.done || s.mode !== 'exam') return null;
+      return s.left <= 1 ? { left: 0, done: true } : { left: s.left - 1 };
+    }), 1000);
+  }
+  componentWillUnmount() { clearInterval(this.tick); }
+  renderVals() {
+    const Q = [
+      ['Yurak qisqarishini qaysi tugun boshlaydi?', ['Atrioventrikulyar tugun', "Sinus-bo'lmacha tuguni", 'Purkinye tolalari', 'Gis tutami'], 1],
+      ['Eritrotsitlarning asosiy vazifasi nima?', ['Qonni ivitish', 'Kislorod tashish', 'Gormon ishlab chiqarish', 'Mikroblarni yutish'], 1],
+      ["Qonning me'yordagi pH ko'rsatkichi qancha?", ['6,80–7,00', '7,35–7,45', '7,60–7,80', '8,00–8,20'], 1],
+      ['Insulin qaysi bezda ishlab chiqariladi?', ['Qalqonsimon bezda', 'Buyrak usti bezida', 'Oshqozon osti bezida', 'Gipofizda'], 2],
+      ['Nafas olish markazi asosan qayerda joylashgan?', ['Uzunchoq miyada', 'Miyachada', 'Orqa miyaning bel qismida', "Ko'ruv do'mbog'ida"], 0],
+      ['Buyrakning tuzilish va vazifa birligi nima?', ['Neyron', 'Alveola', 'Atsinus', 'Nefron'], 3],
+      ['Odam tanasidagi eng yirik arteriya qaysi?', ['Uyqu arteriyasi', 'Aorta', "O'pka arteriyasi", 'Son arteriyasi'], 1],
+      ["O'pkada gazlar almashinuvi qayerda kechadi?", ['Bronxlarda', 'Traxeyada', 'Alveolalarda', 'Plevrada'], 2],
+      ['Qon ivishini qaysi hujayralar boshlab beradi?', ['Trombotsitlar', 'Limfotsitlar', 'Eritrotsitlar', 'Monotsitlar'], 0],
+      ['Katta odamning yuragi tinch holatda daqiqasiga necha marta uradi?', ['30–40', '60–90', '120–140', '160–180'], 1],
+      ['Bolalarda qaysi vitamin yetishmasa raxit kelib chiqadi?', ['A vitamini', 'C vitamini', 'D vitamini', 'K vitamini'], 2],
+      ['Adrenalin qaysi bezda ishlab chiqariladi?', ['Oshqozon osti bezida', 'Buyrak usti bezida', 'Qalqonsimon bezda', 'Epifizda'], 1]
+    ];
+    const { at, ans, flags, done, mode } = this.state;
+    const study = mode === 'study';
+    const cur = Q[at];
+    const mine = ans[at];
+    const shown = study && mine !== null;
+    const pick = (i) => this.setState((s) => (s.mode === 'study' && s.ans[s.at] !== null) ? null : { touched: true, ans: s.ans.map((a, k) => (k === s.at ? i : a)) });
+    const move = (d) => this.setState((s) => ({ at: Math.min(11, Math.max(0, s.at + d)) }));
+    const flag = () => this.setState((s) => ({ flags: s.flags.map((f, k) => (k === s.at ? !f : f)) }));
+    const finish = () => this.setState({ done: true });
+    const base = 'display: flex; align-items: center; gap: 15px; min-height: 68px; box-sizing: border-box; padding: 10px 18px; border-radius: 16px; font-family: inherit; font-size: 18px; line-height: 1.3; text-align: left; color: #14213D; cursor: pointer; ';
+    const badge = 'width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 17px; ';
+    const options = cur[1].map((text, i) => {
+      let style = base + 'background: #FFFFFF; border: 2px solid #CDD5E5; font-weight: 500;';
+      let badgeStyle = badge + 'background: #EDF1F8; color: #14213D;';
+      let textStyle = '';
+      let mark = 'ABCD'[i];
+      if (shown && i === cur[2]) {
+        style = base + 'background: #E3F5EA; border: 2px solid #1F8A4C; font-weight: 700;';
+        badgeStyle = badge + 'background: #1F7A44; color: #FFFFFF;'; mark = '✓';
+      } else if (shown && i === mine) {
+        style = base + 'background: #FCEBE9; border: 2px solid #C8372D; font-weight: 600;';
+        badgeStyle = badge + 'background: #C8372D; color: #FFFFFF;'; mark = '×';
+        textStyle = 'text-decoration: line-through; text-decoration-color: #C8372D; text-decoration-thickness: 2px;';
+      } else if (!shown && i === mine) {
+        style = base + 'background: #EEF2FF; border: 2px solid #2448D8; font-weight: 700;';
+        badgeStyle = badge + 'background: #2448D8; color: #FFFFFF;';
+      }
+      return { text, style, badgeStyle, textStyle, badge: mark, pick: () => pick(i) };
+    });
+    const cells = Q.map((q, i) => {
+      const a = ans[i];
+      let look = 'background: #FFFFFF; color: #14213D; border: 1.5px solid #B9C5DE;';
+      if (a !== null) look = study ? (a === q[2] ? 'background: #1F7A44; color: #FFFFFF; border: 1.5px solid #1F7A44;' : 'background: #C8372D; color: #FFFFFF; border: 1.5px solid #C8372D;') : 'background: #2448D8; color: #FFFFFF; border: 1.5px solid #2448D8;';
+      return { n: i + 1, flag: flags[i], aria: (i + 1) + '-savol', go: () => this.setState({ at: i }),
+        style: 'position: relative; height: 56px; border-radius: 12px; font-family: "JetBrains Mono", monospace; font-size: 18px; font-weight: 700; cursor: pointer; overflow: hidden; ' + look + (i === at ? ' box-shadow: 0 0 0 3px #F3F6FB, 0 0 0 6px #14213D;' : '') };
+    });
+    const doneN = ans.filter((a) => a !== null).length;
+    const right = ans.filter((a, i) => a === Q[i][2]).length;
+    const review = Q.map((q, i) => ({ q: q[0], mine: ans[i] === null ? 'javobsiz' : q[1][ans[i]], right: q[1][q[2]], ok: ans[i] === q[2] })).filter((r) => !r.ok);
+    const seg = 'min-height: 44px; padding: 0 20px; border-radius: 11px; border: 0; font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer; ';
+    const onC = 'background: #14213D; color: #FFFFFF;';
+    const offC = 'background: transparent; color: #2C3754;';
+    return {
+      running: !done, finished: done, isExam: !study, isStudy: study,
+      setExam: () => this.setState({ ...this.start, mode: 'exam', left: 582, touched: false }), setStudy: () => this.setState({ ...this.start, mode: 'study' }),
+      examStyle: seg + (study ? offC : onC), studyStyle: seg + (study ? onC : offC),
+      clock: Math.floor(this.state.left / 60) + ':' + String(this.state.left % 60).padStart(2, '0'),
+      title: (at + 1) + '-savol', question: cur[0], options, cells, doneLabel: doneN + ' / 12',
+      flag, flagged: flags[at], flagFill: flags[at] ? '#14213D' : 'none', flagLabel: flags[at] ? 'Belgilandi' : 'Belgilash',
+      feedback: shown ? (mine === cur[2] ? "To'g'ri." : "Xato. To'g'ri javob: " + cur[1][cur[2]] + ". Savol «Xatolarim»ga tushdi.") : study ? 'Javobni tanlang, natija darhol chiqadi.' : mine === null ? "To'g'ri javoblar yakunda ochiladi." : 'Yakunlaguncha javobni almashtirsangiz bo\'ladi.',
+      prev: () => move(-1), next: () => (at === 11 ? finish() : move(1)), nextLabel: at === 11 ? 'Yakunlash' : 'Keyingi', finish,
+      onKey: (e) => {
+        if (this.state.done) return;
+        const k = e.key.toLowerCase();
+        const i = 'abcd'.indexOf(k);
+        if (k.length === 1 && i >= 0) pick(i);
+        else if (k === 'f') flag();
+        else if (k === 'arrowright') move(1);
+        else if (k === 'arrowleft') move(-1);
+      },
+      score: right + '/12',
+      verdict: right >= 10 ? 'Imtihonga tayyorsiz' : right >= 7 ? 'Yaxshi, ozgina qoldi' : 'Yana bir aylanib chiqing',
+      reviewTitle: review.length ? 'Qaytariladigan savollar: ' + review.length : 'Xato yo\'q',
+      review,
+      restart: () => this.setState({ at: 0, ans: Array(12).fill(null), flags: Array(12).fill(false), done: false, left: 720, touched: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

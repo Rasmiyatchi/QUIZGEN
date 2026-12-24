@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>QUIZGEN — tariflar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2448D8}a:hover{color:#16308F}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #14213D;outline-offset:3px}
+.p{border-collapse:separate;border-spacing:0}
+.p th,.p td{border-bottom:1px solid #DDE4F0;padding:16px 18px;vertical-align:middle}
+.p thead th{border-bottom:1.5px solid #14213D;vertical-align:bottom}
+.p tbody tr:last-child th,.p tbody tr:last-child td{border-bottom:0}
+.p tr>*:first-child{padding-left:0}
+.g{grid-template-columns:repeat(30,minmax(0,1fr))}
+@media (max-width:1000px){.g{grid-template-columns:repeat(15,minmax(0,1fr))}}
+@media (max-width:560px){.g{grid-template-columns:repeat(10,minmax(0,1fr))}}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; font-family: Onest, system-ui, sans-serif; color: #14213D; background: #FFFFFF; font-size: 16px; line-height: 1.5">
+
+  <div style="background-image: linear-gradient(#EDF1F8 1px, transparent 1px), linear-gradient(90deg, #EDF1F8 1px, transparent 1px); background-size: 24px 24px; border-bottom: 1px solid #DDE4F0">
+    <header style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); box-sizing: border-box; min-height: 84px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px">
+      <a href="WebLanding.dc.html" style="display: flex; align-items: center; gap: 11px; text-decoration: none; color: #14213D"><span aria-hidden="true" style="width: 40px; height: 40px; border-radius: 12px; background: #14213D; color: #FFD23F; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px">Q</span><span style="font-weight: 800; font-size: 20px">QUIZGEN</span></a>
+      <nav aria-label="Asosiy" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; font-weight: 600"><a href="WebLibrary.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Kutubxona</a><a href="WebPricing.dc.html" aria-current="page" style="text-decoration: none; color: #14213D; padding: 10px 0; box-shadow: inset 0 -3px 0 #FFD23F">Tariflar</a><a href="WebHome.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Kirish</a></nav>
+    </header>
+
+    <main style="max-width: 1240px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 64px; box-sizing: border-box">
+      <h1 style="margin: 0; font-size: clamp(36px, 5vw, 68px); font-weight: 800; line-height: 1.04; letter-spacing: -0.032em; text-wrap: balance">Imtihongacha necha kun qoldi?</h1>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin-top: 28px">
+        <output for="days" style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 44px; line-height: 1; min-width: 200px; word-spacing: -0.3em"><span style="background: linear-gradient(transparent 58%, #FFD23F 58%)">{{daysLabel}}</span></output>
+        <div style="flex: 1 1 280px">
+          <label for="days" style="font-weight: 600; color: #2C3754">Surib tanlang, har katak bir kun</label>
+          <input id="days" type="range" min="1" max="90" step="1" value="{{days}}" onInput="{{onDays}}" onChange="{{onDays}}" style="display: block; width: 100%; height: 44px; margin: 0; accent-color: #2448D8; cursor: pointer">
+        </div>
+      </div>
+
+      <div class="g" role="img" aria-label="{{gridLabel}}" style="margin-top: 14px; display: grid; gap: 6px">
+        <sc-for list="{{cells}}" as="c" hint-placeholder-count="90"><span style="{{c.style}}">{{c.n}}</span></sc-for>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 16px; color: #2C3754"><span style="display: flex; align-items: center; gap: 9px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 5px; background: #2448D8"></span>tayyorgarlik</span><span style="display: flex; align-items: center; gap: 9px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 5px; background: #FFD23F; box-shadow: inset 0 0 0 2px #14213D"></span>imtihon kuni</span><span style="display: flex; align-items: center; gap: 9px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 5px; background: #C2CFF5"></span>obunada qoladigan kunlar</span></div>
+
+      <section aria-live="polite" style="margin-top: 34px; background: #14213D; color: #FFFFFF; border-radius: 22px; padding: 30px clamp(20px, 3vw, 38px); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 40px">
+        <div style="flex: 1 1 340px"><h2 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.02em">{{plan}}</h2><p style="margin: 8px 0 0; max-width: 520px; font-size: 17px; color: #D3DBEC">{{why}}</p></div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 34px; white-space: nowrap; word-spacing: -0.28em">{{price}}</div>
+        <button style="min-height: 58px; padding: 0 30px; border-radius: 15px; border: 0; background: #FFD23F; color: #14213D; font-family: inherit; font-size: 18px; font-weight: 700; cursor: pointer">Shu tarifni olish</button>
+      </section>
+    </main>
+  </div>
+
+  <section style="max-width: 1240px; margin: 0 auto; padding: 64px clamp(16px, 3vw, 40px) 28px; box-sizing: border-box">
+    <h2 style="margin: 0 0 26px; font-size: clamp(28px, 3vw, 40px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1">Nima bepul, nima pullik</h2>
+    <div style="overflow-x: auto">
+      <table class="p" style="width: 100%; min-width: 860px; font-size: 17px; text-align: left">
+        <thead><tr>
+          <th scope="col" style="width: 28%"><br></th>
+          <th scope="col" style="width: 15%; font-weight: 800; font-size: 19px">Bepul</th>
+          <th scope="col" style="width: 17%; font-weight: 800; font-size: 19px">Talaba Start</th>
+          <th scope="col" style="width: 18%; font-weight: 800; font-size: 19px; background: #EEF2FF">Sessiya Pro</th>
+          <th scope="col" style="width: 22%; font-weight: 800; font-size: 19px">Grand Master</th>
+        </tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 600">Narxi</th><td>0 so'm</td><td style="font-weight: 700">7 999 so'm</td><td style="font-weight: 700; background: #EEF2FF">29 999 so'm</td><td style="font-weight: 700">59 900 so'm</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Muddati</th><td>doimiy</td><td>7 kun</td><td style="background: #EEF2FF">30 kun</td><td>90 kun</td></tr>
+          <tr><th scope="row" style="font-weight: 600">HEMIS fayldan test</th><td>bor</td><td>bor</td><td style="background: #EEF2FF">bor</td><td>bor</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Imtihon va o'rganish rejimi</th><td>bor</td><td>bor</td><td style="background: #EEF2FF">bor</td><td>bor</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Xatolarim</th><td style="color: #5B6478">yo'q</td><td>bor</td><td style="background: #EEF2FF">bor</td><td>bor</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Kartochkalar va muharrir</th><td style="color: #5B6478">yo'q</td><td style="color: #5B6478">yo'q</td><td style="background: #EEF2FF">bor</td><td>bor</td></tr>
+          <tr><th scope="row" style="font-weight: 600">AI bilan test, kuniga</th><td>3 ta</td><td>10 ta</td><td style="background: #EEF2FF">50 ta</td><td>300 ta</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Eksport</th><td style="color: #5B6478">yo'q</td><td style="color: #5B6478">yo'q</td><td style="background: #EEF2FF">HEMIS .txt</td><td>.txt, Word, Excel, PDF</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin: 26px 0 0; padding-top: 22px; border-top: 2px dashed #CDD5E5; max-width: 860px; font-size: 17px; color: #2C3754">To'lov: Click, Payme yoki Uzcard va Humo kartasidan o'tkazib, chek yuklash. Texnik nosozlik tufayli xizmat ishlamasa, 7 kun ichida pul to'liq qaytariladi.</p>
+  </section>
+  <div style="height: 40px"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1550}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { days: 18 };
+  }
+  renderVals() {
+    const days = this.state.days;
+    const p = days <= 7 ? { n: 'Talaba Start', len: 7, price: "7 999 so'm", w: "Xatolarim rejimi va kuniga 10 ta AI test. Bitta nazorat haftasi uchun." }
+      : days <= 30 ? { n: 'Sessiya Pro', len: 30, price: "29 999 so'm", w: 'Kartochkalar, muharrir, Xatolarim va kuniga 50 ta AI test.' }
+      : { n: 'Grand Master', len: 90, price: "59 900 so'm", w: "Butun semestr: hamma imkoniyat, Word va Excel eksporti." };
+    const rest = p.len - days;
+    const base = 'height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 14px; box-sizing: border-box; ';
+    const cells = Array.from({ length: 90 }, (_, i) => {
+      const n = i + 1;
+      const look = n < days ? 'background: #2448D8; color: #FFFFFF;'
+        : n === days ? 'background: #FFD23F; color: #14213D; box-shadow: inset 0 0 0 2px #14213D;'
+        : n <= p.len ? 'background: #C2CFF5; color: #14213D;'
+        : 'background: #FFFFFF; color: #5B6478; border: 1px solid #CDD5E5;';
+      return { n, style: base + look };
+    });
+    return {
+      days, cells, daysLabel: days + ' kun', plan: p.n, price: p.price,
+      why: p.w + (rest > 0 ? ' Imtihondan keyin yana ' + rest + ' kun ishlaydi.' : ' Imtihon kunigacha yetadi.'),
+      gridLabel: '90 kunlik katak: imtihongacha ' + days + ' kun, ' + p.n + ' ' + p.len + ' kunni qoplaydi',
+      onDays: (e) => this.setState({ days: Number(e.target.value) })
+    };
+  }
+}
+</script>
+</body>
+</html>

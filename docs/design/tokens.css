@@ -1,0 +1,168 @@
+/* QUIZGEN "Katak daftar" dizayn tokenlari (Tailwind v4).
+   src/index.css ichiga ko'chiriladi, eski glass-card, mesh-gradient va animated-gradient klasslari o'rniga.
+   Yorug' ranglar kanvasdan olingan. Qorong'i yashil va qizil fonlar shu yerda hosil qilingan. */
+
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --qg-desk: #f3f6fb;        /* sahifa foni */
+  --qg-paper: #ffffff;       /* karta, chipta */
+  --qg-grid: #edf1f8;        /* katak chiziqlari */
+  --qg-line: #cdd5e5;        /* chegara */
+  --qg-ink: #14213d;         /* asosiy matn, to'q bloklar */
+  --qg-ink-2: #2c3754;       /* ikkinchi darajali matn */
+  --qg-ink-3: #4a5368;       /* izoh, yorliq */
+  --qg-pen: #2448d8;         /* asosiy tugma, tanlangan holat */
+  --qg-on-pen: #ffffff;
+  --qg-link: #2448d8;
+  --qg-pen-soft: #eef2ff;
+  --qg-marker: #ffd23f;      /* faqat eng muhim joy */
+  --qg-marker-soft: #fff6d1;
+  --qg-on-marker: #14213d;   /* marker ustida har doim to'q matn */
+  --qg-red: #b5301f;         /* xato matni */
+  --qg-red-line: #c8372d;
+  --qg-red-soft: #fcebe9;
+  --qg-green: #1a6b3b;       /* to'g'ri matni */
+  --qg-green-line: #1f8a4c;
+  --qg-green-solid: #1f7a44; /* oq matn ostidagi yashil */
+  --qg-green-soft: #e3f5ea;
+  --qg-block: #14213d;       /* to'q blok foni */
+  --qg-on-block: #ffffff;
+  --qg-on-block-2: #d3dbec;
+  --qg-margin: #e9a7a1;      /* daftar hoshiyasi */
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --qg-desk: #0f1a2e;
+  --qg-paper: #17243d;
+  --qg-grid: rgb(255 255 255 / 0.045);
+  --qg-line: #2a3958;
+  --qg-ink: #eef2fa;
+  --qg-ink-2: #c9d2e6;
+  --qg-ink-3: #a9b4cc;
+  --qg-pen: #3d63f5;
+  --qg-link: #8fa6ff;
+  --qg-pen-soft: #1d2f5c;
+  --qg-marker-soft: #3a3214;
+  --qg-red: #ffb4ac;
+  --qg-red-line: #e26b61;
+  --qg-red-soft: #3a1f26;
+  --qg-green: #b9e8cb;
+  --qg-green-line: #4fb57c;
+  --qg-green-soft: #143a2a;
+  --qg-block: #132038;
+  --qg-margin: #6b3a3a;
+}
+
+/* Mini App: <html data-tma> bo'lsa, ranglar Telegram mavzusidan keladi.
+   Marker, yashil va chipta o'zgarmaydi: brend shularda.
+   data-theme ham Telegram colorScheme'dan qo'yiladi ("dark" yoki "light"). */
+[data-tma] {
+  --qg-desk: var(--tg-theme-secondary-bg-color, #f3f6fb);
+  --qg-paper: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+  --qg-ink: var(--tg-theme-text-color, #14213d);
+  --qg-ink-2: var(--tg-theme-subtitle-text-color, var(--tg-theme-text-color, #2c3754));
+  --qg-ink-3: var(--tg-theme-subtitle-text-color, #4a5368);
+  --qg-line: var(--tg-theme-section-separator-color, #cdd5e5);
+  --qg-pen: var(--tg-theme-button-color, #2448d8);
+  --qg-on-pen: var(--tg-theme-button-text-color, #ffffff);
+  --qg-link: var(--tg-theme-link-color, #2448d8);
+}
+
+@theme inline {
+  --font-sans: "Onest Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-desk: var(--qg-desk);
+  --color-paper: var(--qg-paper);
+  --color-line: var(--qg-line);
+  --color-ink: var(--qg-ink);
+  --color-ink-2: var(--qg-ink-2);
+  --color-ink-3: var(--qg-ink-3);
+  --color-pen: var(--qg-pen);
+  --color-on-pen: var(--qg-on-pen);
+  --color-link: var(--qg-link);
+  --color-pen-soft: var(--qg-pen-soft);
+  --color-marker: var(--qg-marker);
+  --color-marker-soft: var(--qg-marker-soft);
+  --color-on-marker: var(--qg-on-marker);
+  --color-red: var(--qg-red);
+  --color-red-line: var(--qg-red-line);
+  --color-red-soft: var(--qg-red-soft);
+  --color-green: var(--qg-green);
+  --color-green-line: var(--qg-green-line);
+  --color-green-solid: var(--qg-green-solid);
+  --color-green-soft: var(--qg-green-soft);
+  --color-block: var(--qg-block);
+  --color-on-block: var(--qg-on-block);
+  --color-on-block-2: var(--qg-on-block-2);
+
+  --radius-btn: 14px;
+  --radius-card: 20px;
+}
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+[data-tma] {
+  --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+}
+
+@utility pt-safe { padding-top: var(--safe-top); }
+@utility pb-safe { padding-bottom: var(--safe-bottom); }
+@utility min-h-app { min-height: var(--tg-viewport-stable-height, 100dvh); }
+
+/* Katak qog'oz foni */
+@utility bg-grid-paper {
+  background-image: linear-gradient(var(--qg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--qg-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Marker bilan ajratish: bitta ekranda bir marta */
+@utility marked {
+  background: linear-gradient(transparent 56%, var(--qg-marker) 56%, var(--qg-marker) 93%, transparent 93%);
+  white-space: nowrap;
+}
+
+/* Qorong'ida oq matn sariq ustida o'qilmaydi, shuning uchun to'liq bo'yaladi */
+[data-theme="dark"] .marked {
+  background: var(--qg-marker);
+  color: var(--qg-on-marker);
+  border-radius: 6px;
+  padding-inline: 0.18em;
+}
+
+/* Chipta: --notch-y teshiklar balandligi (bosh qism balandligiga teng) */
+@utility ticket {
+  --notch-y: 66px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--qg-paper);
+  mask:
+    radial-gradient(circle at 0 var(--notch-y), transparent 11px, #000 11.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% var(--notch-y), transparent 11px, #000 11.5px) right / 51% 100% no-repeat;
+}
+/* Soya chiptaning tashqi o'ramiga beriladi, mask uni kesib qo'ymasin */
+@utility ticket-shadow {
+  filter: drop-shadow(0 0 0.8px rgb(20 33 61 / 0.55)) drop-shadow(0 18px 26px rgb(20 33 61 / 0.12));
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--qg-desk);
+    color: var(--qg-ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible { outline: 3px solid var(--qg-pen); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+}

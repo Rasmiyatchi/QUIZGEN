@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Mini App — tungi rejim, kartochkalar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8FA6FF}a:hover{color:#B9C7FF}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Onest, system-ui, sans-serif; color: #EEF2FA; background-color: #0F1A2E; background-image: linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px); background-size: 22px 22px; overflow: hidden">
+
+  <div style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 8px; background: #132038; border-bottom: 1px solid #22314F">
+    <a href="AppHome.dc.html" style="display: flex; align-items: center; gap: 2px; font-size: 15px; font-weight: 600; text-decoration: none; color: #8FA6FF; min-height: 44px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8FA6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      Orqaga
+    </a>
+    <div style="font-weight: 700; font-size: 16px">Kartochkalar</div>
+    <div style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 14px; min-width: 70px; text-align: right">12 / 40</div>
+  </div>
+
+  <main style="flex-grow: 1; display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 14px">
+
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <span style="font-size: 13px; color: #A9B4CC; font-weight: 600">Fiziologiya · bugungi 40 ta</span>
+      <span style="font-size: 12px; font-weight: 700; color: #14213D; background: #FFD23F; padding: 3px 9px; border-radius: 999px">23 tasi — xatolardan</span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 3px">
+      <span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #6E8BFF"></span><span style="height: 5px; border-radius: 3px; background: #FFD23F"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span><span style="height: 5px; border-radius: 3px; background: #2A3958"></span>
+    </div>
+
+    <section style="flex-grow: 1; position: relative; background: #17243D; border: 1px solid #2A3958; border-radius: 22px; display: flex; flex-direction: column">
+      <div style="padding: 16px 18px 14px; display: flex; justify-content: space-between; align-items: center">
+        <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 12px; color: #8FA6FF">KARTOCHKA № 12</span>
+        <span style="font-size: 12px; font-weight: 600; color: #A9B4CC">xatolardan</span>
+      </div>
+      <div style="position: relative; height: 0; border-top: 2px dashed #34466B; margin: 0 16px">
+        <span aria-hidden="true" style="position: absolute; left: -28px; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: #0F1A2E; border: 1px solid #2A3958"></span>
+        <span aria-hidden="true" style="position: absolute; right: -28px; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: #0F1A2E; border: 1px solid #2A3958"></span>
+      </div>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; padding: 24px 22px; text-align: center">
+        <span style="font-size: 13px; color: #A9B4CC; font-weight: 600">Savol</span>
+        <h1 style="margin: 0; font-size: 26px; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance">Qorinchaning diastolik to'lishi oshsa, keyingi qisqarish kuchi nima bo'ladi?</h1>
+      </div>
+      <button style="margin: 0 16px 16px; height: 46px; border-radius: 12px; border: 1px dashed #4A5F8C; background: transparent; color: #C9D2E6; font-family: inherit; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 8px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C9D2E6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0115.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg>
+        Javobni ko'rish uchun aylantiring
+      </button>
+    </section>
+  </main>
+
+  <div style="flex-shrink: 0; padding: 10px 12px 16px; background: #132038; border-top: 1px solid #22314F; display: flex; gap: 8px">
+    <button style="flex-grow: 1; flex-basis: 0; height: 50px; border-radius: 12px; border: 1.5px solid #E26B61; background: transparent; color: #FFB4AC; font-family: inherit; font-weight: 700; font-size: 15px">Yana ko'rsat</button>
+    <button style="flex-grow: 1; flex-basis: 0; height: 50px; border-radius: 12px; border: 0; background: #3D63F5; color: #FFFFFF; font-family: inherit; font-weight: 700; font-size: 15px">Bilaman</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

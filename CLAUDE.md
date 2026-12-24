@@ -1,41 +1,47 @@
-# QUIZGEN — Claude Code uchun loyiha qoidalari
+# QUIZGEN
 
-## Loyiha
-O'zbekiston OTM talabalari uchun HEMIS test platformasi: veb + Telegram Mini App + Telegram bot.
-Joriy vazifalar ro'yxati: `docs/TZ_V4.md`. Tarix va qarorlar: `docs/DECISIONS.md`, `docs/PROGRESS.md`.
+HEMIS test fayllarini imtihonga aylantiruvchi platforma: sayt, Telegram bot, Mini App. Foydalanuvchilar: O'zbekiston OTM talabalari.
+
+- Topshiriq: `docs/TZ_V5.md` (joriy). Bosqichma-bosqich, tartib bilan.
+- Dizayn: `docs/design/README.md`. Ekran yozishdan oldin uning PNG faylini oching.
+- Tarix: `docs/DECISIONS.md`, `docs/PROGRESS.md`. `TZ_FULL.md` va `TZ_V4.md` eski, zid kelsa V5 to'g'ri.
 
 ## Stek
-- Frontend: React 19, Vite 6, Tailwind v4, react-router 7 (`src/pages`, `src/components`, `src/tma`)
-- Backend: Node 22, Express 4, TypeScript (`server.ts`, `src/services`, `src/lib`)
-- DB: `node:sqlite` (WAL), fayl `data/quizgen.db`. ORM yo'q, so'rovlar `src/lib/db.ts`da
-- AI: Gemini (`src/services/ai.service.ts` orqali). Bot: long polling (`src/services/telegram-bot.ts`)
+
+React 19, Vite 6, Tailwind v4, react-router 7 · Node 22, Express 4, TypeScript · `node:sqlite` (WAL), ORM yo'q, so'rovlar `src/lib/db.ts`da · Gemini · bot long polling.
 
 ## Buyruqlar
-- Dev: `npm run dev` (http://localhost:3000, TMA mock uchun `?tma=mock`)
-- Tiplar: `npm run lint`
-- Testlar: `npx tsx --test --test-concurrency=1 tests/*.test.ts`
-- Build + smoke: `npm run build && npm start`
 
-## Cheklovlar
-- Production: 1 vCPU / 1 GB RAM. Og'ir kutubxona, Redis, Postgres, qo'shimcha jarayonlar yo'q.
-- CPU'ni band qiladigan ish (fayl parse) faqat worker thread'da.
-- Birinchi yuklanadigan JS ≤ 90 KB gzip. Yangi sahifalar `React.lazy` bilan.
-- UI matnlari o'zbek (lotin) tilida.
+```
+npm run dev
+npm run lint
+npx tsx --test --test-concurrency=1 tests/*.test.ts
+npm run build && npm start
+```
 
-## Xavfsizlik (buzilmasin)
-- `userId` faqat `req.user.uid`dan olinadi, hech qachon so'rov tanasidan emas.
-- Imtihon rejimida `correctAnswer` klientga yuborilmaydi; ball faqat serverda hisoblanadi.
-- TMA `initData` serverda HMAC bilan tekshiriladi. To'lovlarni yakunlash idempotent.
-- Bot xabarlaridagi foydalanuvchi matni `escapeHtml` orqali o'tadi.
+`m10` testlarining production qismi `dist/` bo'lsagina ishlaydi: avval build, keyin test.
 
-## Telegram Mini App qoidalari
-- `window.Telegram.WebApp`ga to'g'ridan-to'g'ri murojaat qilmang, faqat `src/tma/` hook'lari orqali.
-- Har bir `onClick`/`onEvent` uchun unmount'da `offClick`/`offEvent` bo'lishi shart.
-- Yangi API'lardan oldin `isVersionAtLeast` tekshiruvi; eski klientda jim degradatsiya.
-- Ranglar `--tg-*` CSS o'zgaruvchilari orqali; hex ranglarni qattiq yozmang.
-- Balandlik uchun `h-screen` emas, `--tg-viewport-stable-height`; pastki/ustki bo'shliq uchun safe-area o'zgaruvchilari.
+## Buzilmaydigan qoidalar
 
-## Ish uslubi
-- Har bir bosqich alohida branch, kichik commit'lar. Bosqich oxirida lint + test + build.
-- Qarorlar `docs/DECISIONS.md`ga, holat `docs/PROGRESS.md`ga.
-- Ma'lumot o'chiruvchi migratsiya, narx/limit o'zgarishi yoki pullik xizmat qo'shishdan oldin egasidan so'rang.
+- Ball faqat serverda. Imtihon tugamaguncha `correctAnswer` hech qanday javobda chiqmaydi.
+- Foydalanuvchi `req.user.uid`dan olinadi, so'rov tanasidan emas. Har bir `:id` yo'lida egalik tekshiriladi.
+- Maxfiy kalit uchun zaxira qiymat yozilmaydi (`process.env.X || 'test_key'` taqiqlangan). Kalit yo'q bo'lsa, funksiya o'chiq.
+- Limit va narx faqat `entitlements.ts` va tarif jadvalidan. Interfeys matniga son yozilmaydi.
+- Botga chiqadigan foydalanuvchi matni `escapeHtml`dan o'tadi.
+- To'lovni yakunlash idempotent.
+
+## Muhit
+
+Production 1 vCPU, 1 GB RAM. Og'ir ish worker thread'da. Yangi runtime paket faqat egasi ruxsati bilan.
+
+## Interfeys
+
+- Hex rang emas, token klasslari (`bg-paper`, `text-ink-2`). Blur, gradient va emoji yo'q.
+- `h-screen` emas, `min-h-app`. Chetlar uchun `pt-safe`, `pb-safe`.
+- Sahifalar `React.lazy` bilan. Landing JS ≤ 110 KB gzip.
+- `window.Telegram.WebApp` faqat `src/tma/` ichida. Har `onClick` uchun `offClick`.
+- Matn o'zbekcha, lotin. Qisqa gap, "siz", va'dasiz: "cheksiz", "100%", "mutlaqo" ishlatilmaydi.
+
+## Ish tartibi
+
+Bosqich = branch. Oxirida lint, test, build, so'ng to'xtab hisobot. Testni o'tkazish uchun testni o'zgartirmang. Ma'lumot o'chirish, narx yoki limitni o'zgartirish, pullik xizmat qo'shishdan oldin so'rang.

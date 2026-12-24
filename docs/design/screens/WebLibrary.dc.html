@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>QUIZGEN — kutubxona</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2448D8}a:hover{color:#16308F}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2448D8;outline-offset:2px}
+input::placeholder{color:#5B6478}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; font-family: Onest, system-ui, sans-serif; color: #14213D; background: #FFFFFF; font-size: 16px; line-height: 1.5">
+
+  <header style="max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); box-sizing: border-box; min-height: 84px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px">
+    <a href="WebLanding.dc.html" style="display: flex; align-items: center; gap: 11px; text-decoration: none; color: #14213D"><span aria-hidden="true" style="width: 40px; height: 40px; border-radius: 12px; background: #14213D; color: #FFD23F; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px">Q</span><span style="font-weight: 800; font-size: 20px">QUIZGEN</span></a>
+    <nav aria-label="Asosiy" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; font-weight: 600"><a href="WebLibrary.dc.html" aria-current="page" style="text-decoration: none; color: #14213D; padding: 10px 0; box-shadow: inset 0 -3px 0 #FFD23F">Kutubxona</a><a href="WebPricing.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Tariflar</a><a href="WebHome.dc.html" style="text-decoration: none; color: #14213D; padding: 10px 0">Kirish</a></nav>
+  </header>
+
+  <main style="max-width: 1240px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 64px; box-sizing: border-box">
+    <h1 style="margin: 0; max-width: 900px; font-size: clamp(36px, 5vw, 68px); font-weight: 800; line-height: 1.04; letter-spacing: -0.032em; text-wrap: balance">Balki kimdir allaqachon yuklagandir</h1>
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px">
+      <div style="flex: 1 1 320px; position: relative">
+        <label for="q" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Fan yoki test nomi</label>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2.3" stroke-linecap="round" aria-hidden="true" style="position: absolute; left: 20px; top: 20px"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5L16.2 16.2"/></svg>
+        <input id="q" type="search" value="{{query}}" onChange="{{onQuery}}" placeholder="Fan yoki test nomi, masalan: falsafa" style="width: 100%; box-sizing: border-box; height: 64px; padding: 0 20px 0 58px; border-radius: 16px; border: 2px solid #14213D; background: #FFFFFF; color: #14213D; font-family: inherit; font-size: 19px">
+      </div>
+      <div style="flex: 0 1 230px">
+        <label for="sort" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Saralash</label>
+        <select id="sort" value="{{sort}}" onChange="{{onSort}}" style="width: 100%; min-width: 210px; height: 64px; padding: 0 18px; border-radius: 16px; border: 2px solid #CDD5E5; background: #FFFFFF; color: #14213D; font-family: inherit; font-size: 17px; font-weight: 600"><option value="popular">Ko'p yechilgan</option><option value="big">Savoli ko'p</option><option value="az">Alifbo bo'yicha</option></select>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 36px 56px; margin-top: 40px">
+      <div role="group" aria-label="Fanlar" style="flex: 1 1 290px; max-width: 420px; box-sizing: border-box; padding: 12px; border-radius: 18px; background: #14213D; display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{drawers}}" as="d" hint-placeholder-count="8">
+          <button onClick="{{d.open}}" aria-pressed="{{d.on}}" style="{{d.style}}">
+            <span style="background: #FFFFFF; border: 1.5px solid #14213D; border-radius: 6px; padding: 5px 12px; font-weight: 700; font-size: 16px; line-height: 1.25; text-align: left; justify-self: start">{{d.name}}</span>
+            <span aria-hidden="true" style="height: 9px; border-radius: 5px; background: #14213D"></span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 17px; text-align: right">{{d.count}}</span>
+          </button>
+        </sc-for>
+      </div>
+
+      <section style="flex: 999 1 520px; min-width: 0">
+        <h2 aria-live="polite" style="margin: 0 0 18px; font-size: 22px; font-weight: 800; letter-spacing: -0.01em">{{heading}}</h2>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px">
+          <sc-for list="{{items}}" as="it" hint-placeholder-count="6">
+            <article style="background: #FFFFFF; border: 1px solid #C3CDE0; border-radius: 6px; box-shadow: 0 1px 0 #C3CDE0, 4px 5px 0 -1px #FFFFFF, 4px 5px 0 0 #C3CDE0; display: flex; flex-direction: column">
+              <div style="padding: 18px 20px 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; border-bottom: 1.5px solid #E08A82"><h3 style="margin: 0; font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance">{{it.title}}</h3><span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 16px; flex-shrink: 0">{{it.n}} savol</span></div>
+              <div style="padding: 12px 20px 16px; display: flex; flex-direction: column; gap: 12px; flex-grow: 1; justify-content: space-between">
+                <span style="color: #4A5368">{{it.cat}}, {{it.done}} marta yechilgan</span>
+                <div style="display: flex; align-items: center; gap: 8px"><a href="WebQuiz.dc.html" style="flex: 1 1 auto; min-height: 46px; border-radius: 12px; background: #2448D8; color: #FFFFFF; text-decoration: none; display: flex; align-items: center; justify-content: center; font-weight: 700">Yechish</a><button onClick="{{it.save}}" aria-pressed="{{it.saved}}" style="{{it.saveStyle}}">{{it.saveLabel}}</button></div>
+              </div>
+            </article>
+          </sc-for>
+        </div>
+        <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+          <div style="border: 2px dashed #8FA3DB; border-radius: 18px; padding: 34px 30px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px"><div style="font-size: 19px; line-height: 1.45"><b>Bunday test hali yo'q.</b><br>Faylingiz bo'lsa, yuklang, guruhdoshlaringizga ham asqotadi.</div><a href="WebReview.dc.html" style="min-height: 50px; padding: 0 24px; border-radius: 12px; background: #2448D8; color: #FFFFFF; text-decoration: none; display: flex; align-items: center; font-weight: 700">Fayl yuklash</a></div>
+        </sc-if>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1060}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { q: '', cat: 'Tibbiyot', sort: 'popular', saved: { 2: true } };
+  }
+  renderVals() {
+    const { q, cat, sort, saved } = this.state;
+    const all = [
+      [1, 'Fiziologiya, yakuniy', 'Tibbiyot', 412, 318], [2, "Anatomiya: suyak va bo'g'imlar", 'Tibbiyot', 180, 264], [3, 'Biokimyo, oraliq', 'Tibbiyot', 120, 97], [4, 'Gistologiya', 'Tibbiyot', 95, 61],
+      [16, 'Mikrobiologiya, yakuniy', 'Tibbiyot', 240, 143], [17, 'Farmakologiya, oraliq', 'Tibbiyot', 150, 88],
+      [5, 'Davlat va huquq nazariyasi', 'Huquq', 150, 176], [6, 'Konstitutsiyaviy huquq', 'Huquq', 110, 82],
+      [7, 'Mikroiqtisodiyot', 'Iqtisodiyot', 140, 121], [8, 'Buxgalteriya hisobi', 'Iqtisodiyot', 200, 154],
+      [9, "Ma'lumotlar bazasi", 'Axborot texnologiyalari', 90, 133], [10, 'Kompyuter tarmoqlari', 'Axborot texnologiyalari', 130, 109],
+      [11, 'Lotin tili', 'Tillar', 96, 205], [12, 'Ingliz tili, B2', 'Tillar', 160, 187],
+      [13, 'Oliy matematika, 1-semestr', 'Aniq fanlar', 100, 142],
+      [14, 'Falsafa', 'Ijtimoiy fanlar', 170, 221], [15, "O'zbekiston tarixi", 'Ijtimoiy fanlar', 220, 239]
+    ].map(([id, title, c, n, done]) => ({ id, title, cat: c, n, done }));
+    const norm = (s) => s.toLowerCase().replace(/[ʻʼ‘’`]/g, "'");
+    const found = all.filter((t) => norm(t.title + ' ' + t.cat).includes(norm(q.trim())));
+    const cats = ['Barchasi', 'Tibbiyot', 'Huquq', 'Iqtisodiyot', 'Axborot texnologiyalari', 'Tillar', 'Aniq fanlar', 'Ijtimoiy fanlar'];
+    const inCat = (t, c) => c === 'Barchasi' || t.cat === c;
+    const drawers = cats.map((name) => {
+      const on = name === cat;
+      return {
+        name, on, count: found.filter((t) => inCat(t, name)).length, open: () => this.setState({ cat: name }),
+        style: 'min-height: 62px; width: 100%; box-sizing: border-box; padding: 0 18px 0 14px; border: 0; border-radius: 10px; display: grid; grid-template-columns: minmax(0, 1fr) 36px 30px; align-items: center; gap: 14px; font-family: inherit; color: #14213D; cursor: pointer; '
+          + (on ? 'background: #FFD23F; position: relative; left: 26px; box-shadow: 0 10px 22px -8px rgba(20,33,61,0.6);' : 'background: #BECCEB;')
+      };
+    });
+    const by = { popular: (a, b) => b.done - a.done, big: (a, b) => b.n - a.n, az: (a, b) => a.title.localeCompare(b.title) };
+    const list = found.filter((t) => inCat(t, cat)).sort(by[sort]);
+    const items = list.map((t) => {
+      const s = !!saved[t.id];
+      return {
+        ...t, saved: s, saveLabel: s ? 'Saqlangan' : 'Saqlash',
+        saveStyle: 'min-height: 46px; padding: 0 16px; border-radius: 12px; font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer; color: #14213D; ' + (s ? 'background: #FFE68A; border: 1.5px solid #FFE68A;' : 'background: #FFFFFF; border: 1.5px solid #B9C5DE;'),
+        save: () => this.setState((st) => ({ saved: { ...st.saved, [t.id]: !st.saved[t.id] } }))
+      };
+    });
+    return {
+      query: q, sort, drawers, items, empty: items.length === 0,
+      heading: (cat === 'Barchasi' ? 'Barcha fanlar' : cat) + ': ' + items.length + ' ta test',
+      onQuery: (e) => { const v = e.target.value; this.setState((s) => ({ q: v, cat: v.trim() && !s.q.trim() ? 'Barchasi' : s.cat })); },
+      onSort: (e) => this.setState({ sort: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
