@@ -10,7 +10,7 @@ import { Button } from './ui/Button';
 /** Bosh sahifa va kirish sahifasining mehmon uchun o'z sarlavhasi bor */
 const OWN_HEADER = /^\/(login)?$/;
 /** O'z sarlavhasi bor sahifalar: diqqat chalg'imasligi uchun menyular ko'rinmaydi */
-export const FOCUS_PAGES = /^\/(review|quiz|mistakes)(\/|$)/;
+export const FOCUS_PAGES = /^\/(review|quiz|mistakes|flashcards)(\/|$)/;
 export const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
 
 function NavLink({ to, className, children }: { to: string; className?: string; children: string }) {
