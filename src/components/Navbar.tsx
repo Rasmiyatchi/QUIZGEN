@@ -24,21 +24,6 @@ function NavLink({ to, className, children }: { to: string; className?: string; 
   );
 }
 
-function LangSwitch() {
-  const { lang, setLang, t } = useI18n();
-  return (
-    <button
-      type="button"
-      onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')}
-      aria-label={t('lang.switch')}
-      title={t('lang.switch')}
-      className="size-11 shrink-0 rounded-xl text-sm font-bold text-ink-3 hover:bg-pen-soft hover:text-ink"
-    >
-      {lang === 'uz' ? 'RU' : 'UZ'}
-    </button>
-  );
-}
-
 export default function Navbar() {
   const { user, loading, subscription, logout } = useAuth();
   const { t } = useI18n();
@@ -82,7 +67,6 @@ export default function Navbar() {
                 <span className="max-lg:hidden">Admin</span>
               </Link>
             )}
-            <LangSwitch />
             <span className="max-md:hidden"><Button to="/create" size="sm">{t('nav.create')}</Button></span>
             <Link to="/profile" title={user.displayName || t('nav.profile')} aria-label={t('nav.profile')} className="flex size-11 shrink-0 items-center justify-center rounded-full">
               {user.photoURL

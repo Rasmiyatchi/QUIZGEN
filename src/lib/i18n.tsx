@@ -1,5 +1,3 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-
 export type Lang = 'uz' | 'ru';
 
 /** Lug'at. Kalit topilmasa uz ga, u ham bo'lmasa kalitning o'ziga qaytadi. {n} kabi o'rinbosarlar qo'llab-quvvatlanadi. */
@@ -27,13 +25,8 @@ const DICT: Record<Lang, Record<string, string>> = {
     'cards.more': 'Yana sessiya', 'cards.empty': "Hozircha takrorlanadigan karta yo'q", 'cards.answer': "TO'G'RI JAVOB", 'cards.question': 'SAVOL',
     'editor.title': 'Test muharriri', 'editor.saving': 'Saqlanmoqda…', 'editor.saved': 'Saqlandi', 'editor.unsaved': "Saqlanmagan o'zgarishlar", 'editor.error': 'Saqlashda xatolik — qayta uriniladi',
     'export.title': 'Eksport', 'export.done': 'Fayl tayyor',
-    'landing.badge': 'HEMIS va AI Test Platformasi', 'landing.h1a': 'HEMIS testlarini', 'landing.h1b': 'soniyalarda', 'landing.h1c': 'onlayn testga aylantiring',
-    'landing.sub': "O'qituvchi bergan Word faylini yuklang — uni imtihon ko'rinishida yeching va xatolaringizni ko'ring.",
-    'landing.cta': 'Telegram orqali boshlash', 'landing.library': 'Ommaviy Kutubxona', 'landing.login': 'Kirish', 'landing.plans': 'Tariflar',
-    'landing.s1': 'Faylni yuklang', 'landing.s1d': 'HEMIS Word (.docx) yoki (.txt) faylini saytga yoki Telegram botga tashlang.',
-    'landing.s2': 'Testga aylantiring', 'landing.s2d': "Aqlli parser to'g'ri kalitlarni avtomatik aniqlab, interaktiv imtihon tuzadi.",
-    'landing.s3': "Yeching va o'rganing", 'landing.s3d': "O'rganish yoki imtihon rejimida yeching, faqat xatolar ustida qayta mashq qiling.",
-    'lang.switch': 'Til', 'login.error': 'Telegram orqali kirishda xatolik', 'toast.paywall': 'Bu imkoniyat Pro tarifida',
+    'landing.login': 'Kirish',
+    'login.error': 'Telegram orqali kirishda xatolik', 'toast.paywall': 'Bu imkoniyat Pro tarifida',
   },
   ru: {
     'common.back': 'Назад', 'common.next': 'Далее', 'common.save': 'Сохранить', 'common.cancel': 'Отмена', 'common.publish': 'Опубликовать',
@@ -58,26 +51,10 @@ const DICT: Record<Lang, Record<string, string>> = {
     'cards.more': 'Ещё сессия', 'cards.empty': 'Пока нет карточек для повторения', 'cards.answer': 'ПРАВИЛЬНЫЙ ОТВЕТ', 'cards.question': 'ВОПРОС',
     'editor.title': 'Редактор теста', 'editor.saving': 'Сохранение…', 'editor.saved': 'Сохранено', 'editor.unsaved': 'Есть несохранённые изменения', 'editor.error': 'Ошибка сохранения — повторим',
     'export.title': 'Экспорт', 'export.done': 'Файл готов',
-    'landing.badge': 'Платформа тестов HEMIS и AI', 'landing.h1a': 'Превращайте тесты HEMIS', 'landing.h1b': 'за секунды', 'landing.h1c': 'в онлайн-тест',
-    'landing.sub': 'Загрузите Word-файл от преподавателя — решайте его как экзамен и смотрите свои ошибки.',
-    'landing.cta': 'Начать через Telegram', 'landing.library': 'Публичная библиотека', 'landing.login': 'Войти', 'landing.plans': 'Тарифы',
-    'landing.s1': 'Загрузите файл', 'landing.s1d': 'Отправьте Word (.docx) или (.txt) файл HEMIS на сайт или в Telegram-бот.',
-    'landing.s2': 'Превратите в тест', 'landing.s2d': 'Умный парсер сам находит правильные ответы и собирает интерактивный экзамен.',
-    'landing.s3': 'Решайте и учитесь', 'landing.s3d': 'Решайте в режиме обучения или экзамена, тренируйте только ошибки.',
-    'lang.switch': 'Язык', 'login.error': 'Ошибка входа через Telegram', 'toast.paywall': 'Эта возможность — в тарифе Про',
+    'landing.login': 'Войти',
+    'login.error': 'Ошибка входа через Telegram', 'toast.paywall': 'Эта возможность — в тарифе Про',
   },
 };
-
-export function detectLang(): Lang {
-  try {
-    const saved = localStorage.getItem('lang');
-    if (saved === 'uz' || saved === 'ru') return saved;
-  } catch { /* localStorage yo'q */ }
-  const tg = (window as any).Telegram?.WebApp?.initDataUnsafe?.user?.language_code as string | undefined;
-  const nav = (typeof navigator !== 'undefined' ? navigator.language : '') || '';
-  const code = (tg || nav).toLowerCase();
-  return code.startsWith('ru') ? 'ru' : 'uz';
-}
 
 export function translate(lang: Lang, key: string, vars?: Record<string, string | number>): string {
   let s = DICT[lang][key] ?? DICT.uz[key] ?? key;
@@ -85,19 +62,7 @@ export function translate(lang: Lang, key: string, vars?: Record<string, string 
   return s;
 }
 
-interface I18nApi { lang: Lang; setLang: (l: Lang) => void; t: (key: string, vars?: Record<string, string | number>) => string }
-const I18nContext = createContext<I18nApi>({ lang: 'uz', setLang: () => {}, t: (k) => k });
-
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => detectLang());
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    try { localStorage.setItem('lang', l); } catch { /* ignore */ }
-  }, []);
-  const value = useMemo<I18nApi>(() => ({ lang, setLang, t: (k, v) => translate(lang, k, v) }), [lang, setLang]);
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
-}
-
-export const useI18n = () => useContext(I18nContext);
+// F5: interfeys faqat o'zbekcha (DEC-025). Ruscha lug'at saqlangan, lekin tanlanmaydi: matnlarning yarmi unda yo'q edi.
+const UZ = { t: (key: string, vars?: Record<string, string | number>) => translate('uz', key, vars) };
+export const useI18n = () => UZ;
 export const dictionaries = DICT;

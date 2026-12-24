@@ -28,8 +28,8 @@ function previewMs(box: number, grade: Grade): number {
   const nb = grade === 'again' ? 0 : grade === 'good' ? Math.min(5, box + 1) : grade === 'easy' ? Math.min(5, box + 2) : box;
   return grade === 'hard' ? Math.max(5 * MIN, BOX_MS[nb] / 2) : BOX_MS[nb];
 }
-function fmt(ms: number, lang: 'uz' | 'ru'): string {
-  const u = lang === 'ru' ? { m: 'мин', h: 'ч', d: 'дн' } : { m: 'daq', h: 'soat', d: 'kun' };
+function fmt(ms: number): string {
+  const u = { m: 'daq', h: 'soat', d: 'kun' };
   if (ms < 60 * MIN) return `${Math.max(1, Math.round(ms / MIN))} ${u.m}`;
   if (ms < DAY) return `${Math.round(ms / (60 * MIN))} ${u.h}`;
   return `${Math.round(ms / DAY)} ${u.d}`;
@@ -39,7 +39,7 @@ export default function Flashcards() {
   const { quizId } = useParams();
   const navigate = useNavigate();
   const { authFetch } = useAuth();
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
 
   const [title, setTitle] = useState('');
@@ -160,7 +160,7 @@ export default function Flashcards() {
         <div className="bg-paper border rounded-card p-10 text-center border-line">
           <Layers className="w-10 h-10 text-green mx-auto mb-4" />
           <h3 className="text-xl font-extrabold text-ink mb-2">{cards.length === 0 ? t('cards.empty') : t('cards.done')}</h3>
-          {stats?.nextDueAt && <p className="text-base text-ink-3 mb-5">{t('cards.next', { when: fmt(Math.max(0, stats.nextDueAt - Date.now()), lang) })}</p>}
+          {stats?.nextDueAt && <p className="text-base text-ink-3 mb-5">{t('cards.next', { when: fmt(Math.max(0, stats.nextDueAt - Date.now())) })}</p>}
           <button onClick={load} className="inline-flex items-center gap-2 px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen text-sm font-bold min-h-11">
             <RefreshCw className="w-4 h-4" /> {t('cards.more')}
           </button>
@@ -204,7 +204,7 @@ export default function Flashcards() {
             ] as [Grade, string][]).map(([g, cls], i) => (
               <button key={g} disabled={!flipped || busy} onClick={() => grade(g)} className={cn('py-3 rounded-btn font-bold text-sm flex flex-col items-center gap-0.5 transition-colors disabled:opacity-60', cls)}>
                 <span>{t(`cards.${g}`)}</span>
-                <span className="text-sm font-bold ">{fmt(previewMs(card.box, g), lang)} · {i + 1}</span>
+                <span className="text-sm font-bold ">{fmt(previewMs(card.box, g))} · {i + 1}</span>
               </button>
             ))}
           </div>

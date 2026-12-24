@@ -8,7 +8,6 @@ import BottomNav from './components/BottomNav';
 import PageLoading from './components/PageLoading';
 import { initTMA } from './lib/telegram-tma';
 import { applyTelegramTheme, useTelegramBackButton } from './lib/tma-hooks';
-import { I18nProvider } from './lib/i18n';
 import { lazyPage } from './lib/lazy-page';
 import { loginPath } from './lib/return-to';
 import { startParamToPath } from '../shared/start-param';
@@ -132,24 +131,22 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <I18nProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <BrowserRouter>
-              <StartParamRedirect />
-              <TmaChrome />
-              <ScrollToTop />
-              <div className="flex min-h-app flex-col overflow-x-clip">
-                <Navbar />
-                <main className="w-full flex-1">
-                  <Pages />
-                </main>
-                <BottomNav />
-              </div>
-            </BrowserRouter>
-          </AuthProvider>
-        </ToastProvider>
-      </I18nProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <StartParamRedirect />
+            <TmaChrome />
+            <ScrollToTop />
+            <div className="flex min-h-app flex-col overflow-x-clip">
+              <Navbar />
+              <main className="w-full flex-1">
+                <Pages />
+              </main>
+              <BottomNav />
+            </div>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 }
