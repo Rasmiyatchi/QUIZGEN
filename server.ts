@@ -30,7 +30,6 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 import { z } from 'zod';
 
-import { parseHemisQuiz } from './src/lib/hemis-parser.ts';
 import { verifyTelegramWidgetAuth, verifyTelegramWebAppData } from './src/lib/telegram-auth.ts';
 import { 
   initDatabase, 
@@ -87,8 +86,11 @@ import {
   banUser,
   unbanUser,
   bulkGrantSubscriptions,
-  createBroadcast,
   getBroadcasts,
+  recoverBroadcasts,
+  getReviewQuestions,
+  setReviewAnswer,
+  setQuizVisibility,
   getReportedQuizzes,
   resolveReport,
   featureQuiz,
@@ -152,6 +154,7 @@ import { env, parseTrustProxy } from './src/lib/env.ts';
 import { pingDatabase, closeDatabase } from './src/lib/db.ts';
 import { FileParseError, closeParsePool, parsePoolStats } from './src/lib/file-parse.ts';
 import { mountSpa, resolveDistPath } from './src/lib/spa.ts';
+import { mountSeo } from './src/lib/seo.ts';
 import { createShutdown } from './src/lib/shutdown.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
@@ -159,7 +162,9 @@ import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
-import { enqueueAiJob, getAiJob, recoverAiJobs } from './src/services/ai-jobs.ts';
+import { enqueueAiJob, getAiJob, publicJobError, recoverAiJobs } from './src/services/ai-jobs.ts';
+import { AI_FAILED_MESSAGE } from './src/services/ai-generator.ts';
+import { BROADCAST_MAX_LENGTH, startBroadcast, stopBroadcast } from './src/services/broadcast.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
@@ -185,7 +190,9 @@ const upload = multer({
 /** Fayl bilan ishlovchi marshrutlar uchun: FileParseError (429 navbat to'la, 422 timeout, 400 yaroqsiz) → mos status */
 function sendFileError(res: express.Response, err: any, fallbackStatus: number) {
   if (err instanceof FileParseError) return res.status(err.status).json({ error: err.message, code: err.code });
-  return res.status(fallbackStatus).json({ error: err?.message || "Faylni qayta ishlashda xatolik yuz berdi." });
+  // Kutubxona yoki Gemini xatosining matni odamga chiqmaydi, faqat logga
+  console.error('[File]', err?.stack || err);
+  return res.status(fallbackStatus).json({ error: "Faylni qayta ishlab bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
 }
 
 // === SERVER ISHGA TUSHIRISH ===
@@ -194,6 +201,8 @@ async function startServer() {
   initDatabase();
   const recovered = recoverAiJobs();
   if (recovered) console.log(`Yarim qolgan ${recovered} ta AI vazifasi bekor qilindi, kvota qaytarildi.`);
+  const cutBroadcasts = recoverBroadcasts();
+  if (cutBroadcasts) console.warn(`${cutBroadcasts} ta xabarnoma server o'chgani uchun oxirigacha yuborilmagan (admin panelda "to'xtagan").`);
 
   const app = express();
   // F0.3 — nginx orqasida haqiqiy klient IP (rate-limit har foydalanuvchiga alohida bo'lishi uchun)
@@ -937,16 +946,17 @@ async function startServer() {
       }
 
       // 1-QADAM: HEMIS formatini tekshirish (bepul, auth talab qilmaydi)
-      const hemisResult = parseHemisQuiz(text); // faqat to'g'ri javobi aniq savollar (needsReview tashlanadi)
-      if (hemisResult.isHemis && hemisResult.questions.length > 0) {
+      const draft = QuizCreationService.draftFromText(text);
+      if (draft.success) {
         // S10: HEMIS da to'g'ri javoblar ichki indeks sifatida qaytariladi (ular zararli emas chunki HEMIS format ochiq)
         return res.json({
-          questions: hemisResult.questions,
+          questions: draft.questions,
+          review: draft.review, // javobi noaniq savollar: egasi belgilaydi
           source: 'hemis',
-          formatType: hemisResult.formatType,
-          total: hemisResult.questions.length,
+          formatType: draft.report.formatType,
+          total: draft.questions.length,
           title: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ""), 200),
-          message: `HEMIS shabloni muvaffaqiyatli aniqlandi! ${hemisResult.questions.length} ta savol sun'iy intellektsiz, 100% aniqlik bilan testga aylantirildi.`
+          message: `${draft.questions.length} ta savol o'qildi.` + (draft.review.length ? ` ${draft.review.length} ta savolda javob aniqlanmadi.` : '')
         });
       }
 
@@ -976,8 +986,9 @@ async function startServer() {
 
       if (!geminiAi) {
         refundQuotaOnFailure?.();
+        console.warn("[AI] GEMINI_API_KEY yo'q: erkin matndan test tuzilmadi");
         return res.status(400).json({
-          error: "Hujjatda HEMIS formati aniqlanmadi. Erkin matndan test tuzish uchun GEMINI_API_KEY talab qilinadi."
+          error: "Bu faylda HEMIS test shabloni topilmadi. Erkin matndan test tuzish hozircha o'chiq."
         });
       }
 
@@ -1046,7 +1057,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         userId: req.user!.uid,
         title: req.body?.title,
         timeLimitMinutes: req.body?.timeLimitMinutes ? parseInt(req.body.timeLimitMinutes) : undefined,
-        visibility: visibilitySchema.safeParse(req.body?.visibility).success ? req.body.visibility : 'private',
+        visibility: visibilitySchema.safeParse(req.body?.visibility).data,
         category: typeof req.body?.category === 'string' ? req.body.category.slice(0, 60) : undefined
       });
       if (!result.success) {
@@ -1064,9 +1075,13 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   const draftQuestionSchema = z.object({
     question: z.string().trim().min(1).max(2000),
     options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6),
-    correctAnswer: z.number().int().min(0).max(5),
+    correctAnswer: z.number().int().min(-1).max(5),
     explanation: z.string().max(2000).optional().nullable(),
-  }).refine((q) => q.correctAnswer < q.options.length, { message: "correctAnswer variantlar ichida bo'lishi kerak", path: ['correctAnswer'] });
+    // Javobi hali belgilanmagan savol: saqlanadi, lekin egasi belgilaguncha urinishga kirmaydi
+    needsReview: z.boolean().optional(),
+    reviewReason: z.enum(['none', 'multiple']).optional(),
+    sourceText: z.string().max(4000).optional(),
+  }).refine((q) => q.needsReview || (q.correctAnswer >= 0 && q.correctAnswer < q.options.length), { message: "correctAnswer variantlar ichida bo'lishi kerak", path: ['correctAnswer'] });
   const publishMeta = {
     title: z.string().trim().min(1).max(200).optional(),
     category: z.string().trim().min(1).max(60).optional(),
@@ -1092,7 +1107,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         title,
         category,
         timeLimitMinutes,
-        visibility: visibility || 'private'
+        visibility
       });
       if (!result.success) {
         if (/limit/i.test(result.message || '')) return quizLimitResponse(res, result.message);
@@ -1108,7 +1123,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.post('/api/drafts/text', requireAuth, validateBody(z.object({ text: z.string().trim().min(10).max(2_000_000) })), (req, res) => {
     const d = QuizCreationService.draftFromText(req.body.text);
     if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
-    res.json({ success: true, questions: d.questions, report: { ...d.report, questions: undefined } });
+    res.json({ success: true, questions: d.questions, review: d.review, report: { ...d.report, questions: undefined } });
   });
   app.post('/api/drafts/file', requireAuth, upload.single('file'), async (req, res) => {
     try {
@@ -1118,6 +1133,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       res.json({
         success: true,
         questions: d.questions,
+        review: d.review,
         suggestedTitle: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ''), 200),
         report: { ...d.report, questions: undefined }
       });
@@ -1146,7 +1162,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       }
       res.json({ success: true, quiz: result.quiz, remainingQuota: result.remainingQuota });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      console.error('[AI]', err?.stack || err);
+      res.status(500).json({ error: AI_FAILED_MESSAGE });
     }
   });
 
@@ -1167,7 +1184,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.get('/api/ai/jobs/:id', requireAuth, (req, res) => {
     const job = getAiJob(req.params.id, req.user!.uid);
     if (!job) return res.status(404).json({ error: 'Vazifa topilmadi.' });
-    res.json({ success: true, job: { id: job.id, status: job.status, questions: job.questions, dropped: job.dropped, error: job.error } });
+    res.json({ success: true, job: { id: job.id, status: job.status, questions: job.questions, dropped: job.dropped, error: publicJobError(job) } });
   });
 
   // 4.4. Qo'lda savolma-savol test yaratish
@@ -1180,7 +1197,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         title: b.title,
         category: b.category || b.subject,
         timeLimitMinutes: b.timeLimitMinutes,
-        visibility: b.visibility || 'private',
+        visibility: b.visibility,
         questions: b.questions as any,
         sourceType: b.sourceType || 'manual'
       });
@@ -1214,9 +1231,38 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     if (b.title !== undefined) db.prepare('UPDATE quizzes SET title = ? WHERE id = ?').run(b.title, quiz.id);
     if (b.category !== undefined) db.prepare('UPDATE quizzes SET category = ?, subject = ? WHERE id = ?').run(b.category, b.category, quiz.id);
     if (b.timeLimitMinutes !== undefined) db.prepare('UPDATE quizzes SET time_limit_minutes = ? WHERE id = ?').run(b.timeLimitMinutes, quiz.id);
-    if (b.visibility !== undefined) db.prepare('UPDATE quizzes SET visibility = ?, is_public = ? WHERE id = ?').run(b.visibility, b.visibility === 'public' ? 1 : 0, quiz.id);
+    if (b.visibility !== undefined) setQuizVisibility(quiz.id, b.visibility);
     addAuditLog(req.user!.uid, 'quiz_settings', 'quiz', quiz.id, b);
     res.json({ success: true, quiz: getQuiz(quiz.id) });
+  });
+
+  // Javobi noaniq savollar: faqat test egasi ko'radi va belgilaydi. Muharrir (Pro) huquqi talab qilinmaydi.
+  const loadOwnQuiz = (req: express.Request, res: express.Response) => {
+    const quiz = getQuiz(req.params.id);
+    if (!quiz) { res.status(404).json({ error: 'Test topilmadi.' }); return null; }
+    if (!canEditQuiz(quiz, req.user)) { res.status(403).json({ error: "Bu test sizga tegishli emas.", code: 'FORBIDDEN' }); return null; }
+    return quiz;
+  };
+  app.get('/api/quizzes/:id/review', requireAuth, (req, res) => {
+    const quiz = loadOwnQuiz(req, res);
+    if (!quiz) return;
+    res.json({
+      success: true,
+      quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions },
+      questions: getReviewQuestions(quiz.id).map((q) => ({
+        id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText,
+      })),
+    });
+  });
+  const reviewAnswerSchema = z.object({ correctAnswer: z.number().int().min(0).max(5) });
+  app.patch('/api/quizzes/:id/questions/:questionId/answer', requireAuth, validateBody(reviewAnswerSchema), (req, res) => {
+    const quiz = loadOwnQuiz(req, res);
+    if (!quiz) return;
+    const result = setReviewAnswer(quiz.id, req.params.questionId, req.body.correctAnswer);
+    if (result === 'not_found') return res.status(404).json({ error: 'Savol topilmadi.' });
+    if (result === 'bad_option') return res.status(400).json({ error: "Bunday variant yo'q." });
+    const updated = getQuiz(quiz.id)!;
+    res.json({ success: true, questionId: req.params.questionId, correctAnswer: req.body.correctAnswer, remaining: updated.review_count || 0, total_questions: updated.total_questions });
   });
 
   // Testni olish — S10: Imtihon rejimida correctAnswer yashiriladi
@@ -1819,41 +1865,15 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     }
   });
 
-  app.post('/api/admin/broadcasts', requireAuth, requireAdmin, async (req, res) => {
-    try {
-      const { message, segment } = req.body;
-      if (!message || !message.trim()) {
-        return res.status(400).json({ error: "Xabar matni talab qilinadi." });
-      }
-
-      const users = searchUsers('', 1000);
-      let targetUsers = users;
-
-      if (segment === 'pro') {
-        targetUsers = users.filter(u => u.subscription_plan === 'pro' || u.subscription_plan === 'master');
-      } else if (segment === 'free') {
-        targetUsers = users.filter(u => !u.subscription_plan || u.subscription_plan === 'free');
-      }
-
-      const bc = createBroadcast(req.user!.uid, message.trim(), segment || 'all', targetUsers.length);
-
-      // Agar bot token mavjud bo'lsa xabar yuborish
-      if (telegramBotToken && targetUsers.length > 0) {
-        // Fon rejimida yuborish
-        (async () => {
-          for (const u of targetUsers) {
-            try {
-              await sendTelegramMessage(telegramBotToken, u.id, escapeHtml(message.trim()));
-              await new Promise(r => setTimeout(r, 40)); // 25 msg/s Telegram rate limit
-            } catch (_) {}
-          }
-        })();
-      }
-
-      res.json({ success: true, broadcast: bc, sentCount: targetUsers.length });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
+  const broadcastSchema = z.object({
+    message: z.string().trim().min(1, 'Xabar matni kerak.').max(BROADCAST_MAX_LENGTH),
+    segment: z.enum(['all', 'pro', 'free']).optional(),
+  });
+  // Yuborish fonda ketadi; holati GET /api/admin/broadcasts da yangilanib turadi
+  app.post('/api/admin/broadcasts', requireAuth, requireAdmin, validateBody(broadcastSchema), (req, res) => {
+    const b = startBroadcast({ adminId: req.user!.uid, message: req.body.message, segment: req.body.segment, botToken: telegramBotToken });
+    if (b.ok === false) return res.status(b.code === 'BUSY' ? 409 : b.code === 'NO_BOT' ? 503 : 400).json({ error: b.message, code: b.code });
+    res.status(202).json({ success: true, broadcast: b.broadcast });
   });
 
   // 7.13. Moderatsiya va Shikoyatlar (Reports)
@@ -1986,6 +2006,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // Noma'lum /api marshrutlari — JSON 404 (SPA fallback ga tushmasin)
   app.use('/api', (req, res) => res.status(404).json({ error: "Marshrut topilmadi.", code: 'NOT_FOUND' }));
 
+  mountSeo(app); // robots.txt, sitemap.xml
+
   if (env.NODE_ENV === 'test') {
     // Avtomatik testlarda faqat API (Vite ishga tushirilmaydi)
   } else if (isDev) {
@@ -2035,6 +2057,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
     timeoutMs: 10_000,
     before: [
       { name: 'cron', run: () => timers.forEach((t) => clearTimeout(t)) },
+      { name: 'broadcast', run: () => stopBroadcast() },
       { name: 'bot', run: () => stopBot() },
     ],
     after: [

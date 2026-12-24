@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import { getDatabase } from '../lib/db.ts';
 import { getEffectiveEntitlements, consumeAiQuota, refundAiQuota } from '../lib/entitlements.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
-import { generateQuestions, type AiQuestion, type Difficulty } from './ai-generator.ts';
+import { AI_FAILED_MESSAGE, generateQuestions, type AiQuestion, type Difficulty } from './ai-generator.ts';
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
@@ -49,6 +49,17 @@ export function getAiJob(id: string, userId: string): AiJob | null {
   const r = getDatabase().prepare('SELECT * FROM ai_jobs WHERE id = ?').get(id) as any;
   if (!r || r.user_id !== userId) return null;
   return rowToJob(r);
+}
+
+const NO_QUESTIONS_MESSAGE = 'AI dan yaroqli savol olinmadi.';
+const RESTART_MESSAGE = 'Server qayta ishga tushdi';
+
+/** Odamga ko'rsatiladigan xato. Asl matn (`error`: Gemini javobi, kalit xatosi) bazada va logda qoladi. */
+export function publicJobError(job: Pick<AiJob, 'status' | 'error'>): string | undefined {
+  if (job.status !== 'failed') return undefined;
+  if (job.error === NO_QUESTIONS_MESSAGE) return "AI bu matndan savol tuza olmadi. Mavzuni aniqroq yozing yoki boshqa matn yuboring.";
+  if (job.error === RESTART_MESSAGE) return "Server qayta ishga tushdi. So'rovni qayta yuboring.";
+  return AI_FAILED_MESSAGE;
 }
 
 export type EnqueueResult =
@@ -107,11 +118,12 @@ async function run(id: string) {
   db.prepare("UPDATE ai_jobs SET status = 'running', updated_at = ? WHERE id = ?").run(Date.now(), id);
   try {
     const r = await generateQuestions({ prompt: job.prompt, count: job.count, difficulty: job.difficulty });
-    if (!r.questions.length) throw new Error('AI dan yaroqli savol olinmadi.');
+    if (!r.questions.length) throw new Error(NO_QUESTIONS_MESSAGE);
     db.prepare("UPDATE ai_jobs SET status = 'done', result = ?, updated_at = ? WHERE id = ?")
       .run(JSON.stringify({ questions: r.questions, dropped: r.dropped, chunks: r.chunks }), Date.now(), id);
   } catch (e: any) {
     refundOnce(job);
+    console.error(`[AI job ${id}]`, e?.message || e);
     db.prepare("UPDATE ai_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(String(e?.message || e).slice(0, 500), Date.now(), id);
   }
   const final = rowToJob(db.prepare('SELECT * FROM ai_jobs WHERE id = ?').get(id));
@@ -126,7 +138,7 @@ export function recoverAiJobs(): number {
   const stuck = db.prepare("SELECT * FROM ai_jobs WHERE status IN ('queued','running')").all() as any[];
   for (const j of stuck) {
     refundOnce(j);
-    db.prepare("UPDATE ai_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run('Server qayta ishga tushdi', Date.now(), j.id);
+    db.prepare("UPDATE ai_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(RESTART_MESSAGE, Date.now(), j.id);
   }
   return stuck.length;
 }

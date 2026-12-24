@@ -85,6 +85,11 @@ export interface QuestionRecord {
   correctAnswer: number;
   explanation?: string;
   order_num?: number;
+  /** Fayldan to'g'ri javobi aniqlanmagan: egasi belgilaguncha urinishga kirmaydi */
+  needsReview?: boolean;
+  /** none — belgi yo'q, multiple — bir nechta belgi */
+  reviewReason?: 'none' | 'multiple' | null;
+  sourceText?: string | null;
 }
 
 export interface QuizRecord {
@@ -104,6 +109,8 @@ export interface QuizRecord {
   forked_from?: string;
   is_featured?: number;
   questions?: QuestionRecord[];
+  /** Javobi hali belgilanmagan savollar soni (faqat egasiga ko'rsatiladi) */
+  review_count?: number;
   author_name?: string;
   created_at?: string;
 }
@@ -225,6 +232,51 @@ export function generateSlug(title: string, id: string = crypto.randomUUID()): s
 }
 
 // 2. TESTLAR (Quizzes)
+function mapQuestion(r: any): QuestionRecord {
+  return {
+    id: r.id,
+    quiz_id: r.quiz_id,
+    question: r.question_text,
+    options: typeof r.options === 'string' ? JSON.parse(r.options) : r.options,
+    correctAnswer: r.correct_answer,
+    explanation: r.explanation,
+    order_num: r.order_num
+  };
+}
+
+/** Yechiladigan savollar. Javobi noaniq savollar bu yerga hech qachon tushmaydi (urinish, eksport, kartochka, nusxa). */
+function answerableQuestions(quizId: string): QuestionRecord[] {
+  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0 ORDER BY order_num ASC, rowid ASC').all(quizId) as any[];
+  return rows.map(mapQuestion);
+}
+
+export function setQuizVisibility(quizId: string, visibility: 'public' | 'unlisted' | 'private'): void {
+  dbInstance.prepare('UPDATE quizzes SET visibility = ?, is_public = ? WHERE id = ?').run(visibility, visibility === 'public' ? 1 : 0, quizId);
+}
+
+export function countReviewQuestions(quizId: string): number {
+  return (dbInstance.prepare('SELECT COUNT(*) AS c FROM questions WHERE quiz_id = ? AND needs_review = 1').get(quizId) as any).c || 0;
+}
+
+/** Javobi hali belgilanmagan savollar. Faqat test egasiga beriladi. */
+export function getReviewQuestions(quizId: string): QuestionRecord[] {
+  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? AND needs_review = 1 ORDER BY order_num ASC, rowid ASC').all(quizId) as any[];
+  return rows.map((r) => ({ ...mapQuestion(r), needsReview: true, reviewReason: r.review_reason || 'none', sourceText: r.source_text }));
+}
+
+/**
+ * Egasi noaniq savolning javobini belgilaydi. Faqat o'qishda noaniq deb topilgan savollar uchun (review_reason bor):
+ * qolgan savollarni o'zgartirish Muharrir huquqini talab qiladi. Xato bosilsa, qayta belgilash mumkin.
+ */
+export function setReviewAnswer(quizId: string, questionId: string, correctAnswer: number): 'ok' | 'not_found' | 'bad_option' {
+  const row = dbInstance.prepare('SELECT options FROM questions WHERE id = ? AND quiz_id = ? AND review_reason IS NOT NULL').get(questionId, quizId) as any;
+  if (!row) return 'not_found';
+  if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= JSON.parse(row.options).length) return 'bad_option';
+  dbInstance.prepare('UPDATE questions SET correct_answer = ?, needs_review = 0 WHERE id = ?').run(correctAnswer, questionId);
+  dbInstance.prepare('UPDATE quizzes SET total_questions = (SELECT COUNT(*) FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0) WHERE id = ?').run(quizId, quizId);
+  return 'ok';
+}
+
 export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
   const quizId = quiz.id || generateId();
   const now = new Date().toISOString();
@@ -246,7 +298,7 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
     quiz.title,
     quiz.subject || 'Umumiy',
     quiz.source_type || 'hemis',
-    questions.length,
+    questions.filter((q) => !q.needsReview).length,
     quiz.time_limit_minutes || 0,
     quiz.is_public !== undefined ? quiz.is_public : 1,
     slug,
@@ -259,8 +311,8 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
   );
 
   const insertQuestion = dbInstance.prepare(`
-    INSERT INTO questions (id, quiz_id, question_text, options, correct_answer, explanation, order_num)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO questions (id, quiz_id, question_text, options, correct_answer, explanation, order_num, needs_review, review_reason, source_text)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   questions.forEach((q, idx) => {
@@ -270,9 +322,12 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
       quizId,
       q.question || (q as any).question_text || '',
       JSON.stringify(q.options || []),
-      q.correctAnswer !== undefined ? q.correctAnswer : ((q as any).correct_answer ?? 0),
+      q.needsReview ? -1 : q.correctAnswer !== undefined ? q.correctAnswer : ((q as any).correct_answer ?? 0),
       q.explanation || null,
-      idx
+      idx,
+      q.needsReview ? 1 : 0,
+      q.needsReview ? q.reviewReason || 'none' : null,
+      q.needsReview ? q.sourceText || null : null
     );
   });
 
@@ -284,48 +339,42 @@ export function getQuiz(id: string): QuizRecord | null {
   const quiz = dbInstance.prepare('SELECT * FROM quizzes WHERE id = ?').get(id) as QuizRecord;
   if (!quiz) return null;
 
-  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_num ASC').all(id) as any[];
-  const questions: QuestionRecord[] = rows.map(r => ({
-    id: r.id,
-    quiz_id: r.quiz_id,
-    question: r.question_text,
-    options: typeof r.options === 'string' ? JSON.parse(r.options) : r.options,
-    correctAnswer: r.correct_answer,
-    explanation: r.explanation,
-    order_num: r.order_num
-  }));
-
-  return {
-    ...quiz,
-    questions
-  };
+  return { ...quiz, questions: answerableQuestions(id), review_count: countReviewQuestions(id) };
 }
 
 // Testdagi savollarni alohida olish (quiz bilan birgalikda emas)
 export function getQuizQuestions(quizId: string): QuestionRecord[] {
-
-  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_num ASC').all(quizId) as any[];
-  return rows.map(r => ({
-    id: r.id,
-    quiz_id: r.quiz_id,
-    question: r.question_text,
-    options: typeof r.options === 'string' ? JSON.parse(r.options) : r.options,
-    correctAnswer: r.correct_answer,
-    explanation: r.explanation,
-    order_num: r.order_num
-  }));
+  return answerableQuestions(quizId);
 }
 
 export function getUserQuizzes(userId: string): QuizRecord[] {
 
-  const rows = dbInstance.prepare('SELECT * FROM quizzes WHERE user_id = ? ORDER BY created_at DESC').all(userId) as QuizRecord[];
-  return rows;
+  return dbInstance.prepare(`
+    SELECT q.*, (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
+    FROM quizzes q WHERE q.user_id = ? ORDER BY q.created_at DESC
+  `).all(userId) as QuizRecord[];
 }
 
 export function getPublicQuizzes(limit = 20): QuizRecord[] {
 
   const rows = dbInstance.prepare("SELECT * FROM quizzes WHERE visibility = 'public' AND (status IS NULL OR status IN ('published','active')) ORDER BY created_at DESC LIMIT ?").all(limit) as QuizRecord[];
   return rows;
+}
+
+/** Sahifa sarlavhasi uchun (savollarsiz). Ko'rishlar soni oshmaydi: buni odam emas, havola boti so'raydi. */
+export function getQuizCard(slugOrId: string): QuizRecord | null {
+  return (dbInstance.prepare(
+    'SELECT id, user_id, title, category, total_questions, visibility, is_public, status, slug FROM quizzes WHERE slug = ? OR id = ?'
+  ).get(slugOrId, slugOrId) as QuizRecord) || null;
+}
+
+/** sitemap.xml uchun: faqat kutubxonadagi testlar. */
+export function getPublicQuizLinks(limit: number): Pick<QuizRecord, 'id' | 'slug' | 'created_at'>[] {
+  return dbInstance.prepare(`
+    SELECT id, slug, created_at FROM quizzes
+    WHERE visibility = 'public' AND (status IS NULL OR status = 'published') AND total_questions > 0
+    ORDER BY created_at DESC LIMIT ?
+  `).all(limit) as any[];
 }
 
 export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?: QuestionRecord[]): QuizRecord | null {
@@ -356,7 +405,8 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
   }
 
   if (questions) {
-    dbInstance.prepare('DELETE FROM questions WHERE quiz_id = ?').run(id);
+    // Javobi noaniq savollar muharrirda ko'rinmaydi, shuning uchun ularga tegilmaydi
+    dbInstance.prepare('DELETE FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0').run(id);
     const insertQuestion = dbInstance.prepare(`
       INSERT INTO questions (id, quiz_id, question_text, options, correct_answer, explanation, order_num)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -462,7 +512,8 @@ export function searchPublicQuizzes(params: {
   const offset = params.offset || 0;
   const conditions: string[] = [
     "q.visibility = 'public'",
-    "(q.status IS NULL OR q.status IN ('published', 'active'))"
+    "(q.status IS NULL OR q.status IN ('published', 'active'))",
+    'q.total_questions > 0' // hamma savoli javobsiz test (javobini egasi belgilaguncha) ro'yxatda chiqmaydi
   ];
   const queryParams: any[] = [];
 
@@ -535,21 +586,7 @@ export function getQuizBySlug(slugOrId: string): QuizRecord | null {
     dbInstance.prepare('UPDATE quizzes SET views_count = COALESCE(views_count, 0) + 1 WHERE id = ?').run(quiz.id);
   } catch (e) {}
 
-  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_num ASC').all(quiz.id) as any[];
-  const questions: QuestionRecord[] = rows.map(r => ({
-    id: r.id,
-    quiz_id: r.quiz_id,
-    question: r.question_text,
-    options: typeof r.options === 'string' ? JSON.parse(r.options) : r.options,
-    correctAnswer: r.correct_answer,
-    explanation: r.explanation,
-    order_num: r.order_num
-  }));
-
-  return {
-    ...quiz,
-    questions
-  };
+  return { ...quiz, questions: answerableQuestions(quiz.id), review_count: countReviewQuestions(quiz.id) };
 }
 
 // 8. Testdan nusxa olish (Fork)
@@ -1584,15 +1621,52 @@ export function bulkGrantSubscriptions(
   return { successCount, failureCount, results };
 }
 
+export type BroadcastSegment = 'all' | 'pro' | 'free';
+
+/** Xabar oladiganlar: Telegram foydalanuvchilari (demo emas), ban qilinmagan va botni bloklamagan. */
+export function getBroadcastRecipients(segment: BroadcastSegment = 'all'): string[] {
+  const where = segment === 'pro' ? "AND subscription_plan IN ('pro', 'master')"
+    : segment === 'free' ? "AND COALESCE(subscription_plan, 'free') = 'free'"
+    : '';
+  const rows = dbInstance.prepare(`
+    SELECT id FROM users
+    WHERE id NOT GLOB '*[^0-9]*' AND COALESCE(is_banned, 0) = 0 AND bot_blocked_at IS NULL ${where}
+    ORDER BY rowid ASC
+  `).all() as any[];
+  return rows.map((r) => String(r.id));
+}
+
+export function markBotBlocked(userId: string): void {
+  dbInstance.prepare("UPDATE users SET bot_blocked_at = datetime('now') WHERE id = ?").run(userId);
+}
+
+/** Foydalanuvchi botga yana yozdi: endi unga xabar yuborsa bo'ladi. */
+export function clearBotBlocked(userId: string): void {
+  dbInstance.prepare('UPDATE users SET bot_blocked_at = NULL WHERE id = ? AND bot_blocked_at IS NOT NULL').run(userId);
+}
+
+export function updateBroadcast(id: string, p: { sent: number; failed: number; status?: 'completed' | 'interrupted' }): void {
+  dbInstance.prepare(`
+    UPDATE broadcasts SET sent_count = ?, failed_count = ?, status = COALESCE(?, status),
+      completed_at = CASE WHEN ? IS NULL THEN completed_at ELSE datetime('now') END
+    WHERE id = ?
+  `).run(p.sent, p.failed, p.status ?? null, p.status ?? null, id);
+}
+
+/** Server xabar yuborayotganda o'chib qolgan bo'lsa: holat "to'xtagan" deb yoziladi, qayta yuborilmaydi (ikki marta bormasin). */
+export function recoverBroadcasts(): number {
+  return Number(dbInstance.prepare("UPDATE broadcasts SET status = 'interrupted', completed_at = datetime('now') WHERE status = 'sending'").run().changes);
+}
+
 export function createBroadcast(adminId: string, message: string, segment = 'all', totalCount = 0): any {
   if (!dbInstance) return { id: generateId(), message, segment };
   const id = generateId();
   dbInstance.prepare(`
     INSERT INTO broadcasts (id, admin_id, message, segment, status, total_count, sent_count, failed_count, created_at, completed_at)
-    VALUES (?, ?, ?, ?, 'completed', ?, ?, 0, datetime('now'), datetime('now'))
-  `).run(id, adminId, message, segment, totalCount, totalCount);
+    VALUES (?, ?, ?, ?, 'sending', ?, 0, 0, datetime('now'), NULL)
+  `).run(id, adminId, message, segment, totalCount);
   addAuditLog(adminId, 'broadcast_create', 'broadcast', id, { segment, totalCount });
-  return { id, admin_id: adminId, message, segment, total_count: totalCount, sent_count: totalCount };
+  return { id, admin_id: adminId, message, segment, status: 'sending', total_count: totalCount, sent_count: 0, failed_count: 0 };
 }
 
 export function getBroadcasts(limit = 20): any[] {

@@ -37,8 +37,10 @@ export function canSeeAnswers(quiz: Pick<QuizRecord, 'user_id'>, user?: Actor | 
 
 /** Klientga yuboriladigan savollar: to'g'ri javob faqat ruxsat berilsa qo'shiladi. */
 export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean): QuizRecord {
+  const { review_count, ...rest } = quiz;
   return {
-    ...quiz,
+    ...rest,
+    ...(includeAnswers && review_count ? { review_count } : {}),
     questions: quiz.questions?.map((q) => ({
       id: q.id,
       quiz_id: q.quiz_id,

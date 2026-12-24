@@ -20,7 +20,8 @@ import {
   HemisQuestion 
 } from '../lib/hemis-parser.ts';
 import { extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
-import { generateQuestions, type Difficulty } from './ai-generator.ts';
+import { mergeDraft, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
+import { AI_FAILED_MESSAGE, generateQuestions, type Difficulty } from './ai-generator.ts';
 import { 
   getEffectiveEntitlements, 
   consumeAiQuota,
@@ -30,13 +31,10 @@ import {
 /** Moslik: dekodlash endi `file-extract.ts` da (worker bilan umumiy). */
 export { decodeText } from '../lib/file-extract.ts';
 
+export type { DraftQuestion, ReviewDraft };
 export type Visibility = 'private' | 'unlisted' | 'public';
-export interface DraftQuestion {
-  question: string;
-  options: string[];
-  correctAnswer: number;
-  explanation?: string;
-}
+/** Yangi test kutubxonaga o'zi chiqmaydi: havola bilan ochiladi (TZ v5, E1). Kutubxonaga egasi qo'shadi. */
+export const DEFAULT_VISIBILITY: Visibility = 'unlisted';
 
 export class QuizCreationService {
   /**
@@ -101,33 +99,35 @@ export class QuizCreationService {
       title: options.title,
       category: options.category || options.subject,
       timeLimitMinutes: options.timeLimitMinutes,
-      questions: d.questions,
+      questions: mergeDraft(d.questions, d.review),
       sourceType: options.sourceType || 'hemis',
-      visibility: options.visibility || 'public',
+      visibility: options.visibility,
     });
-    if (pub.truncated) d.report.warnings.push(`Tarifingiz bo'yicha maksimal ${pub.max} ta savol saqlandi (${d.questions.length} tadan).`);
+    if (pub.truncated) d.report.warnings.push(`Tarifingiz bo'yicha maksimal ${pub.max} ta savol saqlandi (${d.report.totalFound} tadan).`);
     if (!pub.success) return { success: false, report: d.report, message: pub.message };
     return { success: true, quiz: pub.quiz, report: d.report };
   }
 
-  /** Matndan savollar (qoralama, test yaratmaydi). To'g'ri javobi topilmagan savollar `needsReview` bo'lib, qoralamaga KIRMAYDI. */
-  static draftFromText(text: string): { success: boolean; questions: DraftQuestion[]; report: ParseReport; message?: string } {
+  /**
+   * Matndan savollar (qoralama, test yaratmaydi). `questions`: javobi aniq savollar.
+   * `review`: javobi noaniq savollar, ularni egasi belgilaydi (hech qachon taxmin qilinmaydi).
+   */
+  static draftFromText(text: string): { success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string } {
     const report = parseHemisQuizWithReport(text);
     if (!report.isHemis || report.questions.length === 0) {
       return {
-        success: false, questions: [], report,
+        success: false, questions: [], review: [], report,
         message: "HEMIS shabloni aniqlanmadi. Format ++++ / ==== yoki 1. A) B) ko'rinishida bo'lishi kerak.",
       };
     }
-    const ok = report.questions.filter((q: HemisQuestion) => !q.needsReview);
-    if (ok.length === 0) {
-      return { success: false, questions: [], report, message: "Hech bir savolda to'g'ri javob aniqlanmadi. Javobni belgilang (qalin yoki 'Javob: A') va qayta yuboring." };
-    }
-    return {
-      success: true,
-      report,
-      questions: ok.map((q: HemisQuestion) => ({ question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation })),
-    };
+    const questions: DraftQuestion[] = [];
+    const review: ReviewDraft[] = [];
+    report.questions.forEach((q: HemisQuestion, position) => {
+      const base = { question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation };
+      if (q.needsReview) review.push({ ...base, correctAnswer: -1, needsReview: true, reviewReason: q.reviewReason || 'none', sourceText: q.sourceText, position });
+      else questions.push(base);
+    });
+    return { success: true, report, questions, review };
   }
 
   /** Fayldan savollar (qoralama). */
@@ -135,7 +135,7 @@ export class QuizCreationService {
     const text = await QuizCreationService.extractTextFromFile(buffer, fileName, mimeType);
     if (!text) {
       const report: ParseReport = { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: ["Fayl bo'sh"], questions: [] };
-      return { success: false, questions: [] as DraftQuestion[], report, message: "Fayldan matn ajratib bo'lmadi." };
+      return { success: false, questions: [] as DraftQuestion[], review: [] as ReviewDraft[], report, message: "Fayldan matn ajratib bo'lmadi." };
     }
     return QuizCreationService.draftFromText(text);
   }
@@ -168,18 +168,24 @@ export class QuizCreationService {
     const max = ent.max_questions;
     let qs = options.questions.filter(
       (q) => q.question?.trim() && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 6 &&
-        Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length
+        (q.needsReview || (Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length))
     );
     if (qs.length === 0) return { success: false, message: "Yaroqli savol yo'q." };
     const truncated = qs.length > max;
-    if (truncated) qs = qs.slice(0, max);
+    if (truncated) {
+      // Chegaraga sig'masa, avval javobi noaniq savollar tushib qoladi
+      let ready = Math.min(max, qs.filter((q) => !q.needsReview).length);
+      let unsure = max - ready;
+      qs = qs.filter((q) => (q.needsReview ? unsure-- > 0 : ready-- > 0));
+    }
 
     const quizId = generateId();
     const records: QuestionRecord[] = qs.map((q, idx) => ({
       id: generateId(), quiz_id: quizId, question: q.question.trim(), options: q.options.map((o) => o.trim()),
       correctAnswer: q.correctAnswer, explanation: q.explanation || '', order_num: idx,
+      ...(q.needsReview ? { needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText } : {}),
     }));
-    const visibility: Visibility = options.visibility || 'private';
+    const visibility: Visibility = options.visibility || DEFAULT_VISIBILITY;
     const quiz = createQuiz({
       id: quizId,
       user_id: options.userId,
@@ -219,7 +225,7 @@ export class QuizCreationService {
       return {
         success: false,
         quotaExceeded: true,
-        message: `Bugungi kunlik AI generatsiya limitingiz (${limit} ta) tugadi. Qo'shimcha limit uchun tarifni oshiring yoki HEMIS testlaridan mutlaqo BEPUL foydalaning!`
+        message: `Bugungi kunlik AI generatsiya limitingiz (${limit} ta) tugadi. Tarifni oshiring yoki HEMIS fayldan bepul foydalaning.`
       };
     }
     try {
@@ -253,7 +259,8 @@ export class QuizCreationService {
       return { success: true, questions: r.questions, dropped: r.dropped, remainingQuota: getEffectiveEntitlements(options.userId).ai_remaining };
     } catch (err: any) {
       refundAiQuota(options.userId, day);
-      return { success: false, message: err?.message || 'AI xatolik' };
+      console.error('[AI] qoralama xatosi:', err?.message || err);
+      return { success: false, message: AI_FAILED_MESSAGE };
     }
   }
 
@@ -274,7 +281,6 @@ export class QuizCreationService {
       category: options.subject || 'Umumiy',
       questions: r.questions,
       sourceType: 'gemini',
-      visibility: 'public',
     });
     if (!pub.success) return { success: false, message: pub.message };
     return { success: true, quiz: pub.quiz, remainingQuota: getEffectiveEntitlements(options.userId).ai_remaining };
@@ -306,7 +312,8 @@ export class QuizCreationService {
       source_type: 'manual',
       total_questions: questionRecords.length,
       time_limit_minutes: options.timeLimitMinutes || Math.max(5, questionRecords.length),
-      is_public: 1
+      visibility: DEFAULT_VISIBILITY,
+      is_public: 0
     };
 
     const createdQuiz = createQuiz(quizRecord, questionRecords);

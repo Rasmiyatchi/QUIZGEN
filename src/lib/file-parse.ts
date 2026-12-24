@@ -18,6 +18,7 @@ export class FileParseError extends Error {
 
 export const PARSE_BUSY_MESSAGE = "Server hozir boshqa fayllarni qayta ishlamoqda. Bir daqiqadan so'ng qayta urinib ko'ring.";
 export const PARSE_TIMEOUT_MESSAGE = "Faylni qayta ishlash juda uzoq davom etdi. Faylni kichikroq qismlarga bo'lib yuboring.";
+export const PARSE_FAILED_MESSAGE = "Faylni o'qib bo'lmadi. Fayl buzilgan yoki parol bilan yopilgan bo'lishi mumkin. Uni Word'da qayta saqlab yuboring.";
 export const PARSE_CRASH_MESSAGE = "Fayl juda katta yoki murakkab, uni o'qib bo'lmadi. Kichikroq fayl yuboring.";
 
 /**
@@ -78,6 +79,8 @@ export async function extractTextFromFile(buffer: Buffer, fileName: string, mime
     if (e instanceof PoolBusyError) throw new FileParseError(PARSE_BUSY_MESSAGE, 429, 'PARSE_BUSY');
     if (e instanceof PoolTimeoutError) throw new FileParseError(PARSE_TIMEOUT_MESSAGE, 422, 'PARSE_TIMEOUT');
     if (e instanceof PoolCrashError) throw new FileParseError(PARSE_CRASH_MESSAGE, 422, 'PARSE_FAILED');
-    throw new FileParseError(e?.message || "Faylni o'qib bo'lmadi.", 400, 'PARSE_FAILED');
+    // Kutubxona xatosining matni (pdf-parse, mammoth) foydalanuvchiga chiqmaydi, faqat logga
+    console.warn(`[File parse] ${kind}:`, e?.message || e);
+    throw new FileParseError(PARSE_FAILED_MESSAGE, 400, 'PARSE_FAILED');
   }
 }

@@ -1,0 +1,34 @@
+/**
+ * Mini App havolasidagi `startapp` qiymati va sayt sahifasi orasidagi moslik (bot va klient uchun umumiy).
+ *
+ *   <slug> yoki q_<slug> → /q/<slug>    quiz_<id> → /quiz/<id>    review_<id> → /create?review=<id>
+ *
+ * Telegram A-Z, a-z, 0-9, _ va - ga ruxsat beradi.
+ */
+const VALUE = '([A-Za-z0-9_-]{3,100})';
+const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string; prefix: string }[] = [
+  { prefix: 'quiz_', param: new RegExp(`^quiz_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}$`), toPath: (v) => `/quiz/${v}` },
+  { prefix: 'review_', param: new RegExp(`^review_${VALUE}$`), path: new RegExp(`^/create\\?review=${VALUE}$`), toPath: (v) => `/create?review=${v}` },
+  { prefix: 'q_', param: new RegExp(`^q_${VALUE}$`), path: new RegExp(`^/q/${VALUE}$`), toPath: (v) => `/q/${v}` },
+];
+
+/** Bosh sahifa uchun bo'sh satr; startapp bilan ochib bo'lmaydigan sahifa uchun null. */
+export function pathToStartParam(path: string): string | null {
+  if (path === '' || path === '/') return '';
+  for (const r of RULES) {
+    const m = r.path.exec(path);
+    // Slug o'zi yoziladi; boshqa qoidaga o'xshab qolsagina q_ qo'shiladi
+    if (m) return r.prefix === 'q_' && !RULES.some((x) => m[1].startsWith(x.prefix)) ? m[1] : `${r.prefix}${m[1]}`;
+  }
+  return null;
+}
+
+/** Noto'g'ri qiymat bosh sahifani ochadi (null). */
+export function startParamToPath(param: string | undefined | null): string | null {
+  if (!param) return null;
+  for (const r of RULES) {
+    const m = r.param.exec(param);
+    if (m) return r.toPath(m[1]);
+  }
+  return new RegExp(`^${VALUE}$`).test(param) ? `/q/${param}` : null;
+}

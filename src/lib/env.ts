@@ -28,6 +28,8 @@ const baseSchema = z.object({
 
   TELEGRAM_BOT_TOKEN: optionalStr,
   TELEGRAM_BOT_USERNAME: z.string().trim().default('quizgenrobot'),
+  /** BotFather → /newapp da berilgan qisqa nom: t.me/<bot>/<nom>. Bo'sh bo'lsa botning asosiy Mini App'i ochiladi */
+  TELEGRAM_MINI_APP_NAME: optionalStr.pipe(z.string().regex(/^\w{3,30}$/, "TELEGRAM_MINI_APP_NAME: 3-30 ta lotin harfi, raqam yoki _").optional()),
   TELEGRAM_WEBHOOK_SECRET: optionalStr,
   /** Bot rejimi: production + https da webhook, aks holda polling */
   TELEGRAM_MODE: z.enum(['webhook', 'polling']).optional(),

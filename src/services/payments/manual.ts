@@ -14,6 +14,7 @@ import { env } from '../../lib/env.ts';
 import { escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
 import { proofFilePath } from '../../lib/proofs.ts';
+import { keyboardRows, siteButton } from '../../bot/buttons.ts';
 import { sendTelegramMessage, sendTelegramPhoto } from '../telegram-bot.ts';
 
 export const MANUAL_PAYMENT_CONFIG = {
@@ -57,15 +58,13 @@ export async function notifyAdminsNewPaymentProof(options: {
     `Bank ilovangizda summani tekshiring, so'ng tasdiqlang yoki rad eting.`;
   const proofFile = proofFilePath(proofUrl);
 
-  const inline_keyboard = [
+  const inline_keyboard = keyboardRows<any>([
     [
       { text: "✅ Tasdiqlash", callback_data: `approve_order_${order.id}` },
       { text: "❌ Rad etish", callback_data: `reject_order_${order.id}` }
     ],
-    [
-      { text: "🌐 Veb Admin Panel", url: `${appUrl}/admin` }
-    ]
-  ];
+    [siteButton('/admin', '🌐 Admin panel', appUrl)]
+  ]);
 
   for (const adminId of adminIds) {
     try {
@@ -100,10 +99,8 @@ export async function handleApproveManualPayment(
   // Foydalanuvchiga xushxabar yuborish
   if (botToken && !order.user_id.startsWith('demo_')) {
     const planInfo = PRICING_PLANS[order.plan];
-    const msg = `🎉 <b>Tabriklaymiz! To'lovingiz muvaffaqiyatli tasdiqlandi!</b> 🚀\n\n` +
-      `Sizning <b>${planInfo?.name}</b> obunangiz faollashtirildi.\n` +
-      `Barcha professional imkoniyatlar: cheksiz HEMIS testlari, 3D Flashcardlar va Test Muharriri ochildi!\n\n` +
-      `QUIZGEN dan foydalanganingiz uchun rahmat! 🌟`;
+    const msg = `✅ <b>To'lovingiz tasdiqlandi</b>\n\n` +
+      `Tarif: <b>${escapeHtml(planInfo?.name || order.plan)}</b>` + (planInfo ? `, ${planInfo.durationDays} kun\n\n` + planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n') : '');
     try {
       await sendTelegramMessage(botToken, order.user_id, msg);
     } catch (err) {

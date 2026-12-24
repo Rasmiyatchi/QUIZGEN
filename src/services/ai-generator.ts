@@ -16,6 +16,9 @@ export interface AiQuestion {
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
+/** AI xatosining texnik matni logga yoziladi, odamga shu gap ko'rsatiladi. */
+export const AI_FAILED_MESSAGE = "AI test tuza olmadi. Birozdan keyin qayta urinib ko'ring yoki HEMIS fayl yuboring.";
+
 export const MAX_CHUNK_CHARS = 12_000;
 export const MAX_INPUT_CHARS = 120_000;
 export const MIN_QUESTIONS = 5;

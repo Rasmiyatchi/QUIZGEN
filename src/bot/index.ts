@@ -11,13 +11,18 @@ import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
 import {
-  getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes, type QuizRecord,
+  getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
+  clearBotBlocked, setQuizVisibility, type QuizRecord,
 } from '../lib/db.ts';
-import { canViewQuiz } from '../lib/access.ts';
+import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
+import { FileParseError } from '../lib/file-parse.ts';
+import { mergeDraft } from '../../shared/draft.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
-import { enqueueAiJob, onAiJobFinished } from '../services/ai-jobs.ts';
+import { miniAppButton, miniAppLink, keyboardRows, type ChatType } from './buttons.ts';
+import { UpdateQueue } from './update-queue.ts';
+import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
 import * as legacy from '../services/telegram-bot.ts';
 
@@ -36,7 +41,7 @@ function registerJobHook() {
       await jobBot.reportDraftTo(jobBot.api, job.chat_id, job.user_id, job.questions, 'gemini', undefined, extra);
     } else {
       clearSession(job.user_id);
-      await jobBot.api.sendMessage(job.chat_id, `❌ AI test tuza olmadi: ${escapeHtml(job.error || 'xatolik')}\nKvotangiz qaytarildi.`, { parse_mode: 'HTML' });
+      await jobBot.api.sendMessage(job.chat_id, `❌ ${escapeHtml(publicJobError(job) || '')}\nBu so'rov limitingizdan yechilmadi.`, { parse_mode: 'HTML' });
     }
   });
 }
@@ -51,7 +56,9 @@ export const MENU = {
 
 const MAX_FILE_BYTES = env.MAX_UPLOAD_MB * 1024 * 1024; // F0.7: web bilan bir xil chegara
 const TIME_OPTIONS = [0, 10, 20, 30, 45, 60];
-const VIS_LABEL: Record<Visibility, string> = { private: '🔒 Yopiq', unlisted: '🔗 Havola orqali', public: '🌍 Ommaviy' };
+const VIS_LABEL: Record<Visibility, string> = { private: '🔒 Faqat men', unlisted: '🔗 Havola orqali', public: '🌍 Kutubxonada' };
+const SIMPLE_ERROR = "⚠️ Nimadir xato ketdi. Birozdan keyin qayta urinib ko'ring.";
+const timeLabel = (min: number | 'auto') => (min === 'auto' ? 'savol soniga qarab' : min === 0 ? 'cheklanmagan' : `${min} daqiqa`);
 
 export function mainMenu() {
   return new Keyboard().text(MENU.create).text(MENU.library).row().text(MENU.solve).text(MENU.plans).row().text(MENU.profile).resized().persistent();
@@ -63,6 +70,21 @@ interface BotOptions {
   token: string;
   appUrl: string;
   username?: string;
+  /** Har chat uchun navbat (ishga tushganda). Berilmasa xabar shu zahoti, ketma-ket ishlanadi. */
+  queue?: UpdateQueue;
+}
+
+interface DraftReport {
+  totalFound: number;
+  warnings: string[];
+  /** To'g'ri javobi ko'rinmagani uchun olinmagan pollar */
+  skippedPolls?: number;
+}
+
+/** Xabar qaysi navbatda turadi. Inline so'rov chatdagi faylni kutib qolmasin: uning navbati alohida. */
+function queueKey(ctx: Context): string {
+  if (ctx.inlineQuery) return `inline:${ctx.from?.id}`;
+  return String(ctx.chat?.id ?? ctx.from?.id ?? 'other');
 }
 
 export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
@@ -76,7 +98,24 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   const uidOf = (ctx: Context) => String(ctx.from!.id);
   const say = (ctx: Context, text: string, extra: Record<string, any> = {}) => ctx.reply(text, { ...html, ...extra });
 
-  const webBtn = (kb: InlineKeyboard, label: string, path: string) => (https ? kb.webApp(label, `${appUrl}${path}`) : kb);
+  if (opts.queue) {
+    const queue = opts.queue;
+    bot.use(async (ctx, next) => {
+      // To'lovni tasdiqlashga 10 soniya bor: navbat kutmaydi
+      if (ctx.preCheckoutQuery) return next();
+      await queue.push(queueKey(ctx), next);
+    });
+  }
+
+  // Kutilmagan xato: tafsiloti logga, odamga sodda gap
+  bot.use(async (ctx, next) => {
+    try {
+      await next();
+    } catch (e: any) {
+      console.error(`[Bot] ${ctx.update.update_id}-xabar:`, e?.stack || e);
+      if (ctx.message || ctx.callbackQuery) await ctx.reply(SIMPLE_ERROR).catch(() => {});
+    }
+  });
 
   function categories(): string[] {
     return (getDatabase().prepare('SELECT name FROM categories WHERE is_active = 1 ORDER BY sort').all() as any[]).map((r) => r.name);
@@ -108,15 +147,17 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     uid: string,
     questions: DraftQuestion[],
     sourceType: 'hemis' | 'gemini' | 'manual',
-    report?: { totalFound: number; needsReviewCount: number; warnings: string[] },
+    report?: DraftReport,
     extra = ''
   ) {
     setSession(uid, 'name', { questions, sourceType });
     const ent = getEffectiveEntitlements(uid).entitlements;
-    let msg = `✅ <b>${questions.length} ta savol</b> o'qildi.`;
+    const unsure = questions.filter((q) => q.needsReview).length;
+    let msg = `✅ <b>${questions.length - unsure} ta savol</b> o'qildi.`;
+    if (unsure) msg += `\n⚠️ ${unsure} ta savolda to'g'ri javob aniqlanmadi. Test saqlangach, javobini o'zingiz belgilaysiz. Unga qadar ular testda chiqmaydi.`;
     if (report) {
       msg += `\n📋 Topildi: ${report.totalFound}`;
-      if (report.needsReviewCount) msg += `\n⚠️ ${report.needsReviewCount} ta savolda to'g'ri javob aniqlanmadi — <b>o'tkazib yuborildi</b> (taxmin qilinmaydi).`;
+      if (report.skippedPolls) msg += `\n⚠️ ${report.skippedPolls} ta poll o'tkazib yuborildi: to'g'ri javobi ko'rinmaydi.`;
       for (const w of report.warnings.slice(0, 4)) msg += `\n• ${escapeHtml(w)}`;
     }
     if (extra) msg += extra;
@@ -129,7 +170,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     ctx: Context,
     questions: DraftQuestion[],
     sourceType: 'hemis' | 'gemini' | 'manual',
-    report?: { totalFound: number; needsReviewCount: number; warnings: string[] }
+    report?: DraftReport
   ) => reportDraftTo(ctx.api, ctx.chat!.id, uidOf(ctx), questions, sourceType, report);
 
   // AI fon vazifasi tugaganda natija chatga yuboriladi va usta davom etadi
@@ -144,36 +185,43 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
   async function askTime(ctx: Context) {
     const kb = new InlineKeyboard();
-    TIME_OPTIONS.forEach((m, i) => { kb.text(m === 0 ? '♾ Cheksiz' : `${m} daq`, `w:time:${m}`); if (i % 3 === 2) kb.row(); });
+    TIME_OPTIONS.forEach((m, i) => { kb.text(m === 0 ? 'Cheklanmagan' : `${m} daq`, `w:time:${m}`); if (i % 3 === 2) kb.row(); });
     kb.row().text('⚡ Avto (savol soniga qarab)', 'w:time:auto');
     await say(ctx, '⏱ <b>Vaqt chegarasi:</b>', { reply_markup: kb });
   }
 
   async function askVisibility(ctx: Context) {
     const kb = new InlineKeyboard()
-      .text(VIS_LABEL.private, 'w:vis:private').row()
       .text(VIS_LABEL.unlisted, 'w:vis:unlisted').row()
+      .text(VIS_LABEL.private, 'w:vis:private').row()
       .text(VIS_LABEL.public, 'w:vis:public');
-    await say(ctx, '👁 <b>Ko\'rinish:</b>\n🔒 Yopiq — faqat siz\n🔗 Havola — havolasi borlar\n🌍 Ommaviy — kutubxonada qidiriladi', { reply_markup: kb });
+    await say(ctx, "👁 <b>Testni kim ochadi?</b>\n🔗 Havola orqali: havolani olganlar, kutubxonada ko'rinmaydi\n🔒 Faqat men: boshqa hech kim ocholmaydi\n🌍 Kutubxonada: hamma qidirib topadi", { reply_markup: kb });
   }
 
   async function askPublish(ctx: Context) {
     const d = getSession(uidOf(ctx)).data;
-    const timeTxt = d.time === 0 ? 'cheksiz' : `${d.time} daq`;
     await say(
       ctx,
-      `📦 <b>Tayyor!</b>\n\n📖 Nom: <b>${escapeHtml(d.title)}</b>\n🗂 Kategoriya: ${escapeHtml(d.category)}\n⏱ Vaqt: ${timeTxt}\n👁 Ko'rinish: ${VIS_LABEL[d.visibility as Visibility]}\n❓ Savollar: ${d.questions.length}`,
+      `📦 <b>Tayyor!</b>\n\n📖 Nom: <b>${escapeHtml(d.title)}</b>\n🗂 Kategoriya: ${escapeHtml(d.category)}\n⏱ Vaqt: ${timeLabel(d.time)}\n👁 Ko'rinish: ${VIS_LABEL[d.visibility as Visibility]}\n❓ Savollar: ${d.questions.length}`,
       { reply_markup: new InlineKeyboard().text('🚀 Nashr qilish', 'w:pub').text('✖️ Bekor', 'w:cancel') }
     );
   }
 
-  function quizKeyboard(quiz: QuizRecord, isOwner: boolean) {
-    let kb = new InlineKeyboard();
-    kb = webBtn(kb, '▶️ Boshlash', `/quiz/${quiz.id}`);
-    if (https) kb.row();
-    kb.text('💬 Chatda yechish', `q:chat:${quiz.id}`).text('🔗 Ulashish', `q:share:${quiz.id}`);
-    if (isOwner && https) kb.row().webApp('✏️ Tahrirlash', `${appUrl}/editor/${quiz.id}`);
-    return kb;
+  function quizKeyboard(quiz: QuizRecord, isOwner: boolean, chatType?: ChatType) {
+    const web = (text: string, path: string) => miniAppButton(path, chatType, { text, appUrl, botUsername: botUsername() });
+    const cb = (text: string, data: string) => ({ text, callback_data: data });
+    const solvable = Boolean(quiz.total_questions);
+    const unsure = isOwner ? quiz.review_count || 0 : 0;
+    const inLibrary = (quiz.visibility || 'public') === 'public';
+    return {
+      inline_keyboard: keyboardRows<any>([
+        [solvable && web('▶️ Boshlash', `/quiz/${quiz.id}`)],
+        [unsure > 0 && web(`✅ Javoblarni belgilash (${unsure})`, `/create?review=${quiz.id}`)],
+        [solvable && cb('💬 Chatda yechish', `q:chat:${quiz.id}`), cb('🔗 Ulashish', `q:share:${quiz.id}`)],
+        [isOwner && solvable && (inLibrary ? cb('📚 Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("📚 Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
+        [isOwner && web('✏️ Tahrirlash', `/editor/${quiz.id}`)],
+      ]),
+    };
   }
 
   async function sendQuizCard(ctx: Context, quiz: QuizRecord, header = '') {
@@ -181,8 +229,9 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const vis = (quiz.visibility || 'public') as Visibility;
     const text = `${header}📖 <b>${escapeHtml(quiz.title)}</b>\n❓ ${quiz.total_questions} ta savol · ${VIS_LABEL[vis]}` +
       (quiz.time_limit_minutes ? ` · ⏱ ${quiz.time_limit_minutes} daq` : '') +
+      (isOwner && quiz.review_count ? `\n⚠️ ${quiz.review_count} ta savolning javobi belgilanmagan` : '') +
       (!https ? `\n🌐 ${appUrl}/quiz/${quiz.id}` : '');
-    await say(ctx, text, { reply_markup: quizKeyboard(quiz, isOwner) });
+    await say(ctx, text, { reply_markup: quizKeyboard(quiz, isOwner, ctx.chat?.type) });
   }
 
   async function finishPublish(ctx: Context) {
@@ -218,6 +267,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const from = ctx.from;
     if (from && !from.is_bot) {
       upsertUser({ id: String(from.id), first_name: from.first_name || 'Foydalanuvchi', last_name: from.last_name, username: from.username, role: 'student' });
+      clearBotBlocked(String(from.id));
       const u: any = getUser(String(from.id));
       if (u?.is_banned) {
         if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: 'Hisobingiz bloklangan', show_alert: true }).catch(() => {});
@@ -304,7 +354,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
     if (data === 'w:poll:done' && s.state === 'poll_collect') {
       if (!s.data.questions.length) return say(ctx, '⚠️ Hali hech qanday quiz-poll qabul qilinmadi.');
-      return reportDraft(ctx, s.data.questions, 'manual', { totalFound: s.data.questions.length + s.data.skipped, needsReviewCount: s.data.skipped, warnings: [] });
+      return reportDraft(ctx, s.data.questions, 'manual', { totalFound: s.data.questions.length + s.data.skipped, skippedPolls: s.data.skipped, warnings: [] });
     }
 
     // savol-savol: to'g'ri variantni tanlash
@@ -351,11 +401,20 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   });
 
   // ====================== TEST KARTASI TUGMALARI ======================
-  bot.callbackQuery(/^q:(chat|share):/, async (ctx) => {
+  bot.callbackQuery(/^q:(chat|share|pub|hide):/, async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
     const [, kind, id] = ctx.callbackQuery.data.split(':');
     const quiz = getQuiz(id);
     if (!quiz || !canViewQuiz(quiz, { uid: uidOf(ctx) })) return say(ctx, 'Test topilmadi yoki yopiq.');
+    if (kind === 'pub' || kind === 'hide') {
+      if (!canEditQuiz(quiz, { uid: uidOf(ctx) })) return say(ctx, "Buni faqat test egasi o'zgartira oladi.");
+      if (kind === 'pub' && !quiz.total_questions) return say(ctx, "Avval kamida bitta savolning javobini belgilang.");
+      setQuizVisibility(quiz.id, kind === 'pub' ? 'public' : 'unlisted');
+      const done = kind === 'pub'
+        ? "📚 Test kutubxonaga qo'shildi. Endi uni hamma qidirib topadi.\n\n"
+        : '🔗 Test kutubxonadan olindi. Havolasi ishlaydi.\n\n';
+      return sendQuizCard(ctx, getQuiz(quiz.id)!, done);
+    }
     if (kind === 'chat') {
       const err = await startChatSolve(ctx.api, ctx.chat!.id, ctx.from, id);
       if (err) await say(ctx, `⚠️ ${escapeHtml(err)}`);
@@ -364,8 +423,9 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const slug = quiz.slug || quiz.id;
     const vis = quiz.visibility || 'public';
     let text = `🔗 <b>Ulashish:</b> ${escapeHtml(quiz.title)}\n\n`;
-    if (vis === 'private') text += '🔒 Test <b>yopiq</b> — havola faqat sizda ishlaydi. Ulashish uchun ko\'rinishni "Havola" yoki "Ommaviy" qiling.\n\n';
-    text += `🌐 Veb: ${appUrl}/q/${slug}\n🤖 Bot: https://t.me/${botUsername()}?start=q_${slug}\n📱 Mini App: https://t.me/${botUsername()}?startapp=${slug}`;
+    if (vis === 'private') text += "🔒 Test yopiq: havola faqat sizda ochiladi. Ulashish uchun testni kutubxonaga qo'shing yoki saytda \"Havola orqali\" ni tanlang.\n\n";
+    const app = miniAppLink(`/q/${slug}`, botUsername());
+    text += `🌐 Veb: ${appUrl}/q/${slug}\n🤖 Bot: https://t.me/${botUsername()}?start=q_${slug}${app ? `\n📱 Mini App: ${app}` : ''}`;
     await say(ctx, text);
   });
 
@@ -415,10 +475,12 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
         return say(ctx, `❌ ${escapeHtml(r.message || 'Fayl o\'qilmadi')}${warn ? '\n\n' + warn : ''}`);
       }
       const base = (doc.file_name || '').replace(/\.[^/.]+$/, '');
-      await reportDraft(ctx, r.questions, 'hemis', r.report);
+      await reportDraft(ctx, mergeDraft(r.questions, r.review), 'hemis', r.report);
       patchSession(uid, { suggestedTitle: base });
     } catch (e: any) {
-      await say(ctx, `❌ ${escapeHtml(e.message || 'Faylni o\'qib bo\'lmadi')}`);
+      // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
+      if (!(e instanceof FileParseError)) console.error('[Bot] fayl:', e?.stack || e);
+      await say(ctx, `❌ ${e instanceof FileParseError ? escapeHtml(e.message) : "Faylni o'qib bo'lmadi. Qayta yuboring yoki boshqa fayl tanlang."}`);
     }
   });
 
@@ -448,7 +510,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       case 'await_text': {
         const r = QuizCreationService.draftFromText(text);
         if (!r.success) return say(ctx, `❌ ${escapeHtml(r.message || '')}\n\nNamuna:\n<code>1. Poytaxt?\nA) Toshkent\nB) Buxoro\nJavob: A</code>`);
-        return reportDraft(ctx, r.questions, 'hemis', r.report);
+        return reportDraft(ctx, mergeDraft(r.questions, r.review), 'hemis', r.report);
       }
       case 'ai_prompt': {
         if (text.length < 3) return say(ctx, 'Mavzu juda qisqa.');
@@ -515,6 +577,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
 // ====================== ISHGA TUSHIRISH ======================
 let activeBot: Bot | null = null;
+let activeQueue: UpdateQueue | null = null;
 const ALLOWED_UPDATES = ['message', 'callback_query', 'inline_query', 'poll_answer', 'pre_checkout_query'] as const;
 
 export function getBot(): Bot | null {
@@ -534,7 +597,10 @@ export function createWebhookHandler(bot: Bot) {
 /** Botni sinxron yaratadi (server marshrutlarni ro'yxatdan o'tkazishi uchun). */
 export function prepareBot(token: string, appUrl: string): Bot | null {
   if (!token) return null;
-  if (!activeBot) activeBot = createBot({ token, appUrl });
+  if (!activeBot) {
+    activeQueue = new UpdateQueue({ concurrency: 8 });
+    activeBot = createBot({ token, appUrl, queue: activeQueue });
+  }
   return activeBot;
 }
 
@@ -562,5 +628,8 @@ export async function launchBot(bot: Bot, appUrl: string): Promise<void> {
 
 export async function stopBot() {
   if (activeBot && botMode() === 'polling') await activeBot.stop().catch(() => {});
+  // Boshlangan ishlar tugasin (yangi xabarni Telegram saqlab turadi)
+  if (activeQueue && !(await activeQueue.close(5000))) console.warn('[Bot] navbatdagi ishlar 5 soniyada tugamadi');
   activeBot = null;
+  activeQueue = null;
 }

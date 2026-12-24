@@ -1,10 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import mammoth from 'mammoth';
-import { parseHemisQuiz } from '../lib/hemis-parser.ts';
 import { 
   upsertUser, 
-  createQuiz, 
   PRICING_PLANS, 
   createOrder, 
   completeOrder, 
@@ -24,7 +21,10 @@ import {
   searchUsers,
   getUser
 } from '../lib/db.ts';
-import { escapeHtml, generateId } from '../lib/security.ts';
+import { escapeHtml } from '../lib/security.ts';
+import { PLAN_ENTITLEMENTS, PLAN_NAMES } from '../lib/plan-defaults.ts';
+import { keyboardRows, miniAppButton, siteButton } from '../bot/buttons.ts';
+import { startBroadcast } from './broadcast.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements, activateSubscription, clearEntitlementsCache } from '../lib/entitlements.ts';
@@ -35,7 +35,6 @@ import {
 } from './payments/manual.ts';
 import { generateClickPaymentUrl } from './payments/click.ts';
 import { generatePaymePaymentUrl } from './payments/payme.ts';
-import { QuizCreationService } from './quiz-creation.service.ts';
 import { handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
 
 
@@ -142,11 +141,23 @@ function isDemoPaymentEnabled(): boolean {
   return env.isDev && env.ENABLE_DEMO_AUTH;
 }
 
+/** Botda taklif qilsa bo'ladigan kamida bitta to'lov usuli bormi. */
+function hasPaymentMethod(): boolean {
+  return Boolean(
+    (env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY) ||
+    (env.PAYME_MERCHANT_ID && env.PAYME_KEY) ||
+    isTelegramPaymentsConfigured() ||
+    MANUAL_PAYMENT_CONFIG.cardNumber ||
+    isDemoPaymentEnabled()
+  );
+}
+
 export async function handleCallbackQuery(botToken: string, appUrl: string, query: any) {
   const queryId = query.id;
   const data = query.data || '';
   const chatId = query.message?.chat?.id;
   const user = query.from;
+  const site = (path: string, text: string) => siteButton(path, text, appUrl);
 
   if (!chatId || !user) {
     return answerCallbackQuery(botToken, queryId);
@@ -157,8 +168,12 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     const planKey = data.replace('buy_plan_', '') as 'start' | 'pro' | 'master';
     const planInfo = PRICING_PLANS[planKey];
 
-    if (!planInfo) {
+    if (!planInfo?.isActive) {
       return answerCallbackQuery(botToken, queryId, "Tarif topilmadi", true);
+    }
+    // Birorta usul sozlanmagan bo'lsa buyurtma ochilmaydi: odam to'lay olmaydigan buyurtma qoladi
+    if (!hasPaymentMethod()) {
+      return answerCallbackQuery(botToken, queryId, "Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.", true);
     }
 
     const order = createOrder({
@@ -243,10 +258,10 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
       `3. Administrator to'lovni tasdiqlashi bilan obunangiz avtomatik faollashadi! ✨`;
 
     return sendTelegramMessage(botToken, chatId, manualMsg, {
-      inline_keyboard: [
-        [{ text: "🌐 Veb saytda chek yuklash", url: `${appUrl}/pricing` }],
+      inline_keyboard: keyboardRows<any>([
+        [site('/pricing', '🌐 Saytda chek yuklash')],
         [{ text: "⬅️ Boshqa tariflar", callback_data: "view_plans" }]
-      ]
+      ])
     });
   }
 
@@ -269,8 +284,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     const successMsg = `🎉 <b>Tabriklaymiz! Obunangiz faollashtirildi!</b> 🚀\n\n` +
       `Tarif: <b>${planInfo.name}</b>\n` +
       `Amal qilish muddati: <b>${planInfo.durationDays} kun</b>\n\n` +
-      `Endi siz uchun barcha imkoniyatlar — Gemini AI test generatsiyasi, 3D Flashcardlar va Test Muharriri to'liq ochiq!\n\n` +
-      `Menga HEMIS fayl yuborishingiz yoki saytga kirib yangi imkoniyatlardan foydalanishingiz mumkin!`;
+      planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n');
 
     return sendTelegramMessage(botToken, chatId, successMsg, {
       inline_keyboard: [
@@ -356,62 +370,49 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
   await answerCallbackQuery(botToken, queryId);
 }
 
-export function sendPricingMenu(botToken: string, chatId: number | string, appUrl: string) {
-  const text = `💎 <b>QUIZGEN Premium Tariflari</b>\n\n` +
-    `Sessiyani a'lo baholarga yopish va testlarga eng qulay tayyorlanish uchun tarifni tanlang:\n\n` +
-    `🥉 <b>1. Talaba Start</b> — <b>7 999 so'm</b> (7 kun)\n` +
-    `• Oraliq va yakuniy nazorat haftaligi uchun\n` +
-    `• Cheksiz HEMIS Word yuklash + Kuniga 10 ta AI test\n\n` +
-    `🥈 <b>2. Sessiya Pro</b> — <b>29 999 so'm</b> (30 kun / 1 oy) 🔥\n` +
-    `• To'liq sessiya davri uchun eng zo'r tanlov\n` +
-    `• Cheksiz HEMIS + Kuniga 50 ta AI test + 3D Flashcards + Test Muharriri (Editor)\n\n` +
-    `🥇 <b>3. Grand Master</b> — <b>59 900 so'm</b> (90 kun / 1 semestr) 👑\n` +
-    `• Repetitor, o'qituvchi va a'lochi talabalar uchun\n` +
-    `• Mutlaqo CHEKSIZ AI testlar + Guruhlarga havola ulashish + Barcha formatda eksport\n\n` +
-    `Kerakli tarifni tanlash uchun pastdagi tugmani bosing: 👇`;
+/** Narx, muddat va limitlar faqat tarif jadvalidan (PRICING_PLANS). */
+export function sendPricingMenu(botToken: string, chatId: number | string, _appUrl: string) {
+  const plans = Object.values(PRICING_PLANS).filter((p) => p.isActive);
+  if (!plans.length) return sendTelegramMessage(botToken, chatId, "Hozircha sotuvda tarif yo'q.");
+  const text = `💎 <b>Tariflar</b>\n\n` +
+    plans.map((p) => `<b>${escapeHtml(p.name)}</b>: ${p.priceFormatted}, ${p.durationDays} kun\n` + p.features.map((f) => `• ${escapeHtml(f)}`).join('\n')).join('\n\n') +
+    `\n\nHEMIS fayl yuklash va test yechish bepul. Tarifni tanlang:`;
 
   return sendTelegramMessage(botToken, chatId, text, {
     inline_keyboard: [
-      [
-        { text: "🥉 Talaba Start — 7 999 so'm", callback_data: "buy_plan_start" }
-      ],
-      [
-        { text: "🥈 Sessiya Pro — 29 999 so'm 🔥", callback_data: "buy_plan_pro" }
-      ],
-      [
-        { text: "🥇 Grand Master — 59 900 so'm 👑", callback_data: "buy_plan_master" }
-      ],
-      [
-        { text: "👤 Mening hisobim", callback_data: "view_status" }
-      ]
+      ...plans.map((p) => [{ text: `${p.name}: ${p.priceFormatted}`, callback_data: `buy_plan_${p.id}` }]),
+      [{ text: '👤 Mening hisobim', callback_data: 'view_status' }]
     ]
   });
 }
 
-export function sendStatusMenu(botToken: string, chatId: number | string, user: any, appUrl: string) {
+export function sendStatusMenu(botToken: string, chatId: number | string, user: any, _appUrl: string) {
   const effective = getEffectiveEntitlements(String(user?.id || chatId));
-  const planName = effective.plan === 'master' ? '🥇 Grand Master' : effective.plan === 'pro' ? '🥈 Sessiya Pro' : effective.plan === 'start' ? '🥉 Talaba Start' : 'Oddiy (Bepul)';
-  const safeFirstName = escapeHtml(user?.first_name || 'Foydalanuvchi');
+  const ent = effective.entitlements;
+  const planWith = (has: (e: typeof ent) => boolean) => {
+    const id = (['start', 'pro', 'master'] as const).find((k) => has(PLAN_ENTITLEMENTS[k]));
+    return id ? `🔒 ${escapeHtml(PLAN_NAMES[id])} tarifida` : '🔒 Yopiq';
+  };
 
-  const statusText = `👤 <b>Sizning profilingiz:</b>\n\n` +
-    `Ism: <b>${safeFirstName}</b>\n` +
+  const statusText = `👤 <b>Sizning profilingiz</b>\n\n` +
+    `Ism: <b>${escapeHtml(user?.first_name || 'Foydalanuvchi')}</b>\n` +
     `Telegram ID: <code>${user?.id || chatId}</code>\n` +
-    `Tarif: <b>${planName}</b>\n` +
-    `Holati: <b>${effective.is_active ? '✅ Faol' : 'Oddiy rejim'}</b>\n` +
+    `Tarif: <b>${escapeHtml(PLAN_NAMES[effective.plan] || effective.plan)}</b>\n` +
     (effective.is_active ? `Qolgan vaqt: <b>${effective.days_left} kun</b>\n` : '') +
-    `Bugungi AI testlar: <b>${effective.ai_today} / ${effective.entitlements.ai_daily_limit === 99999 || effective.entitlements.ai_daily_limit === 300 ? 'Cheksiz' : effective.entitlements.ai_daily_limit} ta</b>\n` +
-    `Test Muharriri (Editor): <b>${effective.entitlements.editor ? '✅ Ochiq' : '🔒 Pro tarifda'}</b>\n` +
-    `3D Flashcardlar: <b>${effective.entitlements.flashcards ? '✅ Ochiq' : '🔒 Pro tarifda'}</b>\n` +
-    `HEMIS test yuklash: <b>Cheksiz (100% bepul)</b>\n\n` +
-    `Tarifni oshirish yoki faollashtirish uchun pastdagi tugmani bosing:`;
+    `Bugungi AI testlar: <b>${effective.ai_today} / ${ent.ai_daily_limit} ta</b>\n` +
+    `Test muharriri: <b>${ent.editor ? '✅ Ochiq' : planWith((e) => e.editor)}</b>\n` +
+    `Kartochkalar: <b>${ent.flashcards ? '✅ Ochiq' : planWith((e) => e.flashcards)}</b>\n` +
+    `HEMIS fayl yuklash: <b>bepul</b>`;
 
   return sendTelegramMessage(botToken, chatId, statusText, {
-    inline_keyboard: [
-      [
-        { text: "💎 Premium Tariflar (7 999 so'mdan)", callback_data: "view_plans" }
-      ]
-    ]
+    inline_keyboard: [[{ text: '💎 Tariflar', callback_data: 'view_plans' }]]
   });
+}
+
+/** Inline natija istalgan chatga yuboriladi, u yerda web_app tugmasi ishlamaydi: t.me havolasi beriladi. */
+function inlineStartButton(quizId: string, appUrl: string) {
+  const button = miniAppButton(`/quiz/${quizId}`, 'inline', { text: '▶️ Testni boshlash', appUrl });
+  return button ? { reply_markup: { inline_keyboard: [[button]] } } : {};
 }
 
 export async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: any) {
@@ -430,13 +431,7 @@ export async function handleInlineQuery(botToken: string, appUrl: string, inline
         `Testni yechish uchun quyidagi tugmani bosing:`,
       parse_mode: 'HTML'
     },
-    reply_markup: {
-      inline_keyboard: [
-        [
-          { text: "▶️ Testni boshlash", url: `${appUrl}/quiz/${quiz.id}` }
-        ]
-      ]
-    }
+    ...inlineStartButton(quiz.id, appUrl)
   }));
 
   await answerInlineQuery(botToken, inlineQuery.id, articles);
@@ -450,6 +445,7 @@ function tashkentTime(ms: number): string {
 export async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
+  const appButton = (path: string, text: string) => miniAppButton(path, msg.chat?.type, { text, appUrl });
 
   const user = msg.from;
   if (user) {
@@ -501,21 +497,17 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       const safeTitle = escapeHtml(quiz.title);
       const cat = escapeHtml(quiz.category || 'Umumiy');
       const qCount = quiz.total_questions || 0;
-      const isHttps = appUrl.startsWith('https://');
-      const keyboard: any[] = [];
-      if (isHttps) {
-        keyboard.push([{ text: "▶️ Testni boshlash (TMA)", web_app: { url: `${appUrl}/quiz/${quiz.id}` } }]);
-      } else {
-        keyboard.push([{ text: "▶️ Testni boshlash", url: `${appUrl}/quiz/${quiz.id}` }]);
-      }
-      keyboard.push([{ text: "🎴 Flashcardlar", url: `${appUrl}/flashcards/${quiz.id}` }]);
+      const keyboard = keyboardRows([
+        [appButton(`/quiz/${quiz.id}`, '▶️ Testni boshlash')],
+        [appButton(`/flashcards/${quiz.id}`, '🎴 Kartochkalar')]
+      ]);
 
       return sendTelegramMessage(botToken, chatId,
         `📚 <b>${safeTitle}</b>\n\n` +
         `📂 Kategoriya: <b>${cat}</b>\n` +
         `❓ Savollar soni: <b>${qCount} ta</b>\n` +
         `👁 Ko'rishlar: <b>${quiz.views_count || 0}</b>\n\n` +
-        `Testni yechish uchun pastdagi tugmani bosing:`,
+        (keyboard.length ? `Testni yechish uchun pastdagi tugmani bosing:` : `${appUrl}/quiz/${quiz.id}`),
         { inline_keyboard: keyboard }
       );
     } else {
@@ -528,31 +520,17 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
     // S12 — HTML escape
     const safeName = escapeHtml(user?.first_name || 'Hurmatli foydalanuvchi');
     const welcome = `Assalomu alaykum, <b>${safeName}</b>! 👋\n\n` +
-      `<b>QUIZGEN — HEMIS va AI Test Platformasi</b>ga xush kelibsiz!\n\n` +
-      `📌 <b>Asosiy buyruqlar va imkoniyatlar:</b>\n` +
-      `• 💎 /premium — Obuna tariflari (7 999 so'mdan)\n` +
-      `• 👤 /status — Profilingiz va kunlik limitlar\n` +
-      `• 📄 Menga HEMIS Word (<b>.docx</b>) yoki (<b>.txt</b>) test faylini yuboring — soniyalarda bepul testga aylantiraman!\n\n` +
-      `Kerakli bo'limni tanlang: 👇`;
-
-    const isHttps = appUrl.startsWith('https://');
-    const buttons: any[] = [
-      [
-        { text: "💎 Premium Tariflar (7 999 so'mdan)", callback_data: "view_plans" }
-      ],
-      [
-        { text: "👤 Mening Hisobim va Limitlar", callback_data: "view_status" }
-      ]
-    ];
-
-    if (isHttps) {
-      buttons.unshift([
-        { text: "🎮 Ilovani Ochish (TMA)", web_app: { url: appUrl } }
-      ]);
-    }
+      `<b>QUIZGEN</b> HEMIS test fayllarini imtihonga aylantiradi.\n\n` +
+      `📄 Test faylini (<b>.docx</b>, <b>.txt</b> yoki <b>.pdf</b>) shu yerga yuboring.\n` +
+      `💎 /premium: tariflar\n` +
+      `👤 /status: profil va kunlik limitlar`;
 
     return sendTelegramMessage(botToken, chatId, welcome, {
-      inline_keyboard: buttons
+      inline_keyboard: keyboardRows<any>([
+        [appButton('/', '▶️ Ilovani ochish')],
+        [{ text: '💎 Tariflar', callback_data: 'view_plans' }],
+        [{ text: '👤 Mening hisobim', callback_data: 'view_status' }]
+      ])
     });
   }
 
@@ -582,10 +560,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
         `• /revoke &lt;userId&gt; — Obunani bekor qilish\n` +
         `• /broadcast &lt;xabar&gt; — Barcha foydalanuvchilarga xabar yuborish`;
       return sendTelegramMessage(botToken, chatId, adminText, {
-        inline_keyboard: [
-          [{ text: "📊 Statistikani ko'rish", callback_data: "admin_stats" }],
-          [{ text: "🌐 Veb Admin Panel", url: `${appUrl}/admin` }]
-        ]
+        inline_keyboard: keyboardRows([[siteButton('/admin', '🌐 Admin panel', appUrl)]])
       });
     }
 
@@ -633,17 +608,15 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
     if (rawText.startsWith('/broadcast')) {
       const bText = rawText.replace('/broadcast', '').trim();
       if (!bText) return sendTelegramMessage(botToken, chatId, "⚠️ Format: <code>/broadcast Xabar matni...</code>");
-      const allUsers = searchUsers('', 1000);
-      let sent = 0;
-      for (const u of allUsers) {
-        try {
-          await sendTelegramMessage(botToken, u.id, escapeHtml(bText));
-          sent++;
-          await new Promise(r => setTimeout(r, 40));
-        } catch (_) {}
-      }
-      addAuditLog(String(user?.id || chatId), 'broadcast_via_bot', 'broadcast', 'all', { count: sent });
-      return sendTelegramMessage(botToken, chatId, `📢 <b>Xabarnoma yuborildi!</b>\nJami: <b>${sent} ta</b> foydalanuvchiga yetkazildi.`);
+      const b = startBroadcast({ adminId: String(user?.id || chatId), message: bText, botToken });
+      if (b.ok === false) return sendTelegramMessage(botToken, chatId, `⚠️ ${escapeHtml(b.message)}`);
+      // Fonda ishlaydi: bot shu payt boshqa xabarlarga javob beraveradi
+      b.done
+        .then((r) => sendTelegramMessage(botToken, chatId,
+          `📢 <b>Xabarnoma ${r.status === 'completed' ? 'yuborildi' : "to'xtatildi"}</b>\n` +
+          `Yetdi: <b>${r.sent}</b> / ${r.total}\nBotni bloklagan: ${r.blocked}\nYetmadi: ${r.failed}`))
+        .catch(() => {});
+      return sendTelegramMessage(botToken, chatId, `📢 Yuborish boshlandi: <b>${b.broadcast.total_count} ta</b> foydalanuvchi. Tugagach natijasini yozaman.`);
     }
 
     if (rawText === '/stats') {
@@ -683,7 +656,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
         sendTelegramMessage(botToken, targetUserId, `🎁 <b>Xushxabar!</b> Administrator sizga <b>${planName}</b> tarifini <b>${days} kunga</b> taqdim etdi!`);
         return sendTelegramMessage(botToken, chatId, `✅ <b>Muvaffaqiyatli!</b>\nFoydalanuvchi <code>${targetUserId}</code> ga <b>${planName}</b> tarifi (${days} kun) berildi.`);
       } else {
-        return sendTelegramMessage(botToken, chatId, `❌ Xatolik: ${res.message}`);
+        return sendTelegramMessage(botToken, chatId, `❌ ${escapeHtml(res.message || "Obuna berilmadi.")}`);
       }
     }
 
@@ -703,7 +676,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
   // 5. Hujjat/fayl: src/bot/index.ts (ustada) qayta ishlaydi
 
   // 6. Yordam xabari
-  sendTelegramMessage(
+  return sendTelegramMessage(
     botToken,
     chatId,
     `Savollaringiz bormi? Quyidagi buyruqlardan foydalaning:\n` +

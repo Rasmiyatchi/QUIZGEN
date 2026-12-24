@@ -9,6 +9,7 @@ import { canViewQuiz } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { buildOrder, resolveOrder } from '../lib/question-order.ts';
 import { finalizeAttempt } from '../routes/attempts.ts';
+import { miniAppButton } from './buttons.ts';
 
 const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -89,7 +90,9 @@ export async function handlePollAnswer(
   const res = finalizeAttempt(botToken, attempt, answers, secs, 'completed', false);
   if (!res) return;
   const g = res.grade;
-  const kb = appUrl.startsWith('https://') ? { inline_keyboard: [[{ text: '📊 Batafsil natija', web_app: { url: `${appUrl}/result/${attempt.id}` } }]] } : undefined;
+  // Natija doim shaxsiy chatga yuboriladi (chatId = foydalanuvchi ID si)
+  const button = miniAppButton(`/result/${attempt.id}`, 'private', { text: '📊 Batafsil natija', appUrl });
+  const kb = button ? { inline_keyboard: [[button]] } : undefined;
   await api.sendMessage(
     chatId,
     `🏁 <b>Test yakunlandi!</b>\n\n🎯 Natija: <b>${g.score} / ${g.total}</b> (${g.percentage}%)\n❌ Xatolar: ${g.wrong.length} ta` +

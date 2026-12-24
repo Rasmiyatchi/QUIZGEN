@@ -490,6 +490,14 @@ function migrate010LoginStartCode(db: any) {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_tokens_start_code ON auth_tokens(start_code)');
 }
 
+/** 011 — v5/F1: javobi noaniq savollar (egasi belgilaydi) va botni bloklagan foydalanuvchilar. Faqat ustun qo'shiladi. */
+function migrate011ReviewAndBlocked(db: any) {
+  tryExec(db, 'ALTER TABLE questions ADD COLUMN needs_review INTEGER DEFAULT 0');
+  tryExec(db, 'ALTER TABLE questions ADD COLUMN review_reason TEXT');
+  tryExec(db, 'ALTER TABLE questions ADD COLUMN source_text TEXT');
+  tryExec(db, 'ALTER TABLE users ADD COLUMN bot_blocked_at TEXT');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -501,6 +509,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: 'visibility_fix', up: migrate008VisibilityFix },
   { version: 9, name: 'flashcards_srs', up: migrate009Flashcards },
   { version: 10, name: 'login_start_code', up: migrate010LoginStartCode },
+  { version: 11, name: 'question_review_bot_blocked', up: migrate011ReviewAndBlocked },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

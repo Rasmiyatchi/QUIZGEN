@@ -8,8 +8,8 @@
  *  3. Raqamsiz: bo'sh qator bilan ajratilgan bloklar
  *  4. Belgilar: *A) yoki #A) yoki "A) matn (+)" va docx dagi qalin/rangli/tagiga chizilgan variant (docx-extract.ts `*` qo'yadi)
  *
- * MUHIM: to'g'ri javob aniqlanmasa savol `needsReview=true`, `correctAnswer=-1` bo'ladi.
- * Hech qachon jimgina "A" deb olinmaydi; chaqiruvchi bunday savollarni o'tkazib yuboradi yoki foydalanuvchidan so'raydi.
+ * MUHIM: to'g'ri javob aniqlanmasa (belgi yo'q yoki bir nechta) savol `needsReview=true`, `correctAnswer=-1` bo'ladi.
+ * Hech qachon jimgina birinchi variant olinmaydi; javobni test egasi belgilaydi.
  */
 
 export interface HemisQuestion {
@@ -19,7 +19,10 @@ export interface HemisQuestion {
   correctAnswer: number;
   explanation?: string;
   needsReview?: boolean;
-  reviewReason?: string;
+  /** none: javob belgisi yo'q (yoki variantlarga mos emas), multiple: bir nechta belgi */
+  reviewReason?: 'none' | 'multiple';
+  /** Savolning fayldagi asl matni (faqat needsReview bo'lsa) */
+  sourceText?: string;
 }
 
 export interface ParseReport {
@@ -42,6 +45,7 @@ export interface ParseResult {
 }
 
 const MAX_OPTIONS = 6;
+const MAX_SOURCE_CHARS = 2000;
 
 function cleanText(text: string): string {
   return text
@@ -85,8 +89,11 @@ function resolveAnswerLetter(answer: string, markers: string[]): number {
 // Qator darajasidagi aniqlash
 // ---------------------------------------------------------------------------
 const OPTION_LINE = new RegExp(`^\\s*([#*+])?\\s*([${OPT_LETTER}])\\s*[.)]\\s*(.*)$`);
-const ANSWER_LINE = new RegExp(
-  `^\\s*(?:to['\`‘’ʻʼ]?g['\`‘’ʻʼ]?ri\\s+javob|tog['\`‘’ʻʼ]?ri\\s+javob|javob|kalit|жавоб|тўғри\\s+жавоб|ответ|правильный\\s+ответ|answer|ans|key)\\s*[:=\\-–—]?\\s*([${OPT_LETTER}]|\\d)\\s*[.)]?\\s*$`,
+const ANSWER_PREFIX = `^\\s*(?:to['\`‘’ʻʼ]?g['\`‘’ʻʼ]?ri\\s+javob|tog['\`‘’ʻʼ]?ri\\s+javob|javob|kalit|жавоб|тўғри\\s+жавоб|ответ|правильный\\s+ответ|answer|ans|key)\\s*[:=\\-–—]?\\s*`;
+const ANSWER_LINE = new RegExp(`${ANSWER_PREFIX}([${OPT_LETTER}]|\\d)\\s*[.)]?\\s*$`, 'i');
+/** "Javob: A, C" yoki "Javob: A va C": bir nechta javob ko'rsatilgan */
+const ANSWER_MULTI_LINE = new RegExp(
+  `${ANSWER_PREFIX}(?:[${OPT_LETTER}]|\\d)(?:\\s*[.)]?\\s*(?:[,;/+&]|\\s(?:va|ва|и|and)\\s)\\s*(?:[${OPT_LETTER}]|\\d))+\\s*[.)]?\\s*$`,
   'i'
 );
 const EXPLAIN_LINE = /^\s*(?:izoh|tushuntirish|sharh|изоҳ|пояснение|explanation)\s*[:\-–—]\s*(.+)$/i;
@@ -140,7 +147,7 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
   const qParts: string[] = [];
   for (; i < nonEmpty.length; i++) {
     if (OPTION_LINE.test(nonEmpty[i]) && qParts.length > 0) break;
-    if (ANSWER_LINE.test(nonEmpty[i])) break;
+    if (ANSWER_LINE.test(nonEmpty[i]) || ANSWER_MULTI_LINE.test(nonEmpty[i])) break;
     qParts.push(nonEmpty[i]);
   }
   let questionText = qParts.join(' ').replace(QUESTION_NUMBER, '').trim();
@@ -148,14 +155,16 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
 
   const options: string[] = [];
   const markers: string[] = [];
-  let marked = -1;
-  let answerToken: string | null = null;
+  const marked: number[] = [];
+  const answerTokens = new Set<string>();
+  let multiAnswerLine = false;
   let explanation: string | undefined;
 
   for (; i < nonEmpty.length; i++) {
     const line = nonEmpty[i];
     const ans = ANSWER_LINE.exec(line);
-    if (ans) { answerToken = ans[1]; continue; }
+    if (ans) { answerTokens.add(ans[1].toLowerCase()); continue; }
+    if (ANSWER_MULTI_LINE.test(line)) { multiAnswerLine = true; continue; }
     const ex = EXPLAIN_LINE.exec(line);
     if (ex) { explanation = ex[1].trim(); continue; }
     const om = OPTION_LINE.exec(line);
@@ -165,7 +174,7 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
       if (/^[*#]\s*\S/.test(text)) { isMarked = true; text = text.replace(/^[*#]\s*/, '').trim(); }
       if (/\(\+\)\s*$/.test(text)) { isMarked = true; text = text.replace(/\s*\(\+\)\s*$/, '').trim(); }
       if (!text) continue;
-      if (isMarked && marked < 0) marked = options.length;
+      if (isMarked) marked.push(options.length);
       markers.push(om[2]);
       options.push(text);
     } else if (options.length > 0) {
@@ -181,14 +190,23 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
 
   let correct = -1;
   let reason: string | undefined;
-  if (answerToken !== null) {
+  let reviewReason: 'none' | 'multiple' = 'none';
+  // "Javob: A" qatori belgidan ustun: qalin shrift tasodifiy bo'lishi mumkin
+  if (multiAnswerLine || answerTokens.size > 1) {
+    reviewReason = 'multiple';
+    reason = "Bir nechta javob ko'rsatilgan";
+  } else if (answerTokens.size === 1) {
+    const [answerToken] = answerTokens;
     correct = /^\d$/.test(answerToken) ? Number(answerToken) - 1 : resolveAnswerLetter(answerToken, markers);
     if (correct < 0 || correct >= options.length) {
       correct = -1;
-      reason = `Javob harfi ("${answerToken}") variantlar orasida yo'q`;
+      reason = `Javob harfi ("${answerToken.toUpperCase()}") variantlar orasida yo'q`;
     }
-  } else if (marked >= 0) {
-    correct = marked;
+  } else if (marked.length > 1) {
+    reviewReason = 'multiple';
+    reason = `${marked.length} ta variant to'g'ri deb belgilangan`;
+  } else if (marked.length === 1) {
+    correct = marked[0];
   } else {
     reason = "To'g'ri javob belgilanmagan";
   }
@@ -201,7 +219,10 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
 
   const needsReview = correct < 0;
   if (needsReview) warnings.push(`${label}: ${reason} — qo'lda tekshirish kerak ("${questionText.slice(0, 30)}…")`);
-  return { question: questionText, options, correctAnswer: correct, explanation, needsReview, reviewReason: needsReview ? reason : undefined };
+  return {
+    question: questionText, options, correctAnswer: correct, explanation, needsReview,
+    ...(needsReview ? { reviewReason, sourceText: nonEmpty.join('\n').slice(0, MAX_SOURCE_CHARS) } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -220,13 +241,17 @@ function parseSymbolFormat(text: string): { questions: HemisQuestion[]; warnings
       return;
     }
     const options: string[] = [];
-    let correct = -1;
+    const marked: number[] = [];
     for (const raw of parts.slice(1)) {
       let opt = raw;
-      if (/^[#*+]/.test(opt)) { if (correct < 0) correct = options.length; opt = opt.replace(/^[#*+]\s*/, '').trim(); }
-      else if (/\(\+\)\s*$/.test(opt)) { if (correct < 0) correct = options.length; opt = opt.replace(/\s*\(\+\)\s*$/, '').trim(); }
-      if (opt) options.push(opt);
+      let isMarked = false;
+      if (/^[#*+]/.test(opt)) { isMarked = true; opt = opt.replace(/^[#*+]\s*/, '').trim(); }
+      else if (/\(\+\)\s*$/.test(opt)) { isMarked = true; opt = opt.replace(/\s*\(\+\)\s*$/, '').trim(); }
+      if (!opt) continue;
+      if (isMarked) marked.push(options.length);
+      options.push(opt);
     }
+    let correct = marked.length === 1 ? marked[0] : -1;
     if (options.length < 2) { warnings.push(`${label}: variantlar yetarli emas (kamida 2 ta)`); return; }
     if (options.length > MAX_OPTIONS) {
       warnings.push(`${label}: ${options.length} ta variant — dastlabki ${MAX_OPTIONS} tasi qoldi`);
@@ -234,13 +259,14 @@ function parseSymbolFormat(text: string): { questions: HemisQuestion[]; warnings
       options.length = MAX_OPTIONS;
     }
     const needsReview = correct < 0;
-    if (needsReview) warnings.push(`${label}: to'g'ri javob belgilanmagan (# yoki * yo'q) — qo'lda tekshirish kerak`);
+    const multiple = marked.length > 1;
+    if (needsReview) warnings.push(`${label}: ${multiple ? `${marked.length} ta variant to'g'ri deb belgilangan` : "to'g'ri javob belgilanmagan (# yoki * yo'q)"} — qo'lda tekshirish kerak`);
     questions.push({
       question: parts[0].replace(/\s*\n\s*/g, ' '),
       options,
       correctAnswer: correct,
       needsReview,
-      reviewReason: needsReview ? "To'g'ri javob belgilanmagan" : undefined,
+      ...(needsReview ? { reviewReason: multiple ? 'multiple' as const : 'none' as const, sourceText: block.slice(0, MAX_SOURCE_CHARS) } : {}),
     });
   });
   return { questions, warnings };
