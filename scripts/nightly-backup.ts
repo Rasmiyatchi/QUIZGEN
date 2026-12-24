@@ -31,6 +31,7 @@ export interface NightlyOptions {
   adminIds?: string[];
   retentionDays?: number;
   partBytes?: number;
+  lowDiskBytes?: number;
   /** Qayta urinishlar orasidagi kutish (testda 0) */
   retryMs?: number;
 }
@@ -127,7 +128,7 @@ export async function nightlyBackup(o: NightlyOptions): Promise<{ ok: boolean; f
   const disk = fs.statfsSync(dir);
   const free = disk.bavail * disk.bsize;
   const about = `${path.basename(file)}, ${mb(fs.statSync(file).size)}`;
-  if (free < LOW_DISK_BYTES) await alert(`QUIZGEN: serverda ${mb(free)} joy qoldi. Nima qilish: docs/RUNBOOK.md, "Disk to'lganda".`);
+  if (free < (o.lowDiskBytes ?? LOW_DISK_BYTES)) await alert(`QUIZGEN: serverda ${mb(free)} joy qoldi. Nima qilish: docs/RUNBOOK.md, "Disk to'lganda".`);
   if (o.local) return { ok: true, file, sent: false, message: `Zaxira tayyor: ${about}` };
   if (!o.chatId || !o.botToken) return { ok: true, file, sent: false, message: `Zaxira tayyor: ${about}. BACKUP_CHAT_ID yoki bot tokeni yo'q, faqat shu serverda turibdi.` };
 

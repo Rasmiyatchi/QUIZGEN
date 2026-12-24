@@ -52,7 +52,7 @@ describe('F3 — tungi zaxira', () => {
     for (let i = 0; i < 300; i++) ins.run(`savol ${i} ${Math.random()}`);
     db.close();
   });
-  const opts = (extra = {}) => ({ dataDir, botToken: TOKEN, chatId: '-1001234567890', adminIds: ['777'], retryMs: 0, ...extra });
+  const opts = (extra = {}) => ({ dataDir, botToken: TOKEN, chatId: '-1001234567890', adminIds: ['777'], retryMs: 0, lowDiskBytes: 0, ...extra });
   const rowsIn = (gz: Buffer) => {
     const file = path.join(dataDir, 'tiklangan.db');
     fs.writeFileSync(file, gunzipSync(gz));
@@ -118,6 +118,12 @@ describe('F3 — tungi zaxira', () => {
     reply = (n) => (n < 3 ? { ok: false, error_code: n === 1 ? 429 : 502, description: 'x', parameters: { retry_after: 1 } } : { ok: true });
     const r = await nightlyBackup(opts());
     assert.deepEqual([r.ok, calls.length], [true, 3]);
+  });
+
+  test("diskda joy kam bo'lsa admin xabar oladi, zaxira baribir ketadi", async () => {
+    const r = await nightlyBackup(opts({ lowDiskBytes: Infinity }));
+    assert.deepEqual([r.sent, calls.map((c) => c.method)], [true, ['sendMessage', 'sendDocument']]);
+    assert.match(calls[0].text, /joy qoldi/);
   });
 
   test("--local va kanalsiz rejimda Telegram'ga chiqilmaydi", async () => {

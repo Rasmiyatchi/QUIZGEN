@@ -28,7 +28,14 @@ jobs:
       - name: Bundle hajmi
         run: npm run size
       - name: Testlar
-        run: mkdir -p data && npx tsx --test --test-concurrency=1 tests/*.test.ts
+        shell: bash # pipefail bilan
+        run: |
+          mkdir -p data
+          npx tsx --test --test-concurrency=1 --test-reporter=tap tests/*.test.ts | tee /tmp/tests.tap && exit 0
+          # Yiqilgan testning nomi va sababi sahifaning o'zida ko'rinadi, logni titish shart emas
+          awk '/^ +not ok/ { sub(/^ *not ok [0-9]+ - /, ""); m = $0; n = 14; next }
+               n && NF { m = m "%0A" $0; if (!--n) print "::error title=Test yiqildi::" m }' /tmp/tests.tap
+          exit 1
         env:
           NODE_ENV: test
           DATA_DIR: ${{ github.workspace }}/data
