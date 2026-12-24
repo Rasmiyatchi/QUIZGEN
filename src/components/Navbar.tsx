@@ -7,8 +7,8 @@ import { cn } from '../lib/utils';
 import Logo from './Logo';
 import { Button } from './ui/Button';
 
-/** Kirmagan odam ko'radigan sahifalar. Bosh sahifaning o'z sarlavhasi bor. */
-const GUEST_PAGES = /^\/(library|pricing|q\/)/;
+/** Bosh sahifa va kirish sahifasining mehmon uchun o'z sarlavhasi bor */
+const OWN_HEADER = /^\/(login)?$/;
 /** O'z sarlavhasi bor sahifalar: diqqat chalg'imasligi uchun menyular ko'rinmaydi */
 export const FOCUS_PAGES = /^\/(review|quiz|mistakes)(\/|$)/;
 export const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
@@ -32,7 +32,7 @@ export default function Navbar() {
   const location = useLocation();
 
   if (FOCUS_PAGES.test(location.pathname)) return null;
-  if (!user && (loading || !GUEST_PAGES.test(location.pathname))) return null;
+  if (!user && (loading || OWN_HEADER.test(location.pathname))) return null;
 
   const plan = subscription?.is_active ? PLAN_NAMES[subscription.plan] : undefined;
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
