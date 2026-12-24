@@ -1,155 +1,217 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&display=swap');
-@import "tailwindcss";
+/* "Katak daftar" dizayn tokenlari. Manba: docs/design/tokens.css.
+   Rang faqat shu faylda yoziladi, komponentlarda token klasslari ishlatiladi. */
 
-@theme {
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss" source("./");
+
+:root {
+  color-scheme: light;
+  --qg-desk: #f3f6fb;        /* sahifa foni */
+  --qg-paper: #ffffff;       /* karta, chipta */
+  --qg-grid: #edf1f8;        /* katak chiziqlari */
+  --qg-line: #cdd5e5;        /* chegara */
+  --qg-ink: #14213d;         /* asosiy matn, to'q bloklar */
+  --qg-ink-2: #2c3754;       /* ikkinchi darajali matn */
+  --qg-ink-3: #4a5368;       /* izoh, yorliq */
+  --qg-pen: #2448d8;         /* asosiy tugma, tanlangan holat */
+  --qg-on-pen: #ffffff;
+  --qg-link: #2448d8;
+  --qg-pen-soft: #eef2ff;
+  --qg-marker: #ffd23f;      /* faqat eng muhim joy */
+  --qg-marker-soft: #fff6d1;
+  --qg-on-marker: #14213d;   /* marker ustida har doim to'q matn */
+  --qg-red: #b5301f;         /* xato matni */
+  --qg-red-line: #c8372d;
+  --qg-red-solid: #c8372d;   /* oq matn ostidagi qizil, ikkala mavzuda bir xil */
+  --qg-red-soft: #fcebe9;
+  --qg-green: #1a6b3b;       /* to'g'ri matni */
+  --qg-green-line: #1f8a4c;
+  --qg-green-solid: #1f7a44; /* oq matn ostidagi yashil */
+  --qg-green-soft: #e3f5ea;
+  --qg-block: #14213d;       /* to'q blok foni */
+  --qg-on-block: #ffffff;
+  --qg-on-block-2: #d3dbec;
+  --qg-margin: #e9a7a1;      /* daftar hoshiyasi */
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --qg-desk: #0f1a2e;
+  --qg-paper: #17243d;
+  --qg-grid: rgb(255 255 255 / 0.045);
+  --qg-line: #2a3958;
+  --qg-ink: #eef2fa;
+  --qg-ink-2: #c9d2e6;
+  --qg-ink-3: #a9b4cc;
+  --qg-pen: #3d63f5;
+  --qg-link: #8fa6ff;
+  --qg-pen-soft: #1d2f5c;
+  --qg-marker-soft: #3a3214;
+  --qg-red: #ffb4ac;
+  --qg-red-line: #e26b61;
+  --qg-red-soft: #3a1f26;
+  --qg-green: #b9e8cb;
+  --qg-green-line: #4fb57c;
+  --qg-green-soft: #143a2a;
+  --qg-block: #132038;
+  --qg-margin: #6b3a3a;
+}
+
+/* Mini App: <html data-tma> bo'lsa, ranglar Telegram mavzusidan keladi.
+   Marker, yashil va chipta o'zgarmaydi: brend shularda.
+   data-theme ham Telegram colorScheme'dan qo'yiladi ("dark" yoki "light"). */
+[data-tma] {
+  --qg-desk: var(--tg-theme-secondary-bg-color, #f3f6fb);
+  --qg-paper: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+  --qg-ink: var(--tg-theme-text-color, #14213d);
+  --qg-ink-2: var(--tg-theme-subtitle-text-color, var(--tg-theme-text-color, #2c3754));
+  --qg-ink-3: var(--tg-theme-subtitle-text-color, #4a5368);
+  --qg-line: var(--tg-theme-section-separator-color, #cdd5e5);
+  --qg-pen: var(--tg-theme-button-color, #2448d8);
+  --qg-on-pen: var(--tg-theme-button-text-color, #ffffff);
+  --qg-link: var(--tg-theme-link-color, #2448d8);
+}
+
+/* Eski Telegram ba'zi ranglarni yubormaydi: qorong'ida zaxira ham qorong'i mavzudan olinadi */
+[data-tma][data-theme="dark"] {
+  --qg-desk: var(--tg-theme-secondary-bg-color, #0f1a2e);
+  --qg-paper: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #17243d));
+  --qg-ink: var(--tg-theme-text-color, #eef2fa);
+  --qg-ink-2: var(--tg-theme-subtitle-text-color, var(--tg-theme-text-color, #c9d2e6));
+  --qg-ink-3: var(--tg-theme-subtitle-text-color, #a9b4cc);
+  --qg-line: var(--tg-theme-section-separator-color, #2a3958);
+  --qg-pen: var(--tg-theme-button-color, #3d63f5);
+  --qg-link: var(--tg-theme-link-color, #8fa6ff);
+}
+
+@theme inline {
+  --font-sans: "Onest Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-desk: var(--qg-desk);
+  --color-paper: var(--qg-paper);
+  --color-line: var(--qg-line);
+  --color-ink: var(--qg-ink);
+  --color-ink-2: var(--qg-ink-2);
+  --color-ink-3: var(--qg-ink-3);
+  --color-pen: var(--qg-pen);
+  --color-on-pen: var(--qg-on-pen);
+  --color-link: var(--qg-link);
+  --color-pen-soft: var(--qg-pen-soft);
+  --color-marker: var(--qg-marker);
+  --color-marker-soft: var(--qg-marker-soft);
+  --color-on-marker: var(--qg-on-marker);
+  --color-red: var(--qg-red);
+  --color-red-line: var(--qg-red-line);
+  --color-red-solid: var(--qg-red-solid);
+  --color-red-soft: var(--qg-red-soft);
+  --color-green: var(--qg-green);
+  --color-green-line: var(--qg-green-line);
+  --color-green-solid: var(--qg-green-solid);
+  --color-green-soft: var(--qg-green-soft);
+  --color-block: var(--qg-block);
+  --color-on-block: var(--qg-on-block);
+  --color-on-block-2: var(--qg-on-block-2);
+
+  --radius-btn: 14px;
+  --radius-card: 20px;
 }
 
 :root {
-  --tg-theme-bg-color: #0f172a;
-  --tg-theme-text-color: #f8fafc;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+[data-tma] {
+  --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
 }
 
-body {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  background-color: #0b0f19;
-  color: #f8fafc;
-  margin: 0;
-  padding: 0;
-  overflow-x: hidden;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
+@utility pt-safe { padding-top: var(--safe-top); }
+@utility pb-safe { padding-bottom: var(--safe-bottom); }
+@utility min-h-app { min-height: var(--tg-viewport-stable-height, 100dvh); }
+
+/* Katak qog'oz foni */
+@utility bg-grid-paper {
+  background-image: linear-gradient(var(--qg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--qg-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-/* Custom Creative Utilities */
-@layer utilities {
-  .mesh-gradient-bg {
-    background-color: #090d16;
-    background-image: 
-      radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.18) 0px, transparent 50%),
-      radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.18) 0px, transparent 50%),
-      radial-gradient(at 50% 50%, rgba(14, 165, 233, 0.1) 0px, transparent 50%),
-      radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.12) 0px, transparent 50%),
-      radial-gradient(at 0% 100%, rgba(16, 185, 129, 0.12) 0px, transparent 50%);
-  }
-
-  .glass-card {
-    background: rgba(18, 24, 38, 0.7);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
-  }
-
-  .glass-card-interactive {
-    background: rgba(18, 24, 38, 0.65);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .glass-card-interactive:hover {
-    background: rgba(24, 32, 51, 0.85);
-    border-color: rgba(59, 130, 246, 0.35);
-    transform: translateY(-2px);
-    box-shadow: 0 20px 35px -10px rgba(37, 99, 235, 0.25);
-  }
-
-  .glass-card-interactive:active {
-    transform: scale(0.98);
-  }
-
-  .neon-glow-blue {
-    box-shadow: 0 0 25px -5px rgba(59, 130, 246, 0.4);
-  }
-
-  .neon-glow-purple {
-    box-shadow: 0 0 25px -5px rgba(139, 92, 246, 0.4);
-  }
-
-  .neon-glow-emerald {
-    box-shadow: 0 0 25px -5px rgba(16, 185, 129, 0.4);
-  }
-
-  .neon-glow-amber {
-    box-shadow: 0 0 25px -5px rgba(245, 158, 11, 0.4);
-  }
-
-  .text-glow {
-    text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
-  }
-
-  .animated-gradient-text {
-    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-
-  .animated-gradient-border {
-    position: relative;
-    border-radius: 1.5rem;
-  }
-
-  .animated-gradient-border::before {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, rgba(59, 130, 246, 0.6), rgba(168, 85, 247, 0.6), rgba(236, 72, 153, 0.6));
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-  }
-
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-  .no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
+/* Marker bilan ajratish: bitta ekranda bir marta */
+@utility marked {
+  background: linear-gradient(transparent 56%, var(--qg-marker) 56%, var(--qg-marker) 93%, transparent 93%);
+  white-space: nowrap;
 }
 
-/* Animations */
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-8px); }
+/* Qorong'ida oq matn sariq ustida o'qilmaydi, shuning uchun to'liq bo'yaladi */
+[data-theme="dark"] .marked {
+  background: var(--qg-marker);
+  color: var(--qg-on-marker);
+  border-radius: 6px;
+  padding-inline: 0.18em;
 }
 
-@keyframes pulse-ring {
-  0% { transform: scale(0.95); opacity: 0.8; }
-  50% { transform: scale(1.05); opacity: 0.4; }
-  100% { transform: scale(0.95); opacity: 0.8; }
+/* Chipta: --notch-y teshiklar balandligi (bosh qism balandligiga teng) */
+@utility ticket {
+  --notch-y: 66px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--qg-paper);
+  mask:
+    radial-gradient(circle at 0 var(--notch-y), transparent 11px, #000 11.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% var(--notch-y), transparent 11px, #000 11.5px) right / 51% 100% no-repeat;
+}
+/* Soya chiptaning tashqi o'ramiga beriladi, mask uni kesib qo'ymasin */
+@utility ticket-shadow {
+  filter: drop-shadow(0 0 0.8px rgb(20 33 61 / 0.55)) drop-shadow(0 18px 26px rgb(20 33 61 / 0.12));
 }
 
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+/* "Davom ettirish" chiptasi: teshiklar sariq qism chegarasida, tepada va pastda */
+@utility ticket-stub {
+  --stub: 104px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  mask:
+    radial-gradient(circle at var(--stub) 0, transparent 11px, #000 11.5px) top / 100% 51% no-repeat,
+    radial-gradient(circle at var(--stub) 100%, transparent 11px, #000 11.5px) bottom / 100% 51% no-repeat;
+  @variant sm { --stub: 132px; }
 }
 
-.animate-float {
-  animation: float 4s ease-in-out infinite;
+/* Kutubxona kartochkasi: orqasidan ikkinchi varaq ko'rinib turadi */
+@utility index-card {
+  border: 1px solid var(--qg-line);
+  border-radius: 6px;
+  background: var(--qg-paper);
+  box-shadow: 0 1px 0 var(--qg-line), 4px 5px 0 -1px var(--qg-paper), 4px 5px 0 0 var(--qg-line);
 }
 
-.animate-pulse-ring {
-  animation: pulse-ring 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+/* Yuklanish belgisi: 200 ms ichida ochilgan sahifada umuman ko'rinmaydi */
+@utility appear-late { animation: appear 0.2s 0.2s both; }
+@keyframes appear { from { opacity: 0; } }
+
+/* Ro'yxatlar yon tomonga suriladigan joylar (yorliqlar, filtrlar) */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
 }
 
-/* 3D Transform Utilities */
-.transform-style-3d {
-  transform-style: preserve-3d;
-}
+/* Kartochka aylanishi (Flashcards) */
+@utility transform-style-3d { transform-style: preserve-3d; }
+@utility rotate-y-180 { transform: rotateY(180deg); }
+@utility backface-hidden { backface-visibility: hidden; }
 
-.rotate-y-180 {
-  transform: rotateY(180deg);
-}
-
-.backface-hidden {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+@layer base {
+  body {
+    margin: 0;
+    background: var(--qg-desk);
+    color: var(--qg-ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, summary, select, label:has(input) { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--qg-pen); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
 }

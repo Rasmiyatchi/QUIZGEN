@@ -13,6 +13,12 @@ export default defineConfig({
       '@': path.resolve(__dirname, '.'),
     },
   },
+  build: {
+    // Kichik shrift fayllari CSS ichiga joylanmaydi: ular faqat kerak bo'lganda yuklanadi
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+    // Birinchi ochilishda nima yuklanishini hisoblash uchun (scripts/check-bundle.ts)
+    manifest: true,
+  },
   server: {
     hmr: process.env.DISABLE_HMR !== 'true',
   },
