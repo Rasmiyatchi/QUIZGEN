@@ -1,269 +1,109 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ChevronLeft, Layers } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { 
-  PlayCircle, Layers, Share2, Copy, Trophy, CheckCircle2, 
-  ArrowLeft, Eye, Calendar, Sparkles, BookOpen, AlertCircle, ExternalLink 
-} from 'lucide-react';
+import { ApiError, useApi } from '../lib/api';
+import { dayText } from '../lib/format';
 import { cn } from '../lib/utils';
+import { ShareDialog } from '../components/library/shared';
+import PageLoading from '../components/PageLoading';
+import ShareQuiz from '../components/ShareQuiz';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Ticket } from '../components/ui/Ticket';
 
-interface PublicQuizData {
+interface Quiz {
   id: string;
   title: string;
-  category: string;
-  visibility: 'public' | 'private' | 'unlisted';
-  status: string;
   slug?: string;
+  category?: string;
+  subject?: string;
+  visibility: 'public' | 'private' | 'unlisted';
   total_questions?: number;
-  views_count?: number;
+  time_limit_minutes?: number;
   author_name?: string;
-  author_username?: string;
   created_at?: string;
+  /** Faqat egasi va administratorga keladi */
+  user_id?: string;
 }
+interface Entry { first_name: string; score: number; total: number; percentage: number; time_spent_seconds?: number; isMe: boolean }
 
-interface LeaderboardEntry {
-  user_id: string;
-  first_name: string;
-  username?: string;
-  score: number;
-  total: number;
-  percentage: number;
-  time_spent_seconds?: number;
-  completed_at: string;
-}
+const clock = (s = 0) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+/** /q/:slug — havola bilan ochiladigan test: mehmon ham ko'radi, yechish uchun kiradi. Pastda test reytingi. */
 export default function PublicQuiz() {
-  const { slug } = useParams<{ slug: string }>();
-  const navigate = useNavigate();
-  const { user, loading: authLoading, authFetch } = useAuth();
+  const { slug = '' } = useParams();
+  const { user, loading: authLoading } = useAuth();
+  const api = useApi();
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [board, setBoard] = useState<Entry[]>([]);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [share, setShare] = useState(false);
 
-  const [quiz, setQuiz] = useState<PublicQuizData | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const { quiz: q } = await api('GET', `/api/quizzes/slug/${encodeURIComponent(slug)}`);
+      setQuiz(q);
+      // Reyting kelmasa ham test ochilaveradi
+      api('GET', `/api/quizzes/${q.id}/leaderboard?limit=10`).then((d) => setBoard(d.leaderboard || [])).catch(() => {});
+    } catch (e) { setError(e as ApiError); }
+  }, [api, slug]);
+  // Egasi o'z yopiq testini ko'rishi uchun avval sessiya aniqlanadi
+  useEffect(() => { if (!authLoading) load(); }, [load, authLoading, user?.uid]);
 
-  useEffect(() => {
-    async function loadQuiz() {
-      if (!slug || authLoading) return; // egasi o'z yopiq testini ko'rishi uchun avval sessiya aniqlanadi
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await authFetch(`/api/quizzes/slug/${encodeURIComponent(slug)}`);
-        const data = await res.json();
-
-        if (res.ok && data.quiz) {
-          setQuiz(data.quiz);
-
-          // Leaderboard yuklash
-          try {
-            const lbRes = await authFetch(`/api/quizzes/${data.quiz.id}/leaderboard?limit=5`);
-            if (lbRes.ok) {
-              const lbData = await lbRes.json();
-              setLeaderboard(lbData.leaderboard || []);
-            }
-          } catch (_) {}
-        } else {
-          setError(data.error || "Test topilmadi yoki yopiq holatda");
-        }
-      } catch (err: any) {
-        setError("Server bilan ulanishda xatolik yuz berdi");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadQuiz();
-  }, [slug, authLoading]);
-
-  function handleCopyLink() {
-    navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  }
-
-  function getTelegramShareUrl() {
-    if (!quiz) return '';
-    const text = `QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.total_questions || 0} ta\nBu yerda yeching:`;
-    return `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent(text)}`;
-  }
-
-  if (loading) {
+  if (error) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3 text-ink-3">
-        <div className="w-8 h-8 rounded-full border-2 border-pen border-t-transparent animate-spin"></div>
-        <p className="text-sm font-bold">Test yuklanmoqda...</p>
+      <div className="mx-auto max-w-[640px] px-4 py-16">
+        {error.offline
+          ? <EmptyState title={error.message} action={<Button onClick={load}>Qayta urinish</Button>} />
+          : <EmptyState title={error.status === 403 ? 'Bu test yopiq.' : 'Bunday test topilmadi.'} action={<Button to="/library">Kutubxonani ochish</Button>}>{error.status === 403 ? "Uni faqat egasi ko'radi. Undan havola orqali ochib qo'yishni so'rang." : "Egasi uni o'chirgan yoki havola to'liq nusxalanmagan."}</EmptyState>}
       </div>
     );
   }
+  if (!quiz) return <PageLoading />;
 
-  if (error || !quiz) {
-    return (
-      <div className="max-w-xl mx-auto px-4 py-20 text-center">
-        <div className="p-4 rounded-card bg-red-soft border border-red-line/40 text-red inline-flex mb-4">
-          <AlertCircle className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-extrabold text-ink mb-2">Test topilmadi</h2>
-        <p className="text-sm sm:text-base text-ink-3 mb-6">
-          {error || "Ushbu havola eskirgan yoki test muallifi tomonidan o'chirilgan bo'lishi mumkin."}
-        </p>
-        <Link
-          to="/library"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm transition-colors min-h-11"
-        >
-          <BookOpen className="w-4 h-4" />
-          <span>Kutubxonaga qaytish</span>
-        </Link>
-      </div>
-    );
-  }
-
+  const count = quiz.total_questions || 0;
+  const isOwn = Boolean(user) && quiz.user_id === user?.uid;
+  const facts = [quiz.category || quiz.subject, quiz.author_name && `yuklagan: ${quiz.author_name}`, dayText(quiz.created_at)].filter(Boolean).join(', ');
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Orqaga qaytish */}
-      <Link 
-        to="/library" 
-        className="inline-flex items-center gap-2 text-sm font-bold text-ink-3 hover:text-ink transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Kutubxonaga qaytish</span>
-      </Link>
-
-      {/* Asosiy Kartochka */}
-      <div className="p-6 sm:p-8 rounded-card bg-paper border border-line relative overflow-hidden">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-3 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold px-3 py-1 rounded-full bg-pen-soft text-link border border-pen/30">
-                {quiz.category || 'Umumiy'}
-              </span>
-              <span className="text-sm text-ink-3 flex items-center gap-1">
-                <Eye className="w-3.5 h-3.5" /> {quiz.views_count || 0} marta ko'rilgan
-              </span>
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight leading-snug">
-              {quiz.title}
-            </h1>
-
-            <div className="flex flex-wrap items-center gap-4 text-sm text-ink-3 pt-1">
-              <span className="font-bold text-ink-2">
-                {quiz.total_questions || 0} ta savol
-              </span>
-              <span>•</span>
-              <span>
-                Muallif: <b className="text-ink-2">{quiz.author_name || 'HEMIS'}</b>
-              </span>
-              {quiz.created_at && (
-                <>
-                  <span>•</span>
-                  <span className="flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
-                    {new Date(quiz.created_at).toLocaleDateString()}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Harakatlar */}
-          <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 w-full md:w-auto">
-            <button
-              onClick={() => navigate(`/quiz/${quiz.id}`)}
-              className="py-3 px-6 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center justify-center gap-2 transition-colors min-h-11"
-            >
-              <PlayCircle className="w-5 h-5" />
-              <span>Testni Boshlash</span>
-            </button>
-
-            <button
-              onClick={() => navigate(`/flashcards/${quiz.id}`)}
-              className="py-2.5 px-4 rounded-btn bg-paper hover:bg-pen-soft border border-line text-ink-2 hover:text-ink font-bold text-sm flex items-center justify-center gap-2 transition-colors min-h-11"
-            >
-              <Layers className="w-4 h-4" />
-              <span>3D Flashcardlar</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Ulashish qatori */}
-        <div className="mt-8 pt-6 border-t border-line flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm font-bold text-ink-3">
-            Ushbu testni do'stlaringiz bilan ulashing:
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleCopyLink}
-              className="px-3.5 py-1.5 rounded-xl bg-paper hover:bg-pen-soft border border-line text-ink-2 text-sm font-bold flex items-center gap-1.5 transition-colors min-h-11"
-            >
-              {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-green" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Nusxalandi!" : "Havolani nusxalash"}</span>
-            </button>
-            <a
-              href={getTelegramShareUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-1.5 rounded-xl bg-pen-soft hover:bg-pen-soft border border-pen/30 text-link text-sm font-bold flex items-center gap-1.5 transition-colors min-h-11"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Telegram</span>
-            </a>
-          </div>
-        </div>
-      </div>
-
-      {/* Leaderboard (Peshqadamlar) */}
-      {leaderboard.length > 0 && (
-        <div className="p-6 rounded-card bg-paper border border-line">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-ink" />
-              <h2 className="text-base font-extrabold text-ink">Eng yaxshi natijalar (Top 5)</h2>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            {leaderboard.map((entry, i) => (
-              <div
-                key={i}
-                className={cn(
-                  "p-3 rounded-btn border flex items-center justify-between transition-colors",
-                  i === 0 && "bg-marker-soft border-marker text-ink",
-                  i === 1 && "bg-desk border-line text-ink-2",
-                  i === 2 && "bg-desk border-line text-ink-2",
-                  i > 2 && "bg-paper border-line text-ink-3"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="w-6 text-center font-mono font-bold text-sm">
-                    {i + 1}
-                  </span>
-                  <div>
-                    <span className="font-extrabold text-sm text-ink">
-                      {entry.first_name}
-                    </span>
-                    {entry.username && (
-                      <span className="text-sm text-ink-3 ml-1.5">
-                        @{entry.username}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span className="font-bold text-sm text-green">
-                    {entry.percentage}%
-                  </span>
-                  <span className="text-sm text-ink-3 ml-2">
-                    ({entry.score}/{entry.total})
-                  </span>
-                </div>
+    <div className="min-h-[calc(100dvh-65px)] bg-paper bg-grid-paper">
+      <div className="mx-auto max-w-[1120px] px-[clamp(16px,3vw,40px)] pt-5 pb-14 md:pt-8">
+        <Link to="/library" className="mb-3 inline-flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Kutubxona</Link>
+        <div className="flex flex-wrap items-start gap-x-12 gap-y-9">
+          <Ticket title="Test" aside={`${count} savol`} className="w-full lg:w-auto lg:flex-[1.25_1_480px]">
+            <h1 className="text-[clamp(28px,3.6vw,44px)] leading-[1.1] font-extrabold tracking-[-0.025em] text-balance break-words">{quiz.title}</h1>
+            {facts && <p className="mt-3 break-words text-ink-2">{facts}</p>}
+            <p className="mt-1 text-ink-2">{quiz.time_limit_minutes ? `Imtihon vaqti ${quiz.time_limit_minutes} daqiqa.` : "Vaqt chegarasi yo'q."}</p>
+            {count > 0 ? (
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Button size="lg" to={`/quiz/${quiz.id}`}>Yechishni boshlash</Button>
+                <Button size="lg" variant="outline" to={`/flashcards/${quiz.id}`}><Layers className="size-5" aria-hidden="true" />Kartochkalar</Button>
               </div>
-            ))}
-          </div>
+            ) : <p className="mt-6 font-semibold">Bu testda hali tayyor savol yo'q.</p>}
+            {!user && count > 0 && <p className="mt-4 text-ink-3">Yechish uchun Telegram orqali kirasiz, parol kerak emas.</p>}
+            {!isOwn && quiz.visibility !== 'private' && <button type="button" onClick={() => setShare(true)} className="mt-4 min-h-11 font-bold text-link hover:underline">Guruhdoshga yuborish</button>}
+          </Ticket>
+
+          <section aria-labelledby="reyting" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6 pb-3 sm:px-7 lg:w-auto lg:flex-[1_1_360px]">
+            <h2 id="reyting" className="mb-3 text-[22px] font-extrabold">Test reytingi</h2>
+            {!board.length ? <p className="border-t border-line py-4 text-ink-2">Hali hech kim yechmagan. Birinchi natija sizniki bo'lishi mumkin.</p> : (
+              <ol>
+                {board.map((e, i) => (
+                  <li key={i} className={cn('flex items-center gap-3.5 border-t border-line py-3', e.isMe && '-mx-3 rounded-xl border-transparent bg-marker-soft px-3')}>
+                    <span className="w-6 shrink-0 text-right font-mono font-bold text-ink-3">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{e.first_name}{e.isMe && ' (siz)'}</span>
+                    <span className="font-mono text-ink-3 max-sm:hidden" title="Sarflangan vaqt">{clock(e.time_spent_seconds)}</span>
+                    <span className="font-mono font-bold whitespace-nowrap">{e.score} / {e.total}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </div>
-      )}
+        {isOwn && count > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setQuiz((q) => q && { ...q, visibility })} /></div>}
+      </div>
+      {share && <ShareDialog quiz={quiz} onClose={() => setShare(false)} />}
     </div>
   );
 }
-
