@@ -6,7 +6,8 @@ import crypto from 'crypto';
 import { getDatabase } from '../lib/db.ts';
 import { getEffectiveEntitlements, consumeAiQuota, refundAiQuota } from '../lib/entitlements.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
-import { AI_FAILED_MESSAGE, generateQuestions, type AiQuestion, type Difficulty } from './ai-generator.ts';
+import { generateQuestions, truncatedMessage, type AiQuestion } from './ai-generator.ts';
+import { AI_BUDGET_MESSAGE, AI_FAILED_MESSAGE, isAiBudgetExhausted, type Difficulty } from './ai.service.ts';
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
@@ -19,6 +20,8 @@ export interface AiJob {
   chat_id?: string | null;
   questions?: AiQuestion[];
   dropped?: number;
+  /** Matn uzun bo'lib, oxiri o'qilmagan bo'lsa: talabaga ko'rsatiladigan gap */
+  notice?: string;
   error?: string | null;
   created_at: number;
 }
@@ -40,7 +43,7 @@ function rowToJob(r: any): AiJob {
   try { result = r.result ? JSON.parse(r.result) : null; } catch {}
   return {
     id: r.id, user_id: r.user_id, status: r.status, count: r.count, source: r.source, chat_id: r.chat_id,
-    questions: result?.questions, dropped: result?.dropped, error: r.error, created_at: r.created_at,
+    questions: result?.questions, dropped: result?.dropped, notice: result?.truncated ? truncatedMessage() : undefined, error: r.error, created_at: r.created_at,
   };
 }
 
@@ -58,13 +61,14 @@ const RESTART_MESSAGE = 'Server qayta ishga tushdi';
 export function publicJobError(job: Pick<AiJob, 'status' | 'error'>): string | undefined {
   if (job.status !== 'failed') return undefined;
   if (job.error === NO_QUESTIONS_MESSAGE) return "AI bu matndan savol tuza olmadi. Mavzuni aniqroq yozing yoki boshqa matn yuboring.";
+  if (job.error === AI_BUDGET_MESSAGE) return AI_BUDGET_MESSAGE;
   if (job.error === RESTART_MESSAGE) return "Server qayta ishga tushdi. So'rovni qayta yuboring.";
   return AI_FAILED_MESSAGE;
 }
 
 export type EnqueueResult =
   | { ok: true; job: AiJob }
-  | { ok: false; code: 'AI_DISABLED' | 'QUOTA_EXCEEDED' | 'TOO_MANY_JOBS' | 'BAD_REQUEST'; message: string };
+  | { ok: false; code: 'AI_DISABLED' | 'AI_BUDGET' | 'QUOTA_EXCEEDED' | 'TOO_MANY_JOBS' | 'BAD_REQUEST'; message: string };
 
 export function enqueueAiJob(opts: {
   userId: string;
@@ -80,6 +84,8 @@ export function enqueueAiJob(opts: {
   const db = getDatabase();
   const active = (db.prepare("SELECT COUNT(*) AS c FROM ai_jobs WHERE user_id = ? AND status IN ('queued','running')").get(opts.userId) as any).c;
   if (active >= MAX_ACTIVE_PER_USER) return { ok: false, code: 'TOO_MANY_JOBS', message: 'Avvalgi AI vazifalaringiz tugashini kuting.' };
+
+  if (isAiBudgetExhausted()) return { ok: false, code: 'AI_BUDGET', message: AI_BUDGET_MESSAGE };
 
   const limit = getEffectiveEntitlements(opts.userId).entitlements.ai_daily_limit;
   const day = consumeAiQuota(opts.userId, limit);
@@ -117,10 +123,10 @@ async function run(id: string) {
   if (!job || job.status !== 'queued') return;
   db.prepare("UPDATE ai_jobs SET status = 'running', updated_at = ? WHERE id = ?").run(Date.now(), id);
   try {
-    const r = await generateQuestions({ prompt: job.prompt, count: job.count, difficulty: job.difficulty });
+    const r = await generateQuestions({ prompt: job.prompt, count: job.count, difficulty: job.difficulty, userId: job.user_id });
     if (!r.questions.length) throw new Error(NO_QUESTIONS_MESSAGE);
     db.prepare("UPDATE ai_jobs SET status = 'done', result = ?, updated_at = ? WHERE id = ?")
-      .run(JSON.stringify({ questions: r.questions, dropped: r.dropped, chunks: r.chunks }), Date.now(), id);
+      .run(JSON.stringify({ questions: r.questions, dropped: r.dropped, chunks: r.chunks, truncated: r.truncated }), Date.now(), id);
   } catch (e: any) {
     refundOnce(job);
     console.error(`[AI job ${id}]`, e?.message || e);

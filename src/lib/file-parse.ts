@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { env } from './env.ts';
 import { WorkerPool, PoolBusyError, PoolTimeoutError, PoolCrashError } from './worker-pool.ts';
-import { detectFileKind } from './file-extract.ts';
+import { detectFileKind, type FileKind } from './file-extract.ts';
 import { checkFileMagicBytes } from './security.ts';
 
 /** HTTP javobiga aylantiriladigan, foydalanuvchiga ko'rsatiladigan xato. */
@@ -60,8 +60,8 @@ export async function closeParsePool(): Promise<void> {
   if (p) await p.close();
 }
 
-/** Fayl turini va magic-bytes'ni tekshiradi, matnni worker'da ajratadi. */
-export async function extractTextFromFile(buffer: Buffer, fileName: string, mimeType?: string): Promise<string> {
+/** Fayl turi va magic-bytes. Mos kelmasa FileParseError. */
+export function assertReadableFile(buffer: Buffer, fileName: string, mimeType?: string): FileKind {
   const ext = (fileName.split('.').pop() || '').toLowerCase();
   if (!checkFileMagicBytes(buffer, ext)) {
     throw new FileParseError('Fayl turi mos kelmaydi yoki buzilgan. Faqat haqiqiy .docx, .pdf, .txt fayllar qabul qilinadi.', 400, 'BAD_FILE');
@@ -70,6 +70,12 @@ export async function extractTextFromFile(buffer: Buffer, fileName: string, mime
   if (!kind) {
     throw new FileParseError("Qo'llab-quvvatlanmaydigan fayl formati. Word (.docx), PDF (.pdf) yoki Matn (.txt) yuboring.", 400, 'BAD_FILE');
   }
+  return kind;
+}
+
+/** Fayl turini va magic-bytes'ni tekshiradi, matnni worker'da ajratadi. */
+export async function extractTextFromFile(buffer: Buffer, fileName: string, mimeType?: string): Promise<string> {
+  const kind = assertReadableFile(buffer, fileName, mimeType);
   // Nusxa: multer/grammY buferi umumiy ArrayBuffer'ning bo'lagi bo'lishi mumkin — faqat o'zimiznikini uzatamiz
   const copy = new Uint8Array(buffer.byteLength);
   copy.set(buffer);

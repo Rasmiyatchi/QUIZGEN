@@ -6,7 +6,6 @@
  */
 import { env } from '../lib/env.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
-import { GoogleGenAI, Type } from '@google/genai';
 import { 
   createQuiz, 
   countUserQuizzes,
@@ -21,7 +20,10 @@ import {
 } from '../lib/hemis-parser.ts';
 import { extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
 import { mergeDraft, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
-import { AI_FAILED_MESSAGE, generateQuestions, type Difficulty } from './ai-generator.ts';
+import { fileHash, getCachedAi, getCachedDraft, saveCachedAi, saveCachedDraft, type CachedAi } from '../lib/file-cache.ts';
+import { assertReadableFile } from '../lib/file-parse.ts';
+import { generateQuestions, questionCountFor, truncatedMessage } from './ai-generator.ts';
+import { AiBudgetError, AI_BUDGET_MESSAGE, AI_FAILED_MESSAGE, isAiBudgetExhausted, type Difficulty } from './ai.service.ts';
 import { 
   getEffectiveEntitlements, 
   consumeAiQuota,
@@ -58,24 +60,10 @@ export class QuizCreationService {
     visibility?: Visibility;
     category?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string }> {
-    const text = await this.extractTextFromFile(options.buffer, options.fileName, options.mimeType);
-    if (!text) {
-      return {
-        success: false,
-        report: { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: ["Fayl bo'sh"], questions: [] },
-        message: "Fayldan matn ajratib bo'lmadi."
-      };
-    }
-
-    const title = options.title || options.fileName.replace(/\.[^/.]+$/, '').replace(/[_\\-]/g, ' ');
-    return this.createFromText({
-      text,
-      userId: options.userId,
-      title,
-      timeLimitMinutes: options.timeLimitMinutes,
-      sourceType: 'hemis',
-      visibility: options.visibility,
-      category: options.category
+    const d = await QuizCreationService.draftFromFile(options.buffer, options.fileName, options.mimeType);
+    return QuizCreationService.publishDraft(d, {
+      ...options,
+      title: options.title || options.fileName.replace(/\.[^/.]+$/, '').replace(/[_\\-]/g, ' '),
     });
   }
 
@@ -92,7 +80,14 @@ export class QuizCreationService {
     category?: string;
     subject?: string;
   }): { success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string } {
-    const d = QuizCreationService.draftFromText(options.text);
+    return QuizCreationService.publishDraft(QuizCreationService.draftFromText(options.text), options);
+  }
+
+  /** O'qilgan savollarni darhol nashr qiladi. */
+  private static publishDraft(
+    d: { success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string },
+    options: { userId: string; title?: string; timeLimitMinutes?: number; sourceType?: 'hemis' | 'manual'; visibility?: Visibility; category?: string; subject?: string }
+  ): { success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string } {
     if (!d.success) return { success: false, report: d.report, message: d.message };
     const pub = QuizCreationService.publish({
       userId: options.userId,
@@ -130,14 +125,31 @@ export class QuizCreationService {
     return { success: true, report, questions, review };
   }
 
-  /** Fayldan savollar (qoralama). */
-  static async draftFromFile(buffer: Buffer, fileName: string, mimeType?: string) {
+  /**
+   * Fayldan savollar (qoralama). Avval shu fayl o'qilgan bo'lsa, natija keshdan olinadi.
+   * `store: false`: mehmonning fayli keshga yozilmaydi (diskni to'ldirib bo'lmasin), tayyor kesh esa unga ham ishlaydi.
+   * `forAi: true`: HEMIS bo'lmagan fayl uchun AI savollari keshda bo'lsa, fayl qayta o'qilmaydi.
+   */
+  static async draftFromFile(buffer: Buffer, fileName: string, mimeType?: string, opts: { store?: boolean; forAi?: boolean } = {}): Promise<{
+    success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string;
+    text?: string; hash: string; aiCached?: CachedAi | null;
+  }> {
+    assertReadableFile(buffer, fileName, mimeType);
+    const hash = fileHash(buffer);
+    const cached = getCachedDraft(hash);
+    if (cached) return { success: true, hash, ...cached };
+
+    const empty: ParseReport = { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: [], questions: [] };
+    const aiCached = opts.forAi ? getCachedAi(hash) : null;
+    if (aiCached) return { success: false, hash, questions: [], review: [], report: empty, aiCached };
+
     const text = await QuizCreationService.extractTextFromFile(buffer, fileName, mimeType);
     if (!text) {
-      const report: ParseReport = { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: ["Fayl bo'sh"], questions: [] };
-      return { success: false, questions: [] as DraftQuestion[], review: [] as ReviewDraft[], report, message: "Fayldan matn ajratib bo'lmadi." };
+      return { success: false, hash, questions: [], review: [], report: { ...empty, warnings: ["Fayl bo'sh"] }, message: "Fayldan matn ajratib bo'lmadi." };
     }
-    return QuizCreationService.draftFromText(text);
+    const d = QuizCreationService.draftFromText(text);
+    if (d.success && opts.store !== false) saveCachedDraft(hash, d);
+    return { ...d, hash, text };
   }
 
   /** Telegram quiz-poll dan bitta savol. To'g'ri javobi noma'lum bo'lsa null (jimgina "A" olinmaydi). */
@@ -211,11 +223,11 @@ export class QuizCreationService {
     count?: number;
     difficulty?: Difficulty;
     subject?: string;
-    apiKey?: string;
-  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean }> {
+  }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean; budgetExhausted?: boolean }> {
     if (!isAiEnabled()) {
       return { success: false, aiDisabled: true, message: AI_DISABLED_MESSAGE };
     }
+    if (isAiBudgetExhausted()) return { success: false, budgetExhausted: true, message: AI_BUDGET_MESSAGE };
     const entitlements = getEffectiveEntitlements(options.userId);
     const limit = entitlements.entitlements.ai_daily_limit;
 
@@ -238,29 +250,43 @@ export class QuizCreationService {
     }
   }
 
-  /** AI orqali savollar (qoralama): kvota ATOMIK sarflanadi, xatoda qaytariladi. Test yaratmaydi. (Sinxron; uzoq ishlar uchun ai-jobs.ts) */
-  static async draftFromAi(options: {
-    prompt: string;
-    userId: string;
-    count?: number;
-    difficulty?: Difficulty;
-    apiKey?: string;
-  }): Promise<{ success: boolean; questions?: DraftQuestion[]; message?: string; quotaExceeded?: boolean; aiDisabled?: boolean; remainingQuota?: number; dropped?: number }> {
-    if (!isAiEnabled()) return { success: false, aiDisabled: true, message: AI_DISABLED_MESSAGE };
-    const ent = getEffectiveEntitlements(options.userId);
-    const limit = ent.entitlements.ai_daily_limit;
-    const day = consumeAiQuota(options.userId, limit);
-    if (!day) {
-      return { success: false, quotaExceeded: true, message: `Bugungi AI limitingiz (${limit} ta) tugadi. Tarifni oshiring yoki HEMIS fayldan foydalaning.` };
+  /**
+   * HEMIS bo'lmagan fayldan AI savollari (qoralama). Kvota ATOMIK sarflanadi, xatoda qaytariladi.
+   * Shu fayl uchun savollar keshda bo'lsa Gemini chaqirilmaydi: budjet tugagan bo'lsa ham ishlaydi. Talabaning kunlik limiti
+   * bunda ham sanaladi (tarif limiti o'zgarmaydi).
+   */
+  static async draftFromFileWithAi(options: { userId: string; hash: string; text?: string; cached?: CachedAi | null }): Promise<
+    | { success: true; questions: DraftQuestion[]; notice?: string }
+    | { success: false; code: 'AI_DISABLED' | 'AI_NO_KEY' | 'AI_BUDGET' | 'QUOTA_EXCEEDED' | 'AI_FAILED'; message: string }
+  > {
+    const { userId, hash, cached } = options;
+    if (!isAiEnabled()) return { success: false, code: 'AI_DISABLED', message: AI_DISABLED_MESSAGE };
+    if (!cached && !env.GEMINI_API_KEY) {
+      console.warn("[AI] GEMINI_API_KEY yo'q: erkin matndan test tuzilmadi");
+      return { success: false, code: 'AI_NO_KEY', message: "Bu faylda HEMIS test shabloni topilmadi. Erkin matndan test tuzish hozircha o'chiq." };
     }
+    if (!cached && isAiBudgetExhausted()) return { success: false, code: 'AI_BUDGET', message: AI_BUDGET_MESSAGE };
+
+    const limit = getEffectiveEntitlements(userId).entitlements.ai_daily_limit;
+    const day = consumeAiQuota(userId, limit);
+    if (!day) return { success: false, code: 'QUOTA_EXCEEDED', message: `Bugungi AI limitingiz (${limit} ta) tugadi. Tarifni oshiring yoki HEMIS fayldan foydalaning.` };
+    const done = (r: CachedAi) => ({ success: true as const, questions: r.questions, notice: r.truncated ? truncatedMessage() : undefined });
+    if (cached) return done(cached);
     try {
-      const r = await generateQuestions(options);
-      if (!r.questions.length) { refundAiQuota(options.userId, day); return { success: false, message: 'AI dan yaroqli savol olinmadi.' }; }
-      return { success: true, questions: r.questions, dropped: r.dropped, remainingQuota: getEffectiveEntitlements(options.userId).ai_remaining };
+      const text = options.text || '';
+      const r = await generateQuestions({ prompt: text, count: questionCountFor(text.length), userId, fileHash: hash, inUzbek: true });
+      if (r.questions.length) {
+        // Budjet yoki xato sabab yarmida qolgan natija keshlanmaydi: keyingi talabaga to'liq test tuziladi
+        if (r.complete) saveCachedAi(hash, r);
+        return done(r);
+      }
+      refundAiQuota(userId, day);
+      return { success: false, code: 'AI_FAILED', message: "AI bu fayldan savol tuza olmadi. Boshqa fayl tanlang." };
     } catch (err: any) {
-      refundAiQuota(options.userId, day);
-      console.error('[AI] qoralama xatosi:', err?.message || err);
-      return { success: false, message: AI_FAILED_MESSAGE };
+      refundAiQuota(userId, day);
+      if (err instanceof AiBudgetError) return { success: false, code: 'AI_BUDGET', message: AI_BUDGET_MESSAGE };
+      console.error('[AI] fayldan savol tuzilmadi:', err?.message || err);
+      return { success: false, code: 'AI_FAILED', message: AI_FAILED_MESSAGE };
     }
   }
 
@@ -271,7 +297,6 @@ export class QuizCreationService {
     count?: number;
     difficulty?: Difficulty;
     subject?: string;
-    apiKey?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; remainingQuota?: number; message?: string }> {
     const r = await generateQuestions(options);
     if (!r.questions.length) return { success: false, message: 'AI dan yaroqli savol olinmadi.' };

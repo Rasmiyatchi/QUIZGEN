@@ -12,6 +12,12 @@
  * Hech qachon jimgina birinchi variant olinmaydi; javobni test egasi belgilaydi.
  */
 
+/**
+ * O'qish qoidalari versiyasi. Shu fayl, docx-extract.ts yoki file-extract.ts dagi o'zgarish natijani o'zgartirsa, OSHIRING:
+ * aks holda avval yuklangan fayllar keshdan eski natija bilan chiqaveradi (src/lib/file-cache.ts).
+ */
+export const PARSER_VERSION = 1;
+
 export interface HemisQuestion {
   question: string;
   options: string[];

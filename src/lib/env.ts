@@ -19,6 +19,9 @@ const csvIds = z
   .transform((v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean))
   .pipe(z.array(z.string().regex(/^\d{3,20}$/, "ADMIN_TELEGRAM_IDS faqat raqamli Telegram ID lardan iborat bo'lishi kerak")));
 
+/** `X=` (bo'sh) yozilgan bo'lsa standart qiymat olinadi: aks holda bo'sh budjet 0 bo'lib, AI jimgina o'chib qolardi. */
+const blankAsUnset = (v: unknown) => (typeof v === 'string' && !v.trim() ? undefined : v);
+
 const optionalStr = z.string().trim().optional().transform((v) => (v ? v : undefined));
 
 const baseSchema = z.object({
@@ -43,6 +46,11 @@ const baseSchema = z.object({
   ENABLE_DEMO_AUTH: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 
   GEMINI_API_KEY: optionalStr,
+  GEMINI_MODEL: z.preprocess(blankAsUnset, z.string().trim().regex(/^[\w.-]+$/, "GEMINI_MODEL: model nomi, masalan gemini-2.5-flash-lite").default('gemini-2.5-flash-lite')),
+  /** AI'ga yuboriladigan matn chegarasi (belgi). Uzunrog'i kesiladi va talabaga aytiladi */
+  AI_MAX_INPUT_CHARS: z.preprocess(blankAsUnset, z.coerce.number().int().min(1000).max(120_000).default(40_000)),
+  /** Hamma foydalanuvchi uchun umumiy kunlik AI budjeti (USD, Toshkent kuni). 0: AI o'chiq */
+  AI_DAILY_BUDGET_USD: z.preprocess(blankAsUnset, z.coerce.number().min(0).max(1000).default(3)),
 
   CLICK_SERVICE_ID: optionalStr,
   CLICK_MERCHANT_ID: optionalStr,

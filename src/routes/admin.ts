@@ -11,6 +11,8 @@ import { getDatabase, getUser, addAuditLog, updatePromoCode, bulkGrantSubscripti
 import { PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { isAiEnabled, setSetting } from '../lib/settings.ts';
+import { cacheStats } from '../lib/file-cache.ts';
+import { aiUsageSummary } from '../services/ai.service.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
 
 const planIdSchema = z.enum(['free', 'start', 'pro', 'master']);
@@ -154,6 +156,11 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     setSetting('ai_enabled', enabled ? 'true' : 'false', actor(req));
     addAuditLog(actor(req), enabled ? 'ai_enable' : 'ai_disable', 'settings', 'ai_enabled');
     res.json({ success: true, enabled });
+  });
+
+  // ---------- AI xarajati (v5/F2.7) ----------
+  router.get('/ai-usage', (_req, res) => {
+    res.json({ success: true, usage: { ...aiUsageSummary(), cache: cacheStats() } });
   });
 
   // ---------- Promo tahrirlash ----------

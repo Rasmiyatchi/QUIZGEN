@@ -37,7 +37,8 @@ function registerJobHook() {
     const cur = getSession(job.user_id);
     if (cur.state !== 'ai_wait' || cur.data.jobId !== job.id) return; // foydalanuvchi /cancel qilgan
     if (job.status === 'done' && job.questions?.length) {
-      const extra = job.dropped ? `\n⚠️ AI javobidagi ${job.dropped} ta yaroqsiz/takror savol tashlandi.` : '';
+      const extra = (job.notice ? `\n⚠️ ${escapeHtml(job.notice)}` : '')
+        + (job.dropped ? `\n⚠️ AI javobidagi ${job.dropped} ta yaroqsiz/takror savol tashlandi.` : '');
       await jobBot.reportDraftTo(jobBot.api, job.chat_id, job.user_id, job.questions, 'gemini', undefined, extra);
     } else {
       clearSession(job.user_id);

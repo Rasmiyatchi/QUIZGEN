@@ -498,6 +498,34 @@ function migrate011ReviewAndBlocked(db: any) {
   tryExec(db, 'ALTER TABLE users ADD COLUMN bot_blocked_at TEXT');
 }
 
+/** 012 — v5/F2: AI xarajati va fayl keshi. Faqat jadval qo'shiladi. */
+function migrate012AiCost(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      cost_usd_micro INTEGER NOT NULL,
+      file_hash TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);
+    CREATE TABLE IF NOT EXISTS file_cache (
+      file_hash TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      version TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      hits INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL,
+      result TEXT NOT NULL,
+      PRIMARY KEY (file_hash, kind, version)
+    );
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -510,6 +538,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 9, name: 'flashcards_srs', up: migrate009Flashcards },
   { version: 10, name: 'login_start_code', up: migrate010LoginStartCode },
   { version: 11, name: 'question_review_bot_blocked', up: migrate011ReviewAndBlocked },
+  { version: 12, name: 'ai_usage_file_cache', up: migrate012AiCost },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

@@ -21,7 +21,6 @@ import express from 'express';
 import 'dotenv/config';
 import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
-import { GoogleGenAI, Type } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -128,9 +127,7 @@ import {
   requireAiQuota,
   checkAndExpireSubscriptions,
   activateSubscription,
-  clearEntitlementsCache,
-  consumeAiQuota,
-  refundAiQuota
+  clearEntitlementsCache
 } from './src/lib/entitlements.ts';
 import { 
   handleClickPrepare, 
@@ -156,14 +153,13 @@ import { FileParseError, closeParsePool, parsePoolStats } from './src/lib/file-p
 import { mountSpa, resolveDistPath } from './src/lib/spa.ts';
 import { mountSeo } from './src/lib/seo.ts';
 import { createShutdown } from './src/lib/shutdown.ts';
-import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
 import { enqueueAiJob, getAiJob, publicJobError, recoverAiJobs } from './src/services/ai-jobs.ts';
-import { AI_FAILED_MESSAGE } from './src/services/ai-generator.ts';
+import { AiBudgetError, AI_FAILED_MESSAGE, isKnownModel, onAiBudgetExhausted } from './src/services/ai.service.ts';
 import { BROADCAST_MAX_LENGTH, startBroadcast, stopBroadcast } from './src/services/broadcast.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
@@ -339,20 +335,21 @@ async function startServer() {
   });
 
   // === Gemini AI ===
-  let geminiAi: GoogleGenAI | null = null;
-  const geminiApiKey = env.GEMINI_API_KEY;
-  if (geminiApiKey) {
-    geminiAi = new GoogleGenAI({ apiKey: geminiApiKey });
-    console.log("Google Gemini API muvaffaqiyatli ulandi.");
-  } else {
-    console.warn("GEMINI_API_KEY topilmadi. HEMIS testlari ishlashda davom etadi.");
-  }
+  if (!env.GEMINI_API_KEY) console.warn("GEMINI_API_KEY topilmadi. HEMIS testlari ishlashda davom etadi.");
+  else console.log(`[AI] model: ${env.GEMINI_MODEL}, kunlik budjet: $${env.AI_DAILY_BUDGET_USD}`);
+  if (!isKnownModel(env.GEMINI_MODEL)) console.warn(`[DIQQAT] ${env.GEMINI_MODEL} narxi jadvalda yo'q: xarajat eng qimmat model narxida hisoblanadi (src/services/ai.service.ts)`);
 
   for (const w of env.warnings) console.warn(`[DIQQAT] ${w}`);
 
   const telegramBotToken = env.TELEGRAM_BOT_TOKEN || '';
   const telegramBotUsername = env.TELEGRAM_BOT_USERNAME;
   const adminIds = env.ADMIN_TELEGRAM_IDS;
+
+  // Kunlik AI budjeti tugasa adminga bitta xabar (kuniga bir marta)
+  onAiBudgetExhausted(({ spentUsd, budgetUsd }) => {
+    const text = `⚠️ <b>Bugungi AI budjeti tugadi</b>\n\nSarflandi: $${spentUsd.toFixed(2)}, budjet: $${budgetUsd}.\nAI ertaga (Toshkent vaqti bilan 00:00 da) o'zi yoqiladi. HEMIS fayl o'qish ishlayapti.\n\nKim qancha sarflagani: Admin panel, Tariflar bo'limi. Budjetni oshirish: .env dagi AI_DAILY_BUDGET_USD.`;
+    for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text);
+  });
 
   // Telegram Bot ishga tushirish
   if (telegramBotToken && env.NODE_ENV !== 'test') {
@@ -932,21 +929,16 @@ async function startServer() {
   // ===================================================
   // 4. TEST GENERATSIYA (AI + HEMIS)
   // ===================================================
+  const AI_FILE_STATUS = { AI_DISABLED: 503, AI_BUDGET: 503, AI_NO_KEY: 400, QUOTA_EXCEEDED: 402, AI_FAILED: 500 } as const;
   app.post('/api/generate-quiz', optionalAuth, aiLimiter, upload.single('file'), async (req, res) => {
-    let refundQuotaOnFailure: (() => void) | null = null;
     try {
       if (!req.file) {
         return res.status(400).json({ error: "Hech qanday fayl yuklanmadi." });
       }
+      const title = sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ""), 200);
 
-      const text = await QuizCreationService.extractTextFromFile(req.file.buffer, req.file.originalname, req.file.mimetype);
-
-      if (!text || !text.trim()) {
-        return res.status(400).json({ error: "Hujjatdan matn ajratib bo'lmadi. Fayl bo'sh emasligiga ishonch hosil qiling." });
-      }
-
-      // 1-QADAM: HEMIS formatini tekshirish (bepul, auth talab qilmaydi)
-      const draft = QuizCreationService.draftFromText(text);
+      // 1-QADAM: HEMIS formati (bepul, kirish talab qilmaydi). Mehmonning fayli keshga yozilmaydi.
+      const draft = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { store: Boolean(req.user), forAi: true });
       if (draft.success) {
         // S10: HEMIS da to'g'ri javoblar ichki indeks sifatida qaytariladi (ular zararli emas chunki HEMIS format ochiq)
         return res.json({
@@ -955,93 +947,26 @@ async function startServer() {
           source: 'hemis',
           formatType: draft.report.formatType,
           total: draft.questions.length,
-          title: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ""), 200),
+          title,
           message: `${draft.questions.length} ta savol o'qildi.` + (draft.review.length ? ` ${draft.review.length} ta savolda javob aniqlanmadi.` : '')
         });
       }
+      if (!draft.text && !draft.aiCached) return res.status(400).json({ error: draft.message });
 
-      // 2-QADAM: Gemini Free API — foydalanuvchi kirgan bo'lishi shart (S6 fix)
+      // 2-QADAM: AI — foydalanuvchi kirgan bo'lishi shart
       if (!req.user) {
         return res.status(401).json({
-          error: "Gemini AI test generatsiyasi uchun Telegram orqali kirishingiz kerak.",
+          error: "Bu faylda HEMIS test shabloni topilmadi. AI bilan test tuzish uchun Telegram orqali kiring.",
           code: 'UNAUTHORIZED'
         });
       }
-
-      // S6 — AI kvota req.user.uid dan (hech qachon body dan emas); ATOMIK sarflanadi, xatoda qaytariladi
-      if (!isAiEnabled()) {
-        return res.status(503).json({ error: AI_DISABLED_MESSAGE, code: 'AI_DISABLED' });
+      const ai = await QuizCreationService.draftFromFileWithAi({ userId: req.user.uid, hash: draft.hash, text: draft.text, cached: draft.aiCached });
+      if (ai.success === false) {
+        const limit = ai.code === 'QUOTA_EXCEEDED';
+        return res.status(AI_FILE_STATUS[ai.code]).json({ error: ai.message, code: ai.code, ...(limit && { isLimitReached: true, paywall: true }) });
       }
-      const aiEff = getEffectiveEntitlements(req.user.uid);
-      const quotaDay = consumeAiQuota(req.user.uid, aiEff.entitlements.ai_daily_limit);
-      if (!quotaDay) {
-        return res.status(402).json({
-          error: `Bugungi AI test limitingiz (${aiEff.entitlements.ai_daily_limit} ta) tugadi. Tarifni oshiring yoki HEMIS testlaridan bepul foydalaning.`,
-          code: 'QUOTA_EXCEEDED',
-          isLimitReached: true,
-          paywall: true
-        });
-      }
-      refundQuotaOnFailure = () => refundAiQuota(req.user!.uid, quotaDay);
-
-      if (!geminiAi) {
-        refundQuotaOnFailure?.();
-        console.warn("[AI] GEMINI_API_KEY yo'q: erkin matndan test tuzilmadi");
-        return res.status(400).json({
-          error: "Bu faylda HEMIS test shabloni topilmadi. Erkin matndan test tuzish hozircha o'chiq."
-        });
-      }
-
-      const prompt = `Sen professional o'qituvchi va malakali test tuzuvchisan. Quyidagi matn asosida O'ZBEK TILIDA mantiqiy, sifatli 4 variantli test savollarini tuz.
-Matndan eng muhim faktlarni ajratib ol. Variantlar ishonarli va chalg'ituvchi bo'lsin.
-Savollar soni matn hajmiga qarab maksimal qamrab ol (kamida 5 ta, ko'pi bilan 60 tagacha).
-correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi indeksi (0, 1, 2 yoki 3). Variantlar doim 4 ta bo'lsin.`;
-
-      const response = await geminiAi.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `${prompt}\n\nMATN:\n${text.substring(0, 100000)}`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    question: { type: Type.STRING },
-                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    correctAnswer: { type: Type.INTEGER }
-                  },
-                  required: ['question', 'options', 'correctAnswer']
-                }
-              }
-            },
-            required: ['questions']
-          }
-        }
-      });
-
-      const responseText = response.text || '';
-      const quizData = JSON.parse(responseText);
-
-      if (!quizData.questions || !Array.isArray(quizData.questions) || quizData.questions.length === 0) {
-        return res.status(400).json({ error: "Hujjatdan yetarlicha ma'lumot topilmadi." });
-      }
-
-      refundQuotaOnFailure = null; // muvaffaqiyatli — kvota sarflangan holda qoladi
-
-      return res.json({
-        questions: quizData.questions,
-        source: 'gemini',
-        total: quizData.questions.length,
-        title: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ""), 200)
-      });
-
+      return res.json({ questions: ai.questions, source: 'gemini', total: ai.questions.length, title, notice: ai.notice });
     } catch (err: any) {
-      console.error(err);
-      try { refundQuotaOnFailure?.(); } catch {}
       sendFileError(res, err, 500);
     }
   });
@@ -1158,10 +1083,12 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
         const r: any = result;
         if (r.quotaExceeded) return res.status(402).json({ error: result.message, code: 'QUOTA_EXCEEDED', paywall: true });
         if (r.aiDisabled) return res.status(503).json({ error: result.message, code: 'AI_DISABLED' });
+        if (r.budgetExhausted) return res.status(503).json({ error: result.message, code: 'AI_BUDGET' });
         return res.status(400).json({ error: result.message });
       }
       res.json({ success: true, quiz: result.quiz, remainingQuota: result.remainingQuota });
     } catch (err: any) {
+      if (err instanceof AiBudgetError) return res.status(503).json({ error: err.message, code: 'AI_BUDGET' });
       console.error('[AI]', err?.stack || err);
       res.status(500).json({ error: AI_FAILED_MESSAGE });
     }
@@ -1176,7 +1103,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.post('/api/ai/jobs', requireAuth, aiLimiter, validateBody(aiJobSchema), (req, res) => {
     const r = enqueueAiJob({ userId: req.user!.uid, ...req.body, source: 'web' });
     if (r.ok === false) {
-      const status = r.code === 'QUOTA_EXCEEDED' ? 402 : r.code === 'AI_DISABLED' ? 503 : r.code === 'TOO_MANY_JOBS' ? 429 : 400;
+      const status = r.code === 'QUOTA_EXCEEDED' ? 402 : r.code === 'AI_DISABLED' || r.code === 'AI_BUDGET' ? 503 : r.code === 'TOO_MANY_JOBS' ? 429 : 400;
       return res.status(status).json({ error: r.message, code: r.code, paywall: r.code === 'QUOTA_EXCEEDED' });
     }
     res.status(202).json({ success: true, job: { id: r.job.id, status: r.job.status } });
@@ -1184,7 +1111,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   app.get('/api/ai/jobs/:id', requireAuth, (req, res) => {
     const job = getAiJob(req.params.id, req.user!.uid);
     if (!job) return res.status(404).json({ error: 'Vazifa topilmadi.' });
-    res.json({ success: true, job: { id: job.id, status: job.status, questions: job.questions, dropped: job.dropped, error: publicJobError(job) } });
+    res.json({ success: true, job: { id: job.id, status: job.status, questions: job.questions, dropped: job.dropped, notice: job.notice, error: publicJobError(job) } });
   });
 
   // 4.4. Qo'lda savolma-savol test yaratish
