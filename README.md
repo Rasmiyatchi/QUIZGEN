@@ -28,6 +28,8 @@ Web, Telegram bot va Mini App **bitta hisob va bitta ma'lumotlar bazasi** bilan 
 ### 2. 🤖 AI (Gemini)
 * Javob **zod** bilan tekshiriladi, variantlar aralashtiriladi, uzun matn bo'laklanadi, **fon vazifasi** (`POST /api/ai/jobs`).
 * Kvota **atomik**, xatoda avtomatik **qaytariladi**; admin "AI o'chirgich"i.
+* Gemini faqat `src/services/ai.service.ts` da chaqiriladi. Har chaqiruv narxi `ai_usage` da, kunlik umumiy budjet `AI_DAILY_BUDGET_USD`, hisobot admin panelning "Tariflar & AI" bo'limida.
+* Bir xil fayl qayta o'qilmaydi (`file_cache`). O'qish qoidasi o'zgarsa `PARSER_VERSION` ni oshiring.
 
 ### 3. 🔐 Xavfsizlik (M0)
 * `.env` zod bilan tekshiriladi (productionda zaif/bo'sh sirlar bilan server ishga tushmaydi); kodda hech qanday sir yo'q.
@@ -68,7 +70,7 @@ Dashboard (yangi foydalanuvchi, faol obuna, daromad, AI sarfi), foydalanuvchi qi
 * **Backend:** Node.js 22, Express 4, TypeScript (`tsx`).
 * **Ma'lumotlar bazasi:** SQLite (`node:sqlite` DatabaseSync) WAL (Write-Ahead Logging) rejimida.
 * **Hujjatlarni o'qish:** OOXML (`jszip`) + `mammoth` zaxirasi (.docx), `pdf-parse` (.pdf). Parser: `shared/parser/`.
-* **AI:** Google Gen AI SDK (`@google/genai` — Gemini 2.5 Flash).
+* **AI:** Google Gen AI SDK (`@google/genai`, model `GEMINI_MODEL`: standart `gemini-2.5-flash-lite`).
 * **Telegram Bot:** grammY — production'da webhook, developmentda polling; inline query, TMA.
 * **Tekshiruv:** zod (env va barcha kirish ma'lumotlari).
 
@@ -141,6 +143,7 @@ npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
 | `m5-attempts`, `m6-library`, `m6-library-http` | urinishlar, taymer, kutubxona, papka/fork/shikoyat egaligi, rejimlar |
 | `m7-export-srs`, `m7-client`, `m7-web-tma` | eksport paywall va qayta import, flashcards oraliq takrorlash, Editor, i18n uz/ru, Mini App |
 | `m8-admin-v2`, `m9-release` | admin v2, E2E to'liq tsikl, zaxira |
+| `m12-ai-cost` | Gemini so'rovi, `ai_usage`, kunlik budjet (parallel ham), fayl keshi, admin xarajat hisoboti |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |

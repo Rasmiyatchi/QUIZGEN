@@ -29,6 +29,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 |---|---|---|---|
 | **F0** Buzuq joylar | server aralashtirish, `wrong_only`, `pay_demo` teshigi, cheklar himoyasi va admin tasdig'i, `start_code`, vidjet, Telegram Web sessiyasi, limitlar, kutubxona/natija/yuklash sahifalari (DEC-020) | `v5/f0-fixes` | ✅ 250/250 test |
 | **F1** Bot, mehmon, matnlar | chatlar navbati, fonda `/broadcast`, Mini App tugmalari, sodda xato matnlari, noaniq javobni egasi belgilaydi, `/library` va `/pricing` mehmonga ochiq, yangi test `unlisted`, SEO va OG, va'dalar olib tashlandi (DEC-021) | `v5/f1-bot-guest` | ✅ 281/281 test |
+| **F2** AI xarajati | Gemini bitta modulda, `GEMINI_MODEL`, matn va chiqish chegarasi, `ai_usage`, kunlik budjet va adminga xabar, fayl keshi, admin panelda xarajat (DEC-022) | `v5/f2-ai-cost` | ✅ 315/315 test |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
@@ -36,6 +37,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Rus tilidagi brauzerda sahifalar aralash chiqadi: kutubxona, bosh sahifa va tariflar faqat o'zbekcha.
 * Tarix sahifasi tugallanmagan urinishni ham "0%" deb ko'rsatadi.
 * Reyting bir foydalanuvchini bir necha marta ko'rsatadi. `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
+* Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
 * Google Fonts CSP tomonidan to'siladi, sahifalar tizim shriftida ochiladi (F4 da shrift lokal bo'ladi).
 * Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` umumiy bazada ishlaydi: faqat `--test-concurrency=1` bilan yuriting.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.

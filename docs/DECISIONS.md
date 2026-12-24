@@ -176,3 +176,20 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Narx va limit** sahifalarda `/api/pricing/plans` dan, botda tarif jadvalidan olinadi. Interfeysda son yozilmagan, buni `m11-bot-and-guest` tekshiradi.
 - **E4 bo'yicha ziddiyat.** TZ `max_quizzes`, `max_questions`, `library_saves` "tekshirilmaydi" deydi, kod esa ularni tekshiradi (`m6-library-http` testi ham bor). Limitni o'zgartirish egasi ruxsatini talab qilgani uchun kod o'zgarmadi, matnlarda va'da qilinmaydi. Egasi hal qiladi.
 - **O'zgargan testlar** (talab ataylab o'zgargan): `m6-library-http` standart ko'rinish `private` o'rniga `unlisted` (E1); `m9-release` kutubxona testida `visibility: 'public'` ochiq yoziladi (E1); `m4-bot` AI xatosida xom matn o'rniga sodda gap kutiladi (F1.5).
+
+## [DEC-022] v5/F2: AI xarajati
+- **Bitta modul.** Gemini faqat `src/services/ai.service.ts` da chaqiriladi, buni `m12-ai-cost` tekshiradi. `aiClient` avvalgidek `ai-generator.ts` dan ham import qilinadi.
+- **Model.** Default `gemini-2.5-flash-lite` (TZ). 2026-12-24 da rasmiy hujjatdan tekshirildi: model barqaror, o'chirish sanasi yo'q, 1 mln token $0.10 kirish, $0.40 chiqish. Lekin Google 2.5 modellarni faqat ularni avval ishlatgan loyihalarga ochadi. Yangi loyihada 404 chiqsa, `GEMINI_MODEL=gemini-3.5-flash-lite` ($0.30 / $2.50). Boshqa modelga avtomatik o'tish yozilmadi: u xarajatni egasidan so'ramay oshirardi.
+- **Eski kod** `gemini-2.5-flash` ni so'rardi. Google uni 2026-12-01 dan `gemini-3.5-flash-lite` ga yo'naltiradi. Shuning uchun narx so'ralgan emas, javob bergan model (`modelVersion`) bo'yicha hisoblanadi.
+- **Fikrlash.** 2.5 da `thinkingBudget: 0`, 3.x da `thinkingLevel`: noto'g'ri maydon xato qaytaradi. Har model uchun narx va shu maydon modul ichidagi jadvalda. Jadvalda yo'q model eng qimmat narxda sanaladi, admin panelda ogohlantirish chiqadi.
+- **Chiqish chegarasi** `1024 + savol soni × 300` token. Chegarada kesilgan javobdan to'liq yozilgan savollar olinadi: ular uchun pul to'langan.
+- **Hisob.** `ai_usage` ga har javob yoziladi, buzuq javob ham (Google uni ham hisoblaydi). Xato (4xx, 5xx) yozilmaydi. Qayta urinish bitta, 400/403/404 da yo'q.
+- **Budjet.** Chaqiruvdan oldin uning eng katta narxi band qilinadi, parallel so'rovlar ham budjetdan oshmaydi. Kun Toshkent vaqti bilan almashadi. Talabaning kunlik limiti esa avvalgidek UTC bo'yicha (05:00 da) yangilanadi. Adminga xabar kuniga bir marta (`app_settings.ai_budget_alert_day`), server qayta ishga tushsa ham. `AI_DAILY_BUDGET_USD=0`: AI o'chiq, xabarsiz.
+- **Budjet tugaganda** AI yo'llari 503 `AI_BUDGET` beradi, talabaning limiti yechilmaydi.
+- **Fayl keshi** (`file_cache`, migratsiya 12). Kalit: SHA-256, `PARSER_VERSION` va AI uchun `AI_PROMPT_VERSION`. **O'qish qoidasi o'zgarsa, `shared/parser/hemis-parser.ts` dagi versiyani oshiring.** Keshda foydalanuvchi, fayl nomi va tuzatish yo'q. Javobda "keshdan" degan belgi ham yo'q: aks holda boshqa birov shu faylni yuklaganini bilib bo'lardi.
+- **Kesh va limit.** Keshdan kelgan AI savollari ham talabaning kunlik limitidan sanaladi (tarif o'zgarmadi), lekin budjet tugaganda ham beriladi. Bir bo'lagi xato bilan tushib qolgan natija keshlanmaydi.
+- **Mehmon** fayli keshga yozilmaydi: kirmasdan diskni to'ldirib bo'lmasin. Tayyor keshdan foydalanadi.
+- **Kesh hajmi.** Bitta natija 512 KB, jami 200 MB. To'lsa yangi fayl keshlanmaydi. Eskisini o'chirish yozilmadi: ma'lumot o'chirish uchun egasining ruxsati kerak.
+- **Kesh xatosi** (baza band, disk to'la) faylni o'qishga xalaqit bermaydi.
+- **Fayldan AI testi.** Savollar soni matn hajmiga qarab 5 dan 50 gacha (avval ko'rsatmada 60 gacha edi). Javob endi boshqa AI yo'llaridagi kabi tekshiriladi, takrorlar tashlanadi, variantlar aralashtiriladi.
+- **Testlar.** Mavjud testlar o'zgarmadi. `tests/helpers/private-db.ts`: `m12` jadvallarni tozalaydi, shuning uchun `DATA_DIR` berilmasa ham `./data` ga tegmaydi.
