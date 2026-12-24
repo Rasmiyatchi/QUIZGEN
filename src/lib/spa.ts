@@ -35,6 +35,7 @@ export function mountSpa(app: express.Express, distPath: string): void {
   app.use((req, res, next) => (isServerFile(req.path) ? sendIndex(req, res) : next()));
   app.use(express.static(distPath, {
     index: false,
+    dotfiles: 'ignore', // sukutda /.vite/manifest.json kabi nuqtali papka ichidagi fayl berilardi
     setHeaders(res, filePath) {
       // Vite assets nomida hash bor — abadiy keshlanadi
       if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
