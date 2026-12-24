@@ -1,261 +1,116 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate, Link } from 'react-router-dom';
-import { 
-  User, Send, Crown, Flame, Zap, ShieldCheck, LogOut, 
-  Award, BookOpen, Clock, Layers, Sparkles, TrendingUp, 
-  CheckCircle2, AlertCircle, ChevronRight, Settings, Globe
-} from 'lucide-react';
+import { ApiError, useApi } from '../lib/api';
+import { dayText } from '../lib/format';
+import { som } from '../lib/plans';
 import { cn } from '../lib/utils';
+import { PLAN_NAMES } from '../components/Navbar';
+import PageLoading from '../components/PageLoading';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+
+interface Stats { total_attempts: number; total_quizzes_created: number; avg_percentage: number; best_score: number; streak_days: number; xp: number; rank_title: string; next_level_xp: number }
+interface Order { id: string; plan: string; amount: number; status: string; created_at: string }
+
+const ORDER_STATUS: Record<string, [string, string]> = {
+  completed: ["to'langan", 'text-green'],
+  pending_review: ['chek tekshirilyapti', 'text-ink'],
+  cancelled: ['bekor qilingan', 'text-ink-3'],
+  refunded: ['pul qaytarilgan', 'text-ink-3'],
+};
+const LEGAL = [['/oferta', 'Oferta'], ['/privacy', 'Maxfiylik'], ['/refund', 'Pulni qaytarish'], ['/contacts', 'Aloqa']];
 
 export default function Profile() {
-  const { user, subscription, logout, authFetch } = useAuth();
-  const navigate = useNavigate();
+  const { user, subscription, logout } = useAuth();
+  const api = useApi();
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [error, setError] = useState<ApiError | null>(null);
 
-  const [stats, setStats] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadStats() {
-      if (!user) return;
-      try {
-        const res = await authFetch('/api/users/me/stats');
-        if (res.ok) {
-          const data = await res.json();
-          setStats(data.stats || null);
-        }
-      } catch (e) {
-        console.warn("Stats load error:", e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadStats();
-  }, [user]);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [s, o] = await Promise.all([api('GET', '/api/users/me/stats'), api('GET', '/api/subscriptions/orders')]);
+      setStats(s.stats);
+      // Ochib, to'lanmay qolgan buyurtmalar ko'rsatilmaydi
+      setOrders((o.orders as Order[]).filter((x) => ORDER_STATUS[x.status]));
+    } catch (e) { setError(e as ApiError); }
+  }, [api]);
+  useEffect(() => { load(); }, [load]);
 
   if (!user) return null;
-
-  const isPro = subscription?.is_active;
-  // Kartochkalar va muharrir Start tarifida yopiq (entitlements.ts)
-  const hasStudyTools = !!isPro && (subscription?.plan === 'pro' || subscription?.plan === 'master');
-  const planName = subscription?.plan === 'master' ? 'Grand Master' : subscription?.plan === 'pro' ? 'Sessiya Pro' : subscription?.plan === 'start' ? 'Talaba Start' : 'Oddiy (Bepul)';
-  const daysLeft = subscription?.days_left || 0;
-
-  const xp = stats?.xp || user.xp || 0;
-  const streak = stats?.streak_days || user.streak_days || 1;
-  const rankTitle = stats?.rank_title || 'Yangi talaba';
-  const rankLevel = stats?.rank_level || 1;
-  const nextLevelXp = stats?.next_level_xp || 100;
-  const xpPercent = Math.min(100, Math.round((xp / nextLevelXp) * 100));
+  const paid = Boolean(subscription?.is_active);
+  const facts: [string, string][] = stats ? [
+    ['Yechilgan', `${stats.total_attempts} marta`],
+    ["O'rtacha natija", `${stats.avg_percentage}%`],
+    ['Eng yaxshi natija', `${stats.best_score}%`],
+    ['Testlaringiz', `${stats.total_quizzes_created} ta`],
+    ['Ketma-ket', `${stats.streak_days} kun`],
+    [stats.rank_title, `${stats.xp} / ${stats.next_level_xp} XP`],
+  ] : [];
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Profil Header Kartochkasi */}
-      <div className="p-6 sm:p-8 rounded-card bg-paper border border-line relative overflow-hidden flex flex-col sm:flex-row items-center sm:items-start justify-between gap-6 text-center sm:text-left">
-        <div className="flex flex-col sm:flex-row items-center gap-4">
-          <div className="relative">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt="Avatar"
-                className="w-20 h-20 rounded-card border-2 border-pen/30 object-cover"
-              />
-            ) : (
-              <div className="w-20 h-20 rounded-card bg-pen flex items-center justify-center font-extrabold text-2xl text-on-pen">
-                {user.displayName ? user.displayName[0].toUpperCase() : 'Q'}
-              </div>
-            )}
-            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-pen flex items-center justify-center border-2 border-paper">
-              <Send className="w-3 h-3 text-on-pen fill-current" />
-            </span>
+    <div className="min-h-[calc(100dvh-65px)] bg-paper">
+      <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-7 pb-14 md:pt-10">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+          {user.photoURL
+            ? <img src={user.photoURL} alt="" className="size-18 rounded-full object-cover" />
+            : <span aria-hidden="true" className="flex size-18 items-center justify-center rounded-full bg-block text-3xl font-extrabold text-on-block">{(user.displayName?.[0] || 'Q').toUpperCase()}</span>}
+          <div className="min-w-0 flex-[1_1_220px]">
+            <h1 className="text-[clamp(28px,3.4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.025em] break-words">{user.displayName || 'Profil'}</h1>
+            <p className="text-ink-3">{user.username ? `@${user.username}` : `Telegram ID: ${user.uid}`}</p>
           </div>
+          <Button variant="outline" size="sm" onClick={logout}><LogOut className="size-5" aria-hidden="true" />Chiqish</Button>
+        </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-center sm:justify-start gap-2">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-ink">
-                {user.displayName || 'Foydalanuvchi'}
-              </h1>
-              {isPro && (
-                <span className="px-2 py-0.5 rounded-md bg-marker-soft text-ink text-sm font-bold border border-marker">
-                  PRO
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-link font-bold flex items-center justify-center sm:justify-start gap-1">
-              {user.username ? `@${user.username}` : `ID: ${user.uid}`}
-            </p>
-            <p className="text-sm text-ink-3">
-              Telegram orqali avtorizatsiya qilingan
+        <section aria-label="Tarif" className="mt-8 flex flex-wrap items-center justify-between gap-x-10 gap-y-5 rounded-[22px] bg-block px-[clamp(20px,3vw,38px)] py-7 text-on-block">
+          <div className="flex-[1_1_320px]">
+            <h2 className="text-[28px] leading-tight font-extrabold tracking-[-0.02em]">{paid ? PLAN_NAMES[subscription.plan] || subscription.plan : 'Bepul tarif'}</h2>
+            <p className="mt-1.5 text-[17px] text-on-block-2">
+              {paid ? `Yana ${subscription.days_left} kun ishlaydi.` : 'HEMIS fayldan test va imtihon rejimi muddatsiz.'} Bugun {subscription.ai_tests_remaining} ta AI test qoldi.
             </p>
           </div>
-        </div>
+          <Link to="/pricing" className="flex min-h-13 items-center rounded-[14px] bg-marker px-6 text-[17px] font-bold text-on-marker hover:bg-marker/90 focus-visible:outline-on-block">{paid ? 'Muddatni uzaytirish' : "Tariflarni ko'rish"}</Link>
+        </section>
 
-        {/* Chiqish tugmasi */}
-        <button
-          onClick={logout}
-          className="px-4 py-2 rounded-btn bg-paper hover:bg-red-soft hover:text-red border border-line text-ink-3 text-sm font-bold flex items-center gap-1.5 transition-colors min-h-11"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Chiqish</span>
-        </button>
-      </div>
-
-      {/* Gamifikatsiya & Daraja */}
-      <div className="p-6 rounded-card bg-paper border border-line space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-ink" />
-            <div>
-              <span className="text-sm text-ink-3 font-bold">Daraja va Natijalar</span>
-              <h3 className="text-base font-extrabold text-ink">{rankTitle} (Lv. {rankLevel})</h3>
+        {error && <EmptyState className="mt-9" title={error.offline ? 'Internet uzildi. Natijalar yuklanmadi.' : error.message} action={<Button variant="outline" onClick={load}>Qayta urinish</Button>} />}
+        {!stats && !error && <PageLoading />}
+        {stats && (
+          <section aria-labelledby="natijalarim" className="mt-10">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-5">
+              <h2 id="natijalarim" className="text-2xl font-extrabold tracking-[-0.015em]">Natijalarim</h2>
+              <Link to="/history" className="flex min-h-11 items-center font-bold text-link hover:underline">Hamma urinishlar</Link>
             </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-marker-soft border border-marker text-ink text-sm font-extrabold">
-              <Flame className="w-4 h-4 fill-current" />
-              <span>{streak} kun streak</span>
-            </div>
-            <div className="px-3 py-1.5 rounded-full bg-pen-soft border border-pen/30 text-link text-sm font-extrabold">
-              <span>{xp} XP</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Progress bar */}
-        <div className="space-y-1">
-          <div className="flex justify-between text-sm font-bold text-ink-3">
-            <span>Keyingi darajagacha:</span>
-            <span>{xp} / {nextLevelXp} XP ({xpPercent}%)</span>
-          </div>
-          <div className="w-full h-2.5 rounded-full bg-line overflow-hidden border border-line">
-            <div
-              className="h-full rounded-full bg-pen transition-[width]"
-              style={{ width: `${xpPercent}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Statistika raqamlari */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-          <div className="p-3 rounded-btn bg-paper border border-line text-center">
-            <span className="text-sm text-ink-3 block">Topshirilgan</span>
-            <span className="text-lg font-extrabold text-ink">{stats?.total_attempts || 0} ta</span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line text-center">
-            <span className="text-sm text-ink-3 block">O'rtacha ball</span>
-            <span className="text-lg font-extrabold text-green">{stats?.avg_percentage || 0}%</span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line text-center">
-            <span className="text-sm text-ink-3 block">Eng yuqori ball</span>
-            <span className="text-lg font-extrabold text-ink">{stats?.best_score || 0}%</span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line text-center">
-            <span className="text-sm text-ink-3 block">Yaratilgan</span>
-            <span className="text-lg font-extrabold text-link">{stats?.total_quizzes_created || 0} ta</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Obuna Kartochkasi */}
-      <div className="p-6 rounded-card bg-paper border border-line space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className={cn(
-              "p-3 rounded-btn border",
-              isPro ? "bg-marker-soft text-ink border-marker" : "bg-paper text-ink-3 border-line"
-            )}>
-              <Crown className="w-6 h-6 fill-current" />
-            </div>
-            <div>
-              <span className="text-sm text-ink-3 font-bold">Obuna Holati</span>
-              <h3 className="text-lg font-extrabold text-ink">{planName}</h3>
-              <p className="text-sm text-ink-3">
-                {isPro ? `Amal qilish muddati: ${daysLeft} kun qoldi` : "Bepul cheklangan rejim"}
-              </p>
-            </div>
-          </div>
-
-          <Link
-            to="/pricing"
-            className={cn(
-              "py-2.5 px-5 rounded-btn font-bold text-sm flex items-center justify-center gap-2 transition-colors min-h-11",
-              isPro
-                ? "bg-marker-soft border border-marker text-ink hover:bg-marker-soft"
-                : "bg-pen hover:opacity-90 text-on-pen"
-            )}
-          >
-            <Crown className="w-3.5 h-3.5" />
-            <span>{isPro ? "Tarifni uzaytirish" : "Tarifni oshirish"}</span>
-          </Link>
-        </div>
-
-        {/* Imkoniyatlar ro'yxati */}
-        <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
-            <span className="text-ink-3">HEMIS Word/TXT yuklash:</span>
-            <span className="font-bold text-green">Bepul</span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
-            <span className="text-ink-3">Kunlik AI test kvotasi:</span>
-            <span className="font-bold text-link">
-              {subscription?.ai_tests_today || 0} ta ishlatildi
-            </span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
-            <span className="text-ink-3">Kartochkalar:</span>
-            <span className={cn("font-bold", hasStudyTools ? "text-green" : "text-ink-3")}>
-              {hasStudyTools ? "Ochiq" : "Pro tarifda"}
-            </span>
-          </div>
-          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
-            <span className="text-ink-3">Test Muharriri (Editor):</span>
-            <span className={cn("font-bold", hasStudyTools ? "text-green" : "text-ink-3")}>
-              {hasStudyTools ? "Ochiq" : "Pro tarifda"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Tezkor havolalar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Link
-          to="/library"
-          className="p-4 rounded-btn bg-paper border border-line hover:border-pen transition-colors flex items-center justify-between group"
-        >
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-pen-soft text-link">
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="font-extrabold text-sm text-ink group-hover:text-link transition-colors">
-                Kutubxonam
-              </h4>
-              <p className="text-sm text-ink-3">Mening va saqlangan testlarim</p>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-ink-3 group-hover:text-ink transition-colors" />
-        </Link>
-
-        <Link
-          to="/history"
-          className="p-4 rounded-btn bg-paper border border-line hover:border-pen transition-colors flex items-center justify-between group"
-        >
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-pen-soft text-link">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="font-extrabold text-sm text-ink group-hover:text-link transition-colors">
-                Urinishlar Tarixi
-              </h4>
-              <p className="text-sm text-ink-3">Barcha topshirilgan testlar tahlili</p>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-ink-3 group-hover:text-ink transition-colors" />
-        </Link>
+            <dl className="mt-3 grid grid-cols-2 border-t-[1.5px] border-ink sm:grid-cols-3">
+              {facts.map(([label, value]) => (
+                <div key={label} className="border-b border-line py-4 pr-4">
+                  <dt className="text-ink-3">{label}</dt>
+                  <dd className="mt-0.5 font-mono text-[22px] font-bold [word-spacing:-0.25em]">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+        {orders.length > 0 && (
+          <section aria-labelledby="tolovlarim" className="mt-10">
+            <h2 id="tolovlarim" className="text-2xl font-extrabold tracking-[-0.015em]">To'lovlarim</h2>
+            <ul className="mt-3 border-t-[1.5px] border-ink">
+              {orders.map((o) => (
+                <li key={o.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 border-b border-line py-3.5">
+                  <span className="flex-[1_1_220px]"><b>{PLAN_NAMES[o.plan] || o.plan}</b>, {som(o.amount)}</span>
+                  <span className={cn('font-semibold', ORDER_STATUS[o.status][1])}>{ORDER_STATUS[o.status][0]}</span>
+                  <span className="w-full text-[15px] text-ink-3">{dayText(o.created_at)}, buyurtma raqami <span className="font-mono break-all select-all">{o.id}</span></span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <nav aria-label="Hujjatlar" className="mt-10 flex flex-wrap gap-x-6 text-ink-2">
+          {LEGAL.map(([to, label]) => <Link key={to} to={to} className="flex min-h-11 min-w-11 items-center hover:underline">{label}</Link>)}
+        </nav>
       </div>
     </div>
   );
 }
-

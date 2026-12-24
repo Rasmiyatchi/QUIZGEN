@@ -40,6 +40,7 @@ import {
   deleteQuiz, 
   getAttempt, 
   getUserAttempts,
+  listAttempts,
   createAttempt,
   getActiveAttempt,
   updateAttemptAnswers,
@@ -1590,8 +1591,9 @@ async function startServer() {
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {
     try {
-      const attempts = getUserAttempts(req.user!.uid).map(publicAttempt);
-      res.json({ success: true, attempts });
+      const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 20, 1), 100);
+      const offset = Math.max(Math.trunc(Number(req.query.offset)) || 0, 0);
+      res.json({ success: true, ...listAttempts(req.user!.uid, limit, offset) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

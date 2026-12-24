@@ -957,6 +957,20 @@ export function getUserAttempts(userId: string): AttemptRecord[] {
   return (dbInstance.prepare(`${ATTEMPT_SELECT} WHERE a.user_id = ? ORDER BY COALESCE(a.completed_at, a.started_at) DESC`).all(userId) as any[]).map(mapAttempt);
 }
 
+/** "Tarix" ro'yxati: savollar va javoblarsiz, sahifalab. Yechilgan sonli test o'chirilgan bo'lsa ham natijasi turadi. */
+export function listAttempts(userId: string, limit = 20, offset = 0): { attempts: any[]; total: number } {
+  const attempts = dbInstance.prepare(`
+    SELECT a.id, a.quiz_id, COALESCE(a.scope, 'quiz') AS scope, COALESCE(a.mode, 'exam') AS mode, COALESCE(a.status, 'completed') AS status,
+           a.score, a.total, a.percentage, a.time_spent_seconds, a.started_at, a.completed_at,
+           CASE WHEN a.scope = 'mistakes' THEN '${MISTAKES_TITLE}' ELSE q.title END AS quiz_title,
+           CASE WHEN a.status = 'in_progress' THEN (SELECT COUNT(*) FROM json_each(a.answers_given) WHERE value >= 0) END AS answered
+    FROM attempts a LEFT JOIN quizzes q ON a.quiz_id = q.id
+    WHERE a.user_id = ? ORDER BY COALESCE(a.completed_at, a.started_at) DESC, a.rowid DESC LIMIT ? OFFSET ?
+  `).all(userId, limit, offset) as any[];
+  const total = (dbInstance.prepare('SELECT COUNT(*) AS c FROM attempts WHERE user_id = ?').get(userId) as any).c;
+  return { attempts, total };
+}
+
 /** Ketma-ket kunlar. Kecha ham, bugun ham test yechilmagan bo'lsa zanjir uzilgan, bazadagi eski son ko'rsatilmaydi. */
 export function currentStreak(user: Pick<UserRecord, 'streak_days' | 'streak_updated_on'> | null): number {
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -1068,18 +1082,11 @@ export function updateUserGamification(userId: string, xpEarned: number): {
 
 export function getUserStats(userId: string) {
   const user = getUser(userId);
-  const userAttempts = getUserAttempts(userId);
-  const completedAttempts = userAttempts.filter(a => a.status === 'completed' || !a.status);
-  
-  const totalAttempts = completedAttempts.length;
-  const totalScore = completedAttempts.reduce((sum, a) => sum + (a.percentage || 0), 0);
-  const avgPercentage = totalAttempts > 0 ? Math.round(totalScore / totalAttempts) : 0;
-  const bestScore = completedAttempts.reduce((max, a) => Math.max(max, a.percentage || 0), 0);
-
-  let quizzesCreated = 0;
-{
-    quizzesCreated = countUserQuizzes(userId);
-  }
+  // Vaqti tugab yopilgan urinish ham natija; faqat davom etayotgani sanalmaydi
+  const done = dbInstance.prepare(`
+    SELECT COUNT(*) AS n, COALESCE(ROUND(AVG(percentage)), 0) AS avg, COALESCE(MAX(percentage), 0) AS best
+    FROM attempts WHERE user_id = ? AND COALESCE(status, 'completed') <> 'in_progress'
+  `).get(userId) as any;
 
   const xp = user?.xp || 0;
   const streakDays = currentStreak(user);
@@ -1111,16 +1118,15 @@ export function getUserStats(userId: string) {
   }
 
   return {
-    total_attempts: totalAttempts,
-    total_quizzes_created: quizzesCreated,
-    avg_percentage: avgPercentage,
-    best_score: bestScore,
+    total_attempts: done.n,
+    total_quizzes_created: countUserQuizzes(userId),
+    avg_percentage: done.avg,
+    best_score: done.best,
     streak_days: streakDays,
     xp,
     rank_title: rankTitle,
     rank_level: rankLevel,
-    next_level_xp: nextLevelXp,
-    recent_attempts: completedAttempts.slice(0, 10)
+    next_level_xp: nextLevelXp
   };
 }
 

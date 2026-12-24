@@ -275,6 +275,31 @@ describe('F5 — HTTP', () => {
     assert.equal((await A('GET', '/api/me/dashboard')).json.mistakes, base + 1);
   });
 
+  test("tarix: sahifalab, faqat o'ziniki, javoblarsiz; tugallanmaganida javob berilganlar soni; statistikaga faqat tugaganlar kiradi", async () => {
+    const C = api(srv.url, (await demoLogin(srv.url)).token);
+    const quiz = await make(A, 'f5tarix', { visibility: 'public' });
+    const solveBy = async (answers: number[]) => { const a = (await C('POST', '/api/attempts', { quizId: quiz.id })).json.attempt; await C('POST', `/api/attempts/${a.id}/finish`, { answersGiven: answers }); return a.id; };
+    const first = await solveBy([0, 1, 2, 3]);
+    await solveBy([-1, -1, -1, -1]);
+    const live = (await C('POST', '/api/attempts', { quizId: quiz.id })).json.attempt;
+    await C('PUT', `/api/attempts/${live.id}/answers`, { answersGiven: [1, -1, 0, -1] });
+
+    const page = (await C('GET', '/api/attempts?limit=2')).json;
+    assert.deepEqual([page.total, page.attempts.length], [3, 2]);
+    const rest = (await C('GET', '/api/attempts?limit=2&offset=2')).json.attempts;
+    const all = [...page.attempts, ...rest];
+    assert.equal(new Set(all.map((a: any) => a.id)).size, 3);
+    const byId = (id: string) => all.find((a: any) => a.id === id);
+    assert.deepEqual([byId(live.id).status, byId(live.id).answered, byId(first).answered, byId(first).quiz_title], ['in_progress', 2, null, 'f5tarix']);
+    assert.ok(!/answers_given|wrong_questions|question_order|correct/.test(JSON.stringify(all)));
+    assert.ok(!(await B('GET', '/api/attempts?limit=100')).json.attempts.some((a: any) => a.id === first));
+    assert.equal((await C('GET', '/api/attempts?limit=-1&offset=x')).status, 200);
+
+    const stats = (await C('GET', '/api/users/me/stats')).json.stats;
+    const done = all.filter((a: any) => a.status !== 'in_progress').map((a: any) => a.percentage);
+    assert.deepEqual([stats.total_attempts, stats.best_score, stats.avg_percentage], [2, Math.max(...done), Math.round((done[0] + done[1]) / 2)]);
+  });
+
   test("kutubxona: yechilgan soniga tugallanmagan urinish kirmaydi, qidiruvda o', oʻ va o‘ bir xil", async () => {
     const title = "f5belgi Soʻz o‘yini, qo'shma";
     const quiz = await make(A, title, { visibility: 'public', category: 'Tibbiyot' });
