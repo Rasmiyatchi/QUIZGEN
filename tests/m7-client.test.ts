@@ -63,6 +63,7 @@ describe('M7 — Telegram Mini App: theme, BackButton, MainButton', () => {
     g.window = {
       Telegram: {
         WebApp: {
+          initData: 'query_id=test',
           themeParams: { bg_color: '#112233', text_color: '#ffffff', button_color: 'red; background:url(x)', link_color: '#abc' },
           colorScheme: 'dark',
           setHeaderColor: (c: string) => calls.push('header:' + c),
@@ -86,8 +87,8 @@ describe('M7 — Telegram Mini App: theme, BackButton, MainButton', () => {
     assert.equal(vars['--tg-text'], '#ffffff');
     assert.equal(vars['--tg-link'], '#abc');
     assert.equal(vars['--tg-button'], undefined, 'hex bo\'lmagan qiymat qabul qilinmaydi');
-    assert.equal(g.document.documentElement.dataset.tgScheme, 'dark');
-    assert.ok(calls.includes('header:#0c121e'));
+    assert.equal(g.document.documentElement.dataset.theme, 'dark');
+    assert.ok(calls.includes('header:secondary_bg_color'));
     g.window.Telegram.WebApp.themeParams.bg_color = '#000000';
     handlers['themeChanged']();
     assert.equal(vars['--tg-bg'], '#000000');

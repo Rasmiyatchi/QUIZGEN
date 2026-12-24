@@ -34,20 +34,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="fixed top-3 inset-x-0 z-[100] flex flex-col items-center gap-2 px-3 pointer-events-none" role="status" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex flex-col items-center gap-2 px-3 pt-safe" role="status" aria-live="polite">
         {items.map((t) => (
           <div
             key={t.id}
             className={cn(
-              'pointer-events-auto max-w-md w-full flex items-start gap-2.5 px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs font-bold animate-in fade-in slide-in-from-top-2 duration-200',
-              t.kind === 'success' && 'bg-emerald-900/80 border-emerald-500/40 text-emerald-100',
-              t.kind === 'error' && 'bg-red-900/80 border-red-500/40 text-red-100',
-              t.kind === 'info' && 'bg-slate-900/85 border-white/15 text-slate-100'
+              'pointer-events-auto mt-3 flex w-full max-w-md items-start gap-2.5 rounded-btn border-2 py-1 pr-1 pl-4 font-semibold shadow-lg',
+              t.kind === 'success' && 'border-green-line bg-green-soft text-green',
+              t.kind === 'error' && 'border-red-line bg-red-soft text-red',
+              t.kind === 'info' && 'border-line bg-paper text-ink'
             )}
           >
-            {t.kind === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-px" /> : t.kind === 'error' ? <XCircle className="w-4 h-4 shrink-0 mt-px" /> : <Info className="w-4 h-4 shrink-0 mt-px" />}
-            <span className="flex-1 leading-snug">{t.text}</span>
-            <button onClick={() => dismiss(t.id)} aria-label="Yopish" className="opacity-60 hover:opacity-100"><X className="w-3.5 h-3.5" /></button>
+            {t.kind === 'success' ? <CheckCircle2 className="mt-3 size-5 shrink-0" /> : t.kind === 'error' ? <XCircle className="mt-3 size-5 shrink-0" /> : <Info className="mt-3 size-5 shrink-0" />}
+            <span className="min-w-0 flex-1 py-2.5 leading-snug break-words">{t.text}</span>
+            <button type="button" onClick={() => dismiss(t.id)} aria-label="Yopish" className="flex size-11 shrink-0 items-center justify-center rounded-xl"><X className="size-4" /></button>
           </div>
         ))}
       </div>

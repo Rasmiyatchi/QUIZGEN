@@ -1,158 +1,99 @@
-import React from 'react';
-import { useAuth } from '../contexts/AuthContext';
-import { LogOut, Flame, Sparkles, Send, ShieldCheck, Zap, Crown, BookOpen, PlusCircle } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { cn } from '../lib/utils';
+import { Flame, LogOut, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../lib/i18n';
 import { loginPath } from '../lib/return-to';
+import { cn } from '../lib/utils';
+import Logo from './Logo';
+import { Button } from './ui/Button';
 
 /** Kirmagan odam ko'radigan sahifalar. Bosh sahifaning o'z sarlavhasi bor. */
 const GUEST_PAGES = /^\/(library|pricing|q\/)/;
+const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
 
-function GuestNavbar({ next }: { next: string }) {
-  const { t } = useI18n();
-  const link = 'px-3 py-1.5 rounded-full text-xs font-bold text-slate-300 hover:text-white';
+function NavLink({ to, className, children }: { to: string; className?: string; children: string }) {
+  const active = useLocation().pathname === to;
   return (
-    <header className="h-16 flex items-center justify-between gap-2 px-4 sm:px-8 z-40 sticky top-0 bg-slate-950 border-b border-white/10">
-      <Link to="/" className="font-black text-white tracking-tight">QUIZGEN</Link>
-      <nav className="flex items-center gap-1">
-        <Link to="/library" className={link}>{t('nav.library')}</Link>
-        <Link to="/pricing" className={link}>{t('nav.pricing')}</Link>
-        <Link to={loginPath(next)} className="px-4 py-2 rounded-full text-xs font-black bg-blue-600 hover:bg-blue-500 text-white">{t('landing.login')}</Link>
-      </nav>
-    </header>
+    <Link
+      to={to}
+      aria-current={active ? 'page' : undefined}
+      className={cn('flex min-h-11 min-w-11 items-center justify-center font-semibold text-ink', active && 'shadow-[inset_0_-3px_0_var(--color-marker)]', className)}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function LangSwitch() {
+  const { lang, setLang, t } = useI18n();
+  return (
+    <button
+      type="button"
+      onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')}
+      aria-label={t('lang.switch')}
+      title={t('lang.switch')}
+      className="size-11 shrink-0 rounded-xl text-sm font-bold text-ink-3 hover:bg-pen-soft hover:text-ink"
+    >
+      {lang === 'uz' ? 'RU' : 'UZ'}
+    </button>
   );
 }
 
 export default function Navbar() {
   const { user, loading, subscription, logout } = useAuth();
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const location = useLocation();
 
-  if (!user) return !loading && GUEST_PAGES.test(location.pathname) ? <GuestNavbar next={location.pathname + location.search} /> : null;
+  if (!user && (loading || !GUEST_PAGES.test(location.pathname))) return null;
 
-  const isPro = subscription?.is_active;
-  const planName = subscription?.plan === 'master' ? 'Grand Master' : subscription?.plan === 'pro' ? 'Sessiya Pro' : subscription?.plan === 'start' ? 'Talaba Start' : null;
+  const plan = subscription?.is_active ? PLAN_NAMES[subscription.plan] : undefined;
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
   return (
-    <header className="h-[72px] flex items-center justify-between px-4 sm:px-8 z-40 sticky top-0 bg-[#0c121e]/70 backdrop-blur-2xl border-b border-white/[0.07]">
-      {/* Profil Ma'lumotlari */}
-      <Link to="/profile" className="flex items-center gap-3 hover:opacity-85 transition-opacity">
-        <div className="relative">
-          {user.photoURL ? (
-            <img 
-              src={user.photoURL} 
-              alt="Avatar" 
-              className="w-10 h-10 rounded-2xl border-2 border-blue-500/40 shadow-lg shadow-blue-500/20 object-cover" 
-            />
-          ) : (
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-sm font-black text-white border border-white/20 shadow-md shadow-blue-500/20">
-              {user.displayName ? user.displayName[0].toUpperCase() : 'Q'}
-            </div>
-          )}
-          <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-blue-500 flex items-center justify-center border-2 border-[#0c121e] shadow-sm">
-            <Send className="w-2 h-2 text-white fill-current" />
-          </span>
-        </div>
+    <header className="sticky top-0 z-40 border-b border-line bg-paper pt-safe">
+      <div className="mx-auto flex min-h-16 max-w-[1240px] items-center justify-between gap-3 px-4 sm:px-8">
+        <Link to="/" className="flex min-h-11 min-w-11 shrink-0 items-center rounded-xl">
+          <span className={user ? 'max-lg:hidden' : 'max-[420px]:hidden'}><Logo /></span>
+          <span className={user ? 'lg:hidden' : 'min-[421px]:hidden'}><Logo compact /></span>
+        </Link>
 
-        <div className="flex flex-col">
-          <div className="flex items-center gap-1.5">
-            <span className="font-extrabold text-sm text-slate-100 leading-tight">
-              {user.displayName || 'Foydalanuvchi'}
-            </span>
-            {isPro && (
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[9px] font-black uppercase tracking-wider border border-amber-500/30">
-                PRO
+        <nav aria-label="Asosiy" className={cn('flex items-center gap-4 lg:gap-6', user && 'max-md:hidden')}>
+          <NavLink to="/library">{t('nav.library')}</NavLink>
+          <NavLink to="/pricing">{t('nav.pricing')}</NavLink>
+          {user && <NavLink to="/history">{t('nav.history')}</NavLink>}
+        </nav>
+
+        {!user ? (
+          <Button to={loginPath(location.pathname + location.search)} variant="outline" size="sm">{t('landing.login')}</Button>
+        ) : (
+          <div className="flex items-center gap-1 sm:gap-2">
+            {(user.streak_days ?? 0) > 0 && (
+              <span title="Ketma-ket kunlar" className="hidden items-center gap-1.5 px-2 font-mono font-bold lg:flex">
+                <Flame className="size-4 fill-marker" aria-hidden="true" />
+                {user.streak_days} kun
               </span>
             )}
+            {plan
+              ? <Link to="/pricing" className="flex min-h-11 items-center whitespace-nowrap rounded-xl bg-marker-soft px-3 text-sm font-bold text-ink">{plan}</Link>
+              : <NavLink to="/pricing" className="px-2 md:hidden">{t('nav.pricing')}</NavLink>}
+            {isAdmin && (
+              <Link to="/admin" title="Admin" aria-label="Admin" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-bold text-red hover:bg-red-soft">
+                <ShieldCheck className="size-4" aria-hidden="true" />
+                <span className="max-lg:hidden">Admin</span>
+              </Link>
+            )}
+            <LangSwitch />
+            <span className="max-md:hidden"><Button to="/create" size="sm">{t('nav.create')}</Button></span>
+            <Link to="/profile" title={user.displayName || t('nav.profile')} aria-label={t('nav.profile')} className="flex size-11 shrink-0 items-center justify-center rounded-full">
+              {user.photoURL
+                ? <img src={user.photoURL} alt="" className="size-10 rounded-full object-cover" />
+                : <span className="flex size-10 items-center justify-center rounded-full bg-block font-bold text-on-block">{(user.displayName?.[0] || 'Q').toUpperCase()}</span>}
+            </Link>
+            <button type="button" onClick={logout} title={t('nav.logout')} aria-label={t('nav.logout')} className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-3 hover:bg-red-soft hover:text-red max-lg:hidden">
+              <LogOut className="size-5" aria-hidden="true" />
+            </button>
           </div>
-          <span className="text-[11px] text-blue-400 font-bold flex items-center gap-1">
-            {user.username ? `@${user.username}` : "Telegram User"}
-          </span>
-        </div>
-      </Link>
-      
-      {/* Badjlar va Chiqish */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Til almashtirish (uz / ru) */}
-        <button
-          onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')}
-          aria-label={t('lang.switch')}
-          title={t('lang.switch')}
-          className="px-2.5 py-1.5 rounded-full text-[11px] font-black bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.08] uppercase"
-        >
-          {lang === 'uz' ? 'RU' : 'UZ'}
-        </button>
-        {/* Test yaratish tugmasi */}
-        <Link
-          to="/create"
-          className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/30 transition-all"
-        >
-          <PlusCircle className="w-3.5 h-3.5" />
-          <span>{t('nav.create')}</span>
-        </Link>
-        {/* Admin panel tugmasi */}
-        {(user.role === 'admin' || user.role === 'superadmin') && (
-          <Link
-            to="/admin"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 transition-all shadow-sm shadow-red-500/20"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
-            <span className="hidden sm:inline">Admin Panel</span>
-            <span className="sm:hidden">Admin</span>
-          </Link>
         )}
-
-        {/* Kutubxona tugmasi */}
-        <Link
-          to="/library"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.08] transition-all"
-        >
-          <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-          <span className="hidden sm:inline">{t('nav.library')}</span>
-        </Link>
-
-        {/* Premium / Tariflar tugmasi */}
-        <Link 
-          to="/pricing"
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black transition-all",
-            isPro 
-              ? "bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500/25"
-              : "bg-gradient-to-r from-blue-600/30 to-purple-600/30 border border-blue-500/40 text-blue-300 hover:scale-105 shadow-sm shadow-blue-500/20"
-          )}
-        >
-          <Crown className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-          <span>{isPro ? planName : '💎 Tariflar'}</span>
-        </Link>
-
-        {/* Kunlik Seriya / XP (M5 — Real Gamifikatsiya) */}
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-black shadow-inner">
-          <div className="flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 fill-current animate-bounce" />
-            <span>{user?.streak_days && user.streak_days > 0 ? `${user.streak_days} kun` : "1 kun"}</span>
-          </div>
-          {user?.xp !== undefined && (
-            <span className="text-[10px] bg-amber-500/20 px-1.5 py-0.5 rounded-md text-amber-300">
-              {user.xp} XP
-            </span>
-          )}
-        </div>
-
-        {/* HEMIS Status */}
-        <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-extrabold">
-          <Zap className="w-3 h-3 fill-current" />
-          <span>HEMIS: Bepul</span>
-        </div>
-
-        {/* Chiqish */}
-        <button 
-          onClick={logout}
-          className="text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors p-2.5 rounded-2xl border border-white/5 bg-white/[0.03]"
-          title="Tizimdan chiqish"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
       </div>
     </header>
   );

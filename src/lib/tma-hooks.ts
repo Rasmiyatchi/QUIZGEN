@@ -20,8 +20,11 @@ export function applyTelegramTheme(): () => void {
     for (const [k, cssVar] of Object.entries(THEME_VARS)) {
       if (typeof p[k] === 'string' && /^#[0-9a-f]{3,8}$/i.test(p[k])) root.style.setProperty(cssVar, p[k]);
     }
-    root.dataset.tgScheme = tg.colorScheme === 'light' ? 'light' : 'dark';
-    try { tg.setHeaderColor?.('#0c121e'); tg.setBackgroundColor?.('#090d16'); } catch { /* eski versiya */ }
+    // Telegram skripti oddiy brauzerda ham yuklanadi, u yerda initData bo'sh: sayt o'z ranglarida qoladi
+    if (!tg.initData) return;
+    root.dataset.tma = '';
+    root.dataset.theme = tg.colorScheme === 'dark' ? 'dark' : 'light';
+    try { tg.setHeaderColor?.('secondary_bg_color'); tg.setBackgroundColor?.('secondary_bg_color'); } catch { /* eski versiya */ }
   };
   apply();
   tg.onEvent?.('themeChanged', apply);
