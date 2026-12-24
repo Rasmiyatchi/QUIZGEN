@@ -542,7 +542,7 @@ export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
            q.slug, q.visibility, q.status, q.source_type, q.created_at,
            u.first_name as author_name, u.username as author_username,
            f.name as folder_name,
-           (SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id) as attempts_count
+           ${SOLVED_COUNT} as attempts_count
     FROM library s
     JOIN quizzes q ON s.quiz_id = q.id
     LEFT JOIN users u ON q.user_id = u.id
@@ -557,6 +557,14 @@ export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
 // 5. Ommaviy testlarni qidirish va filtrlash
 const CATEGORY = "COALESCE(NULLIF(q.category, ''), NULLIF(q.subject, ''), 'Umumiy')";
 
+/** "Necha marta yechilgan": boshlab tashlab ketilgan urinishlar sanalmaydi */
+const SOLVED_COUNT = "(SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id AND COALESCE(a.status, 'completed') <> 'in_progress')";
+
+/** O'zbekcha tutuq belgisi har xil yoziladi (o', oʻ, o‘, o`): qidiruvda hammasi bitta */
+const APOSTROPHES = ['ʻ', 'ʼ', '‘', '’', '`'];
+const plainApostrophe = (s: string) => APOSTROPHES.reduce((t, c) => t.split(c).join("'"), s);
+const sqlPlain = (column: string) => APOSTROPHES.reduce((sql, c) => `REPLACE(${sql}, '${c}', '''')`, column);
+
 function publicQuizFilter(params: { q?: string; category?: string }): { where: string; values: any[] } {
   const conditions: string[] = [
     "q.visibility = 'public'",
@@ -566,8 +574,8 @@ function publicQuizFilter(params: { q?: string; category?: string }): { where: s
   const queryParams: any[] = [];
 
   if (params.q) {
-    conditions.push("(q.title LIKE ? ESCAPE '\\' OR q.subject LIKE ? ESCAPE '\\' OR q.category LIKE ? ESCAPE '\\')");
-    const searchTerm = `%${params.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    conditions.push(`(${['q.title', 'q.subject', 'q.category'].map((c) => `${sqlPlain(c)} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
+    const searchTerm = `%${plainApostrophe(params.q).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
     queryParams.push(searchTerm, searchTerm, searchTerm);
   }
 
@@ -610,7 +618,7 @@ export function searchPublicQuizzes(params: {
   const sql = `
     SELECT q.*, 
            u.first_name as author_name, u.username as author_username,
-           (SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id) as attempts_count,
+           ${SOLVED_COUNT} as attempts_count,
            (SELECT ROUND(AVG(percentage)) FROM attempts a WHERE a.quiz_id = q.id AND (a.status = 'completed' OR a.status IS NULL)) as avg_score
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
@@ -627,7 +635,7 @@ export function searchPublicQuizzes(params: {
 export function getFeaturedQuizzes(limit = 6): any[] {
   const rows = dbInstance.prepare(`
     SELECT q.*, u.first_name as author_name,
-           (SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id) as attempts_count
+           ${SOLVED_COUNT} as attempts_count
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
     WHERE (q.is_featured = 1 OR q.total_questions >= 20) 

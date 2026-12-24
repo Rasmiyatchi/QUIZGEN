@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 
 interface IndexCardProps {
-  title: string;
+  title: ReactNode;
   /** Sarlavha o'ngidagi son, masalan "412 savol" */
   aside?: ReactNode;
   /** Izoh, masalan "Tibbiyot, 318 marta yechilgan" */

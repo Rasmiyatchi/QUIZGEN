@@ -275,6 +275,19 @@ describe('F5 — HTTP', () => {
     assert.equal((await A('GET', '/api/me/dashboard')).json.mistakes, base + 1);
   });
 
+  test("kutubxona: yechilgan soniga tugallanmagan urinish kirmaydi, qidiruvda o', oʻ va o‘ bir xil", async () => {
+    const title = "f5belgi Soʻz o‘yini, qo'shma";
+    const quiz = await make(A, title, { visibility: 'public', category: 'Tibbiyot' });
+    const find = async (q: string) => (await GUEST('GET', `/api/library/public?q=${encodeURIComponent(q)}`)).json.quizzes.filter((x: any) => x.id === quiz.id);
+    for (const q of ["f5belgi so'z", 'f5belgi soʻz', 'f5belgi so‘z', "o'yini, qo’shma", 'qo`shma']) assert.equal((await find(q)).length, 1, q);
+    assert.equal((await find("f5belgi soz")).length, 0);
+
+    const run = (await B('POST', '/api/attempts', { quizId: quiz.id })).json.attempt;
+    assert.equal((await find('f5belgi'))[0].attempts_count, 0);
+    await B('POST', `/api/attempts/${run.id}/finish`, { answersGiven: [0, 1, 2, 3] });
+    assert.equal((await find('f5belgi'))[0].attempts_count, 1);
+  });
+
   test("kutubxona: fanlar soni, sahifalar, alifbo tartibi, saqlangan belgisi; muallif ID si chiqmaydi", async () => {
     const names = ['Zoologiya', 'Anatomiya', 'Botanika'];
     for (const n of names) await make(A, `f5kut ${n}`, { visibility: 'public', category: n === 'Botanika' ? 'Pedagogika' : 'Tibbiyot' });
