@@ -6,7 +6,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { startTestServer, demoLogin, adminLogin, api, type TestServer } from './helpers/server.ts';
-import { initDatabase, getDatabase, upsertUser, createQuiz, getQuiz, deleteQuiz, createAttempt, getAttempt, getUserAttempts, getQuizLeaderboard, getDashboard, currentStreak } from '../src/lib/db.ts';
+import { initDatabase, getDatabase, upsertUser, createQuiz, updateQuiz, getQuiz, getReviewQuestions, deleteQuiz, createAttempt, getAttempt, getUserAttempts, getQuizLeaderboard, getDashboard, currentStreak } from '../src/lib/db.ts';
 import { finalizeAttempt } from '../src/routes/attempts.ts';
 import { buildOrder } from '../src/lib/question-order.ts';
 import { openMistakes, countOpenMistakes, listOpenMistakes, backfillMistakes } from '../src/lib/mistakes.ts';
@@ -35,6 +35,32 @@ describe('F5 — chipta raqami va xatolar daftari (baza)', () => {
     assert.deepEqual([first, second, other].map((q) => q.ticket_no), [1, 2, 1]);
     assert.equal(deleteQuiz(first.id, a), true);
     assert.equal(mkQuiz(a, 'A3').ticket_no, 3);
+  });
+
+  test("muharrir: yangi savolning ID si takrorlanmaydi, xatoda eski savollar joyida qoladi, noaniq savol o'rni saqlanadi", () => {
+    const quiz = createQuiz({ user_id: newUser(), title: 'Muharrir', visibility: 'unlisted' } as any, [
+      ...qs(2, 'Aniq'), { question: 'Noaniq?', options: ['a', 'b'], correctAnswer: -1, needsReview: true, reviewReason: 'none', sourceText: 'Noaniq?' } as any, ...qs(1, 'Oxirgi'),
+    ]);
+    const ids = () => getQuiz(quiz.id)!.questions!.map((q) => q.id);
+    const [one, two, three] = getQuiz(quiz.id)!.questions!;
+    const fresh = qs(1, 'Yangi')[0] as any;
+
+    const added = updateQuiz(quiz.id, {}, [one, two, three, fresh])!;
+    assert.deepEqual([added.total_questions, added.questions!.slice(0, 3).map((q) => q.id)], [4, [one.id, two.id, three.id]]);
+    assert.equal(getReviewQuestions(quiz.id).find((q) => q.needsReview)!.position, 3);
+    // Birinchisi o'chirilib, oxiriga yana bittasi qo'shildi: raqam oldingisi bilan bir xil chiqib qolmasin
+    const again = updateQuiz(quiz.id, {}, [two, three, added.questions![3], fresh])!;
+    assert.deepEqual([again.questions!.length, new Set(ids()).size], [4, 4]);
+
+    // Boshqa testdagi savol ID si yuborilsa, u yangi savol deb olinadi
+    const foreign = mkQuiz(newUser(), 'Begona', 1).questions![0];
+    updateQuiz(quiz.id, {}, [two, { ...foreign, question: "O'zlashtirilgan?" }]);
+    assert.ok(!ids().includes(foreign.id));
+    assert.equal(getQuiz(foreign.quiz_id!)!.questions![0].question, foreign.question);
+
+    const before = ids();
+    assert.throws(() => updateQuiz(quiz.id, { title: 'Yarim' }, [two, { question: null } as any]));
+    assert.deepEqual([ids(), getQuiz(quiz.id)!.title], [before, 'Muharrir']);
   });
 
   test('013-migratsiya: eski testlarga yaratilgan tartibda raqam beradi, tugagan urinishlardan xatolarni tiklaydi', () => {

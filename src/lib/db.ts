@@ -415,53 +415,53 @@ export function getPublicQuizLinks(limit: number): Pick<QuizRecord, 'id' | 'slug
   `).all(limit) as any[];
 }
 
+/**
+ * Muharrirdan saqlash. Hammasi bitta tranzaksiyada: xato chiqsa, eski savollar joyida qoladi.
+ * Savol ID si o'zgarmaydi (natijalar, xatolar va kartochkalar shunga bog'langan). Shu testda yo'q ID yangi savol deb olinadi.
+ * Javobi noaniq savollar muharrirda ko'rinmaydi: ularga tegilmaydi va fayldagi o'rnida qoladi.
+ */
 export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?: QuestionRecord[]): QuizRecord | null {
-  const existing = getQuiz(id);
-  if (!existing) return null;
-
-
-  if (quizData.title || quizData.subject || quizData.time_limit_minutes !== undefined) {
+  if (!getQuiz(id)) return null;
+  const isPublic = quizData.is_public ?? null;
+  dbInstance.exec('BEGIN IMMEDIATE');
+  try {
     dbInstance.prepare(`
       UPDATE quizzes SET
         title = COALESCE(?, title),
         subject = COALESCE(?, subject),
         time_limit_minutes = COALESCE(?, time_limit_minutes),
         is_public = COALESCE(?, is_public),
-        visibility = CASE WHEN ? IS NULL THEN visibility WHEN ? = 1 THEN 'public' ELSE 'private' END,
-        total_questions = ?
+        visibility = CASE WHEN ? IS NULL THEN visibility WHEN ? = 1 THEN 'public' ELSE 'private' END
       WHERE id = ?
-    `).run(
-      quizData.title || null,
-      quizData.subject || null,
-      quizData.time_limit_minutes !== undefined ? quizData.time_limit_minutes : null,
-      quizData.is_public !== undefined ? quizData.is_public : null,
-      quizData.is_public !== undefined ? quizData.is_public : null,
-      quizData.is_public !== undefined ? quizData.is_public : null,
-      questions ? questions.length : existing.total_questions,
-      id
-    );
-  }
+    `).run(quizData.title || null, quizData.subject || null, quizData.time_limit_minutes ?? null, isPublic, isPublic, isPublic, id);
 
-  if (questions) {
-    // Javobi noaniq savollar muharrirda ko'rinmaydi, shuning uchun ularga tegilmaydi
-    dbInstance.prepare('DELETE FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0').run(id);
-    const insertQuestion = dbInstance.prepare(`
-      INSERT INTO questions (id, quiz_id, question_text, options, correct_answer, explanation, order_num)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    questions.forEach((q, idx) => {
-      insertQuestion.run(
-        q.id || `${id}_q${idx + 1}`,
-        id,
-        q.question,
-        JSON.stringify(q.options),
-        q.correctAnswer,
-        q.explanation || null,
-        idx
-      );
-    });
+    if (questions) {
+      const rows = dbInstance.prepare('SELECT id, needs_review FROM questions WHERE quiz_id = ? ORDER BY order_num ASC, rowid ASC').all(id) as any[];
+      const old = new Set<string>(rows.filter((r) => !r.needs_review).map((r) => r.id));
+      const update = dbInstance.prepare('UPDATE questions SET question_text = ?, options = ?, correct_answer = ?, explanation = ? WHERE id = ?');
+      const insert = dbInstance.prepare('INSERT INTO questions (question_text, options, correct_answer, explanation, id, quiz_id) VALUES (?, ?, ?, ?, ?, ?)');
+      const order = questions.map((q) => {
+        const values = [q.question, JSON.stringify(q.options), q.correctAnswer, q.explanation || null];
+        if (q.id && old.delete(q.id)) {
+          update.run(...values, q.id);
+          return q.id;
+        }
+        const newId = `${id}_${generateId()}`;
+        insert.run(...values, newId, id);
+        return newId;
+      });
+      const drop = dbInstance.prepare('DELETE FROM questions WHERE id = ?');
+      for (const gone of old) drop.run(gone);
+      rows.forEach((r, i) => { if (r.needs_review) order.splice(i, 0, r.id); });
+      const place = dbInstance.prepare('UPDATE questions SET order_num = ? WHERE id = ?');
+      order.forEach((questionId, i) => place.run(i, questionId));
+      dbInstance.prepare('UPDATE quizzes SET total_questions = ? WHERE id = ?').run(questions.length, id);
+    }
+    dbInstance.exec('COMMIT');
+  } catch (e) {
+    dbInstance.exec('ROLLBACK');
+    throw e;
   }
-
   return getQuiz(id);
 }
 
