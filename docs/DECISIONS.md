@@ -214,3 +214,21 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Yangilanish paytida** (2-3 soniya) sahifa ochgan odam o'zi yangilanadigan sahifani, API so'rovi 503 JSON ni ko'radi.
 - **Qanday sinaldi.** Ubuntu 24.04 konteyneri (systemd, 1 CPU, 1 GB), sertifikat Pebble'dan (Let's Encrypt'ning sinov serveri), Telegram o'rnida mahalliy soxta server. Tekshirildi: `setup.sh` ni qayta-qayta yurgizish, reliz, yiqiladigan va osilib qoladigan versiyadan qaytish, `rollback`, 60 MB bazaning zaxirasi va tiklanishi, qayta yonish, SIGTERM.
 - **Nima sinalmadi:** 2 GB swap yaratish (konteynerda bo'lmaydi), haqiqiy domen va Let's Encrypt, sertifikatning uzaytirilishi, `deploy.yml` (faqat `ci.yml` GitHub'da yurdi), haqiqiy Telegram kanaliga yuborish.
+
+## [DEC-024] v5/F4: dizayn poydevori
+- **Tartib.** TZ F4 ni F3 serverda tekshirilgandan keyin boshlashni aytadi. Egasi server sinovini keyinga qoldirib, F4 ni boshlashni aytdi (2026-12-24). F3 ning server sinovi ochiq turibdi.
+- **Chegara.** F4 da hamma sahifa yangi rang, shrift va skrollga o'tdi, joylashuvi deyarli o'zgarmadi. Ekranlarni PNG bo'yicha qayta chizish F5 da, `src/tma/` F6 da, bot matnidagi emoji F7 da.
+- **Tokenlar** `src/index.css` da, manba `docs/design/tokens.css`. Komponentlarda hex ham, Tailwind palitrasi ham yo'q, buni `m14-design` tekshiradi. Papka ranglari (`src/lib/folder-colors.ts`) bundan mustasno: ular bazada saqlanadigan foydalanuvchi tanlovi.
+- **Qo'shilgan token** `red-solid` (`#c8372d`): qorong'i mavzuda oq matn `red-line` ustida o'qilmasdi (kontrast 3.2).
+- **Qorong'i mavzu** saytda yoqilmaydi, faqat Mini App va `/ui` da. Mini App ranglari Telegram'dan olinadi. Eski Telegram ba'zi ranglarni yubormaydi, qorong'ida ularning zaxirasi ham qorong'i mavzudan olinadi.
+- **Pastki menyu** yozuvi 12px (prototipdagidek). Qolgan joyda eng kichik matn 14px.
+- **Shriftlar** `@fontsource-variable` dan, alohida woff2 fayl bo'lib beriladi: CSS ichiga yozilsa, brauzer kerak bo'lmagan alifbolarni ham yuklab olardi. Kirill qismi faqat kirill matn chiqqanda yuklanadi.
+- **`motion` paketi olib tashlandi:** hech qayerda ishlatilmasdi.
+- **Bundle.** Hisob Vite manifestidan olinadi (`scripts/check-bundle.ts`, eski `bundle-size.mjs` o'rniga): kirish fayli, landing va ular import qiladigan bo'laklar. Chegara 110 KB JS, 20 KB CSS. Oshsa CI to'xtaydi.
+- **Eskirgan sahifa fayli.** Yangi versiya chiqqanda ochiq turgan sahifa eski faylni so'rashi mumkin. `lazyPage` saytni bir marta o'zi yangilaydi (daqiqada bittadan ko'p emas), bo'lmasa "Sahifa yuklanmadi" ekrani chiqadi.
+- **`/ui`** faqat `npm run dev` da ochiladi (`/ui?theme=dark` qorong'i mavzu). Production bundle'da yo'qligini `m14-design` tekshiradi.
+- **`src/jsx.d.ts`.** `@types/react` o'rnatilmagan, shuning uchun `key` va `children` turlari shu faylda e'lon qilingan. Yangi paket qo'shilmadi.
+- **Topilgan xatolar.** Ommaviy test reytingi serverdan kelmaydigan maydonlarni o'qirdi: o'rin o'rnida "#undefined" chiqib, ism ko'rinmasdi. `/.vite/manifest.json` tashqariga berilardi (ichida faqat fayl nomlari), `spa.ts` da yopildi. Baland oynalar past ekranda kesilib qolardi, endi ichida suriladi.
+- **O'zgargan test** (talab ataylab o'zgargan): `m7-client` mavzu testi `data-tg-scheme` va qotirilgan `#0c121e` sarlavha rangini kutardi. V5 `data-theme` va Telegram mavzusining o'z rangini talab qiladi. Bu belgilar faqat Telegram ichida (`initData` bor bo'lsa) qo'yiladi, shuning uchun test namunasiga `initData` qo'shildi. Qolgan tekshiruvlari o'zgarmadi.
+- **F5 ga qoldi.** Eski ekranlardagi 44px dan kichik tugmalar (kutubxona kartasi, muharrir, admin, pastki havolalar): joylashuv bilan birga o'zgaradi. Yangi komponentlar va menyularda hammasi 44px dan katta.
+- **Qanday sinaldi.** Chrome'da 19 sahifa 360, 390, 768 va 1440 px da, oynalar va holatlar ikkala mavzuda: yon toshish, kontrast, emoji, konsol xatolari. Klaviatura, fokus, skrollni eslab qolish va eskirgan fayl alohida tekshirildi. Haqiqiy telefon va haqiqiy Telegram ichida ko'rilmadi.

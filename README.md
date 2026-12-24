@@ -148,6 +148,7 @@ npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
 | `m8-admin-v2`, `m9-release` | admin v2, E2E to'liq tsikl, zaxira |
 | `m12-ai-cost` | Gemini so'rovi, `ai_usage`, kunlik budjet (parallel ham), fayl keshi, admin xarajat hisoboti |
 | `m13-deploy` | tungi zaxira (tiklash bilan), kanalga yuborish, server kodi tashqariga chiqmasligi, `deploy/` sozlamalari |
+| `m14-design` | eski uslub va emoji qaytmasligi, sahifalar alohida yuklanishi, `/ui` productionga kirmasligi, bundle hisobi |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |
