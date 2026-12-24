@@ -1,7 +1,8 @@
 /**
  * F0.1 / F0.2 — Production'da frontend (dist/) ni berish.
  *  - esbuild bundle `dist/server.js` ichida `__dirname` allaqachon `dist/` (DEC-018).
- *  - Server bundle'lari (`server.js`, `extract.worker.js`) dist/ ichida turadi — ular statik sifatida BERILMAYDI.
+ *  - Server bundle'lari (`server.js`, `extract.worker.js`, `nightly-backup.js`) dist/ ichida turadi — ular statik sifatida BERILMAYDI.
+ *    Sayt fayllari faqat /assets/ da, shuning uchun dist/ ildizidagi har qanday .js yopiq.
  *  - Mavjud bo'lmagan `/assets/*` 404 qaytaradi (HTML ni JS deb yuklab, oq ekran bo'lmasligi uchun).
  *  - `/api/*` hech qachon SPA'ga tushmaydi (bu marshrutlar oldinroq JSON 404 bilan yopiladi).
  *  - Sarlavha va OG teglarini server har sahifaga moslab qo'yadi (src/lib/seo.ts).
@@ -15,7 +16,12 @@ export function resolveDistPath(dirname: string): string {
   return path.basename(dirname) === 'dist' ? dirname : path.join(dirname, 'dist');
 }
 
-const SERVER_FILE_RE = /^\/(server|extract\.worker)\.(c|m)?js(\.map)?$/i;
+/** express.static manzilni o'zi ochadi (%2e, //, /x/../): tekshiruv ham ochilgan manzilda bo'lishi shart. */
+function isServerFile(reqPath: string): boolean {
+  let p: string;
+  try { p = decodeURIComponent(reqPath); } catch { return false; } // buzuq manzilga express.static 400 beradi
+  return /^\/+[^/]+\.[cm]?js(\.map)?$/i.test(path.posix.normalize(p.replace(/\\/g, '/')));
+}
 
 export function mountSpa(app: express.Express, distPath: string): void {
   const indexFile = path.join(distPath, 'index.html');
@@ -26,7 +32,7 @@ export function mountSpa(app: express.Express, distPath: string): void {
     res.type('html').send(injectMeta(template, req.path));
   };
 
-  app.use((req, res, next) => (SERVER_FILE_RE.test(req.path) ? sendIndex(req, res) : next()));
+  app.use((req, res, next) => (isServerFile(req.path) ? sendIndex(req, res) : next()));
   app.use(express.static(distPath, {
     index: false,
     setHeaders(res, filePath) {

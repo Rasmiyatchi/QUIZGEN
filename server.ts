@@ -19,7 +19,6 @@
 
 import express from 'express';
 import 'dotenv/config';
-import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
@@ -1938,6 +1937,8 @@ async function startServer() {
   if (env.NODE_ENV === 'test') {
     // Avtomatik testlarda faqat API (Vite ishga tushirilmaydi)
   } else if (isDev) {
+    // Vite faqat ishlab chiqishda kerak: productionda o'rnatilmaydi va xotira olmaydi
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
