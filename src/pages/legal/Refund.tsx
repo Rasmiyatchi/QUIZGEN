@@ -21,7 +21,7 @@ export default function Refund() {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">To'lovni Qaytarish Siyosati</h1>
-                <p className="text-xs text-slate-400">7 kunlik to'lov kafolati va qaytarish shartlari</p>
+                <p className="text-xs text-slate-400">To'lovni qaytarish shartlari va tartibi</p>
               </div>
             </div>
             <p className="text-[11px] text-slate-400 mt-2">So'nggi yangilanish: 2026-yil 16-noyabr</p>
@@ -30,10 +30,10 @@ export default function Refund() {
           <section className="space-y-3">
             <h2 className="text-base font-black text-white flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-              1. 7 Kunlik Kafolat
+              1. Qachon qaytariladi
             </h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Biz QUIZGEN sifatiga to'liq ishonamiz. Agar siz obunani sotib olganingizdan so'ng servis texnik nosozlik sababli ishlamasa yoki e'lon qilingan asosiy imkoniyatlar ishlamasa, to'lov amalga oshirilgan kundan boshlab 7 (yetti) kalendar kuni ichida arizangizga asosan to'langan summa 100% miqdorda to'liq qaytariladi.
+              Xizmat yoki tarifda ko'rsatilgan asosiy imkoniyat texnik nosozlik sababli ishlamasa, to'lov qilingan kundan boshlab 7 (yetti) kalendar kuni ichida ariza bering. Ariza tasdiqlansa, to'langan summa to'liq qaytariladi.
             </p>
           </section>
 
@@ -68,7 +68,7 @@ export default function Refund() {
           <div className="pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
             <div className="flex items-center gap-2 text-emerald-400 font-bold">
               <CheckCircle2 className="w-4 h-4" />
-              <span>100% Xavfsiz to'lov va kafolat</span>
+              <span>Texnik nosozlikda, 7 kun ichida</span>
             </div>
             <div className="flex items-center gap-4 font-bold">
               <Link to="/oferta" className="hover:text-white transition-colors">Ommaviy oferta</Link>

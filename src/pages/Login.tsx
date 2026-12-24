@@ -8,6 +8,7 @@ import {
   ArrowRight, RefreshCw, Smartphone, KeyRound, ExternalLink, Zap
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { resolveNext } from '../lib/return-to';
 
 // S3: Demo faqat dev muhitida ko'rsatiladi (import.meta.env.DEV — Vite)
 const IS_DEV = import.meta.env.DEV;
@@ -16,6 +17,8 @@ export default function Login() {
   const toast = useToast();
   const { t } = useI18n();
   const { user, loginWithTelegramWidget, loginWithTelegramUser, loginDemo } = useAuth();
+  // Mehmon qayerdan kelgan bo'lsa, kirgach o'sha yerga qaytadi
+  const [next] = useState(() => resolveNext(window.location.search, window.location.hash));
   const [botUsername, setBotUsername] = useState('');
   const [botReady, setBotReady] = useState(true);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
@@ -130,7 +133,7 @@ export default function Login() {
 
   useEffect(() => stopPolling, []);
 
-  if (user) return <Navigate to="/" />;
+  if (user) return <Navigate to={next} replace />;
 
   return (
     <div className="flex flex-col min-h-screen text-slate-100 mesh-gradient-bg relative overflow-hidden">
@@ -181,12 +184,12 @@ export default function Login() {
          <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight text-white mb-6 leading-[1.1] max-w-3xl">
            HEMIS Testlarini <br />
            <span className="animated-gradient-text">
-             0 soniyada interaktiv testga
-           </span> aylantiring
+             imtihon ko'rinishida
+           </span> yeching
          </h1>
          
          <p className="text-sm sm:text-base md:text-lg text-slate-300 mb-10 max-w-xl mx-auto font-medium leading-relaxed">
-           OTM test hujjatlarini (Word, .docx) <strong>mutlaqo bepul va 0 AI xarajat bilan</strong> testga aylantiring. Yodlash kartochkalari bilan sessiyaga 100% tayyorlaning.
+           O'qituvchi bergan HEMIS faylini yuklang (.docx, .txt, .pdf). Fayl yuklash va test yechish bepul.
          </p>
 
          {/* Strict Telegram Login Block */}
@@ -220,7 +223,7 @@ export default function Login() {
 
            <p className="text-[11px] text-slate-400 font-semibold flex items-center gap-1.5">
              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-             Parol shart emas, Telegram orqali 100% xavfsiz
+             Parol kerak emas: kirishni Telegram'da o'zingiz tasdiqlaysiz
            </p>
          </div>
 

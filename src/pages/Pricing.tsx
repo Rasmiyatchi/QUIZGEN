@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { loginPath } from '../lib/return-to';
 
 interface PlanDetail {
   id: 'start' | 'pro' | 'master';
@@ -27,7 +28,7 @@ const PAYMENT_METHODS: PaymentMethod[] = ['click', 'payme', 'manual', 'demo'];
 export default function Pricing() {
   const { user, subscription, refreshSubscription, authFetch } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [plans, setPlans] = useState<Record<string, PlanDetail>>({});
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState<PlanDetail | null>(null);
@@ -36,7 +37,8 @@ export default function Pricing() {
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('click');
-  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  /** Mehmon tanlagan tarif: kirgandan keyin shu tarif to'lovi ochiladi */
+  const [loginForPlan, setLoginForPlan] = useState<PlanDetail | null>(null);
 
   // M3: To'lov tizimlari va chek yuklash holati
   const [paymentConfig, setPaymentConfig] = useState<any>(null);
@@ -82,7 +84,7 @@ export default function Pricing() {
 
   const handleSelectPlan = async (plan: PlanDetail) => {
     if (!user) {
-      setShowLoginPrompt(true);
+      setLoginForPlan(plan);
       return;
     }
 
@@ -101,14 +103,21 @@ export default function Pricing() {
         })
       });
       const data = await res.json();
-      if (data.order) {
-        setOrder(data.order);
-      }
+      if (data.order) setOrder(data.order);
+      else setPaymentError(data.error || "Buyurtma yaratib bo'lmadi. Qayta urinib ko'ring.");
     } catch (err: any) {
       console.error("Buyurtma yaratish xatosi:", err);
       setPaymentError(err.message || "Buyurtma yaratishda xatolik");
     }
   };
+
+  // Kirib qaytgan mehmon: /pricing?plan=pro. Parametr darhol olib tashlanadi, sahifa yangilansa buyurtma takrorlanmaydi.
+  useEffect(() => {
+    const wanted = searchParams.get('plan');
+    if (!user || !wanted || loadingPlans) return;
+    setSearchParams({}, { replace: true });
+    if (plans[wanted]) handleSelectPlan(plans[wanted]);
+  }, [user, loadingPlans, searchParams]);
 
   const handleConfirmPayment = async () => {
     if (!order?.id) return;
@@ -199,12 +208,11 @@ export default function Pricing() {
           </div>
 
           <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight text-white mb-4 leading-tight">
-            Sessiyani a'lo baholarga <br />
-            <span className="animated-gradient-text">birinchi urinishdayoq yoping</span>
+            Tarifni tanlang
           </h1>
 
           <p className="text-sm sm:text-base md:text-lg text-slate-300 max-w-2xl mx-auto font-medium">
-            HEMIS testlarini soniyalarda tahlil qiling, Google Gemini AI orqali erkin konspektlardan test tuzing va 3D Flashcardlarda imtihonga 100% tayyorlaning.
+            HEMIS fayl yuklash va test yechish bepul. Tarif konspektdan AI test tuzish, kartochkalar va muharrir uchun kerak.
           </p>
         </div>
 
@@ -230,7 +238,7 @@ export default function Pricing() {
 
             <div className="flex items-center gap-3 text-xs font-semibold text-slate-300">
               <span className="bg-white/10 px-3 py-1.5 rounded-xl border border-white/10">
-                Bugungi AI limit: <strong>{subscription.ai_tests_remaining} / {subscription.daily_ai_limit === 99999 ? 'Cheksiz' : subscription.daily_ai_limit} ta</strong>
+                Bugungi AI limit: <strong>{subscription.ai_tests_remaining} / {subscription.daily_ai_limit} ta</strong>
               </span>
             </div>
           </div>
@@ -364,24 +372,24 @@ export default function Pricing() {
               <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400 mb-3">
                 <Zap className="w-6 h-6" />
               </div>
-              <h4 className="text-sm font-black text-white mb-1">0 AI Xarajat</h4>
-              <p className="text-xs text-slate-400">OTM HEMIS test fayllari doimo 100% bepul tahlil qilinadi.</p>
+              <h4 className="text-sm font-black text-white mb-1">HEMIS bepul</h4>
+              <p className="text-xs text-slate-400">HEMIS test fayli AI limitini sarflamaydi.</p>
             </div>
 
             <div className="flex flex-col items-center">
               <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-3">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <h4 className="text-sm font-black text-white mb-1">Xavfsiz To'lov</h4>
-              <p className="text-xs text-slate-400">Click, Payme va rasmiy Telegram to'lovlari orqali 100% himoyalangan.</p>
+              <h4 className="text-sm font-black text-white mb-1">Pulni qaytarish</h4>
+              <p className="text-xs text-slate-400">Texnik nosozlik bo'lsa, to'lovdan keyin 7 kun ichida ariza bering. <Link to="/refund" className="underline hover:text-white">Shartlar</Link></p>
             </div>
 
             <div className="flex flex-col items-center">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mb-3">
                 <RefreshCw className="w-6 h-6" />
               </div>
-              <h4 className="text-sm font-black text-white mb-1">Avtomatik Faollashuv</h4>
-              <p className="text-xs text-slate-400">To'lovdan so'ng darhol hisobingiz barcha imkoniyatlarga ochiladi.</p>
+              <h4 className="text-sm font-black text-white mb-1">Faollashuv</h4>
+              <p className="text-xs text-slate-400">Onlayn to'lovda tarif o'zi ochiladi. Karta orqali to'lovda chekni administrator tekshiradi.</p>
             </div>
           </div>
         </div>
@@ -405,7 +413,7 @@ export default function Pricing() {
       </div>
 
       {/* Login Prompt Modal (Rule 8: no alert) */}
-      {showLoginPrompt && (
+      {loginForPlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
           <div className="glass-card rounded-[2.5rem] p-7 max-w-sm w-full shadow-2xl border border-blue-500/30 text-center animate-in zoom-in-95 duration-200">
             <div className="w-14 h-14 rounded-3xl bg-blue-500/20 border border-blue-500/40 text-blue-400 flex items-center justify-center mx-auto mb-4">
@@ -413,17 +421,17 @@ export default function Pricing() {
             </div>
             <h3 className="font-black text-white text-lg mb-2">Telegram orqali kiring</h3>
             <p className="text-xs text-slate-300 leading-relaxed mb-6 font-medium">
-              Obunani faollashtirish va profilingizga biriktirish uchun avval Telegram orqali tizimga kirishingiz lozim.
+              Tarif hisobingizga yozilishi uchun avval kiring. Keyin {loginForPlan.name} to'loviga qaytasiz.
             </p>
             <div className="flex gap-2.5">
               <button 
-                onClick={() => setShowLoginPrompt(false)}
+                onClick={() => setLoginForPlan(null)}
                 className="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-slate-300"
               >
                 Bekor qilish
               </button>
               <button 
-                onClick={() => navigate('/login')}
+                onClick={() => navigate(loginPath(`/pricing?plan=${loginForPlan.id}`))}
                 className="flex-1 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-blue-500/25"
               >
                 Kirish sahifasi
@@ -459,7 +467,7 @@ export default function Pricing() {
                 </div>
                 <h4 className="text-2xl font-black text-white mb-2">To'lovingiz Qabul Qilindi! 🎉</h4>
                 <p className="text-xs text-slate-300 mb-6 font-medium">
-                  <strong>{selectedPlan.name}</strong> tarifi <strong>{selectedPlan.durationDays} kunga</strong> muvaffaqiyatli faollashtirildi. Endi siz uchun barcha imkoniyatlar to'liq ochiq!
+                  <strong>{selectedPlan.name}</strong> tarifi <strong>{selectedPlan.durationDays} kunga</strong> faollashtirildi.
                 </p>
                 <button
                   onClick={() => setSelectedPlan(null)}
@@ -659,9 +667,6 @@ export default function Pricing() {
                   )}
                 </button>
 
-                <p className="text-[10px] text-center text-slate-400 mt-4">
-                  🔒 To'lovlar 256-bit shifrlangan va xavfsiz amalga oshiriladi
-                </p>
               </div>
             )}
 

@@ -3,6 +3,8 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useMaxUploadMb } from '../lib/upload-limit';
 import Landing from './Landing';
+import AddToLibrary from '../components/AddToLibrary';
+import { mergeDraft } from '../../shared/draft';
 import { 
   UploadCloud, Loader2, FileCheck2, XCircle, ArrowRight, FileText, 
   Layers, BookOpen, ArrowLeft, Info, Sparkles, Cpu, Send, Edit3, 
@@ -101,7 +103,9 @@ export default function Home() {
         const response = await authFetch('/api/generate-quiz', { method: 'POST', body: formData });
         data = await response.json().catch(() => ({ error: "Faylni o'qib bo'lmadi. Boshqa fayl tanlang." }));
         if (!response.ok) throw new Error(data.error || "Test yaratishda xatolik yuz berdi");
-        if (!Array.isArray(data.questions) || data.questions.length === 0) throw new Error("Hujjatdan test savollari topilmadi.");
+        // Javobi noaniq savollar ham saqlanadi, egasi keyin belgilaydi
+        data.questions = mergeDraft(data.questions || [], data.review);
+        if (data.questions.length === 0) throw new Error("Hujjatdan test savollari topilmadi.");
         parsedRef.current = { file, data };
       }
 
@@ -124,7 +128,7 @@ export default function Home() {
       await new Promise(r => setTimeout(r, 300)); 
 
       setGeneratedQuizId(saved.quiz.id);
-      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, questions: data.questions });
+      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, total: saved.quiz.total_questions, review: saved.quiz.review_count || 0, visibility: saved.quiz.visibility });
 
     } catch (err: any) {
       clearInterval(progressInterval);
@@ -159,15 +163,20 @@ export default function Home() {
             </div>
 
             <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 px-4 py-1.5 rounded-full border border-emerald-500/30 mb-4 inline-block">
-              {generatedQuizMeta.source === 'hemis' ? "⚡ HEMIS Tahlil (0 AI Sarfi)" : "✨ Gemini 2.5 Flash"}
+              {generatedQuizMeta.source === 'hemis' ? "HEMIS fayl" : "AI yordamida"}
             </span>
 
             <h2 className="text-2xl md:text-3xl font-black text-white mb-3">{generatedQuizMeta.title}</h2>
             <p className="text-sm text-slate-300 font-medium mb-8 max-w-md mx-auto">
-              Jami <strong className="text-emerald-400 font-extrabold">{generatedQuizMeta.questions.length} ta savol</strong> muvaffaqiyatli tahlil qilindi va doimiy bazaga saqlandi.
+              Testda <strong className="text-emerald-400 font-extrabold">{generatedQuizMeta.total} ta savol</strong> bor.
             </p>
+            {generatedQuizMeta.review > 0 && (
+              <Link to={`/create?review=${generatedQuizId}`} className="block mb-8 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                {generatedQuizMeta.review} ta savolda to'g'ri javob aniqlanmadi, ular testda chiqmaydi. <span className="font-bold underline">Javobini belgilash</span>
+              </Link>
+            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {generatedQuizMeta.total > 0 && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <button
                 onClick={() => navigate(`/quiz/${generatedQuizId}`)}
                 className="py-4 px-5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-blue-600/30 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-95"
@@ -188,7 +197,12 @@ export default function Home() {
               >
                 <Layers className="w-4 h-4 text-emerald-400" /> Kartochkalar
               </button>
-            </div>
+            </div>}
+            {generatedQuizMeta.total > 0 && (
+              <div className="mt-6">
+                <AddToLibrary quizId={generatedQuizId} visibility={generatedQuizMeta.visibility} onChange={(v) => setGeneratedQuizMeta((m: any) => ({ ...m, visibility: v }))} />
+              </div>
+            )}
           </div>
         ) : (
           <div>
@@ -200,7 +214,7 @@ export default function Home() {
                 Test Hujjatini Yuklang
               </h1>
               <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-                Word (.docx), PDF yoki TXT testlaringizni tashlang. HEMIS testlari soniyaning yuzdan bir ulushida testga aylanadi.
+                Word (.docx), PDF yoki TXT testlaringizni tashlang.
               </p>
             </div>
 
@@ -335,7 +349,7 @@ export default function Home() {
         <div className="mb-6">
           <h1 className="text-3xl font-black text-white mb-2">HEMIS Test Standartlari</h1>
           <p className="text-slate-400 text-xs sm:text-sm">
-            Quyidagi formatdagi fayllar <strong>0 AI xarajati bilan, mutlaqo tekinga</strong> testga aylanadi:
+            Quyidagi formatdagi fayllar AI limitini sarflamasdan testga aylanadi:
           </p>
         </div>
 
@@ -401,7 +415,7 @@ Javob: B`}</pre>
            <span className="animated-gradient-text">zabt etamiz?</span>
          </h1>
          <p className="text-slate-400 mt-2 text-xs sm:text-sm font-medium">
-           HEMIS testlarini soniyada interaktiv testga aylantiring yoki kartochkalar bilan yodlang.
+           HEMIS faylini test qilib yeching yoki kartochkalar bilan yodlang.
          </p>
        </header>
        
@@ -424,11 +438,11 @@ Javob: B`}</pre>
             <div className="relative z-10">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-[10px] uppercase tracking-widest font-black backdrop-blur-md mb-4 border border-white/25">
                  <Sparkles className="w-3 h-3 text-white" />
-                 0 AI Sarfi • 100% Bepul
+                 HEMIS fayl bepul
               </span>
               <h2 className="text-3xl md:text-4xl font-black mb-3 tracking-tight">Hujjatdan Test Tuzish</h2>
               <p className="text-blue-100 max-w-md font-medium text-xs sm:text-sm leading-relaxed mb-6">
-                HEMIS formatidagi Word (.docx), PDF yoki TXT faylingizni yuklang. Tizim bir zumda tayyor test oynasini ochadi.
+                HEMIS formatidagi Word (.docx), PDF yoki TXT faylingizni yuklang va uni test qilib yeching.
               </p>
 
               <div className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white text-slate-900 font-extrabold text-xs uppercase tracking-wider shadow-lg group-hover:shadow-white/20 transition-all">
@@ -500,7 +514,7 @@ Javob: B`}</pre>
             <div>
                <h4 className="font-extrabold text-white text-sm mb-1">Telegram Bot</h4>
                <p className="text-xs text-slate-400 font-medium leading-relaxed">
-                 @quizgenrobot ga fayl yuborib bir zumda test oching.
+                 @quizgenrobot ga fayl yuborib test oching.
                </p>
             </div>
          </a>

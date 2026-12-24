@@ -27,8 +27,10 @@ import { I18nProvider, useI18n } from './lib/i18n';
 import { ToastProvider } from './components/Toast';
 import { Sparkles, Layers, History as HistoryIcon, LayoutGrid, Flame, Crown, BookOpen, PlusCircle, User } from 'lucide-react';
 import { cn } from './lib/utils';
+import { loginPath } from './lib/return-to';
+import { startParamToPath } from '../shared/start-param';
 
-/** Mini App ulashish havolasi: t.me/<bot>?startapp=<slug> → /q/<slug> (faqat bir marta, bosh sahifada). */
+/** Mini App havolasi: t.me/<bot>?startapp=q_<slug> | quiz_<id> | review_<id> (faqat bir marta, bosh sahifada). */
 function StartParamRedirect() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -36,9 +38,10 @@ function StartParamRedirect() {
     try {
       const param: string | undefined = (window as any).Telegram?.WebApp?.initDataUnsafe?.start_param;
       const done = sessionStorage.getItem('startParamHandled');
-      if (param && !done && location.pathname === '/' && /^[\w-]{3,100}$/.test(param)) {
+      const path = startParamToPath(param);
+      if (path && !done && location.pathname === '/') {
         sessionStorage.setItem('startParamHandled', '1');
-        navigate(`/q/${param}`, { replace: true });
+        navigate(path, { replace: true });
       }
     } catch {
       /* sessionStorage mavjud emas — e'tiborsiz */
@@ -61,6 +64,7 @@ function TmaChrome() {
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) {
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center bg-[#090d16] text-white">
@@ -74,7 +78,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" />;
+  if (!user) return <Navigate to={loginPath(location.pathname + location.search)} replace />;
   return <>{children}</>;
 }
 
@@ -162,9 +166,9 @@ export default function App() {
                    <Route path="/flashcards/:quizId" element={<ProtectedRoute><Flashcards /></ProtectedRoute>} />
                    <Route path="/result/:resultId" element={<ProtectedRoute><Result /></ProtectedRoute>} />
                    <Route path="/history" element={<ProtectedRoute><History /></ProtectedRoute>} />
-                   <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
+                   <Route path="/library" element={<Library />} />
                    <Route path="/q/:slug" element={<PublicQuiz />} />
-                   <Route path="/pricing" element={<ProtectedRoute><Pricing /></ProtectedRoute>} />
+                   <Route path="/pricing" element={<Pricing />} />
                    <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
                    {/* Ochiq huquqiy sahifalar */}
                    <Route path="/oferta" element={<Terms />} />

@@ -80,7 +80,7 @@ export default function Terms() {
           <section className="space-y-3">
             <h2 className="text-base font-black text-white flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-              4. To'lovni Qaytarish va Kafolat
+              4. To'lovni Qaytarish
             </h2>
             <p className="text-xs text-slate-300 leading-relaxed">
               4.1. Agar platforma jiddiy texnik nosozlik tufayli o'z vazifasini bajara olmasa, foydalanuvchi to'lov qilingan kundan boshlab 7 (yetti) kalendar kuni ichida mablag'ni qaytarishni so'rashga haqlidir. Batafsil shartlar «Qaytarish siyosati» sahifasida bayon etilgan.

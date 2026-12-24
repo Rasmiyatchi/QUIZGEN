@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useMaxUploadMb } from '../lib/upload-limit';
 import { useI18n } from '../lib/i18n';
@@ -8,6 +8,8 @@ import { useTelegramMainButton } from '../lib/tma-hooks';
 import { triggerHaptic } from '../lib/telegram-tma';
 import { FileText, ClipboardPaste, Sparkles, PenLine, Loader2, Plus, Trash2, Check, ArrowRight, ArrowLeft, Link2, Send, UploadCloud } from 'lucide-react';
 import { cn } from '../lib/utils';
+import AddToLibrary from '../components/AddToLibrary';
+import { mergeDraft, type DraftQuestion } from '../../shared/draft';
 
 /**
  * /create — ustа (bot bilan bir xil oqim): Manba → Tekshirish → Sozlamalar → Nashr.
@@ -17,13 +19,111 @@ type Step = 'source' | 'review' | 'settings' | 'done';
 type Method = 'file' | 'text' | 'ai' | 'manual';
 type Visibility = 'private' | 'unlisted' | 'public';
 
-interface Q { question: string; options: string[]; correctAnswer: number; explanation?: string }
+/** correctAnswer = -1: javob hali belgilanmagan */
+type Q = DraftQuestion;
+const isOpen = (q: Q) => !!q.needsReview && q.correctAnswer < 0;
 interface Report { totalFound: number; validQuestions: number; needsReviewCount: number; warnings: string[] }
 
 const blankQ = (): Q => ({ question: '', options: ['', '', '', ''], correctAnswer: 0 });
 const STEPS: Step[] = ['source', 'review', 'settings', 'done'];
 
 export default function CreateQuiz() {
+  const [params] = useSearchParams();
+  const reviewId = params.get('review');
+  return reviewId ? <AnswerReview key={reviewId} quizId={reviewId} /> : <CreateWizard />;
+}
+
+/** Fayldagi noaniqlik sababi va asl matni */
+function ReviewNote({ reason, source }: { reason?: 'none' | 'multiple'; source?: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+      <span className="font-bold">{t(`create.review.${reason || 'none'}`)}</span>
+      {source && (
+        <details className="mt-1 text-slate-300">
+          <summary className="cursor-pointer text-slate-400">{t('create.review.source')}</summary>
+          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px]">{source}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** /create?review=<testId>: saqlangan testdagi javobi noaniq savollar. Har bir javob darhol saqlanadi. */
+function AnswerReview({ quizId }: { quizId: string; key?: React.Key }) {
+  const { authFetch } = useAuth();
+  const { t } = useI18n();
+  const toast = useToast();
+  const [quiz, setQuiz] = useState<any>(null);
+  const [items, setItems] = useState<{ id: string; question: string; options: string[]; reviewReason?: 'none' | 'multiple'; sourceText?: string }[]>([]);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    authFetch(`/api/quizzes/${quizId}/review`)
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || t('common.error'));
+        if (alive) { setQuiz(d.quiz); setItems(d.questions); }
+      })
+      .catch((e) => alive && setError(e.message));
+    return () => { alive = false; };
+  }, [quizId]);
+
+  const mark = async (questionId: string, correctAnswer: number) => {
+    setSaving(questionId);
+    try {
+      const r = await authFetch(`/api/quizzes/${quizId}/questions/${questionId}/answer`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correctAnswer }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || t('common.error'));
+      setAnswers((a) => ({ ...a, [questionId]: correctAnswer }));
+      setQuiz((q: any) => ({ ...q, total_questions: d.total_questions }));
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const left = items.filter((q) => answers[q.id] === undefined).length;
+
+  return (
+    <div className="max-w-3xl mx-auto w-full px-4 pt-4 pb-28 space-y-4">
+      <h1 className="text-2xl font-black text-white">{t('create.review.title')}</h1>
+      {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
+      {!quiz && !error && <Loader2 className="w-6 h-6 animate-spin text-slate-400" aria-label={t('common.loading')} />}
+      {quiz && (
+        <>
+          <p className="text-sm text-slate-300">{quiz.title} · {t('common.questions', { n: quiz.total_questions })}</p>
+          <p className="text-xs font-bold text-amber-300" role="status">{left > 0 ? t('create.review.left', { n: left }) : t('create.review.empty')}</p>
+          {items.map((q, i) => (
+            <div key={q.id} className="glass-card rounded-[2rem] p-5 sm:p-6 border border-white/10">
+              <span className="text-[10px] font-black uppercase text-blue-400">{i + 1} / {items.length}</span>
+              <p className="text-sm font-bold text-white my-2 whitespace-pre-wrap">{q.question}</p>
+              <ReviewNote reason={q.reviewReason} source={q.sourceText} />
+              <div className="space-y-2">
+                {q.options.map((o, k) => (
+                  <button key={k} onClick={() => mark(q.id, k)} disabled={saving === q.id} aria-pressed={answers[q.id] === k} className={cn('w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-sm disabled:opacity-60', answers[q.id] === k ? 'bg-emerald-500/10 border-emerald-500/40 text-white' : 'border-white/10 hover:border-white/25 text-slate-200')}>
+                    <span className={cn('w-7 h-7 rounded-lg text-xs font-black shrink-0 flex items-center justify-center', answers[q.id] === k ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400')}>{String.fromCharCode(65 + k)}</span>
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            {quiz.total_questions > 0 && <Link to={`/quiz/${quiz.id}`} className="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider">{t('create.open')}</Link>}
+            <Link to="/library?tab=mine" className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-200 font-black text-xs uppercase tracking-wider">{t('nav.library')}</Link>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CreateWizard() {
   const { authFetch } = useAuth();
   const maxMb = useMaxUploadMb();
   const { t } = useI18n();
@@ -43,7 +143,7 @@ export default function CreateQuiz() {
   const [category, setCategory] = useState('Umumiy');
   const [categories, setCategories] = useState<string[]>(['Umumiy']);
   const [time, setTime] = useState(0);
-  const [visibility, setVisibility] = useState<Visibility>('private');
+  const [visibility, setVisibility] = useState<Visibility>('unlisted');
   const [created, setCreated] = useState<any>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -71,7 +171,7 @@ export default function CreateQuiz() {
         const res = await authFetch('/api/drafts/text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || t('common.error'));
-        return gotoReview(d.questions, d.report);
+        return gotoReview(mergeDraft(d.questions, d.review), d.report);
       }
 
       if (method === 'file') {
@@ -81,7 +181,7 @@ export default function CreateQuiz() {
         const res = await authFetch('/api/drafts/file', { method: 'POST', body: fd });
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || t('common.error'));
-        return gotoReview(d.questions, d.report, d.suggestedTitle);
+        return gotoReview(mergeDraft(d.questions, d.review), d.report, d.suggestedTitle);
       }
 
       // AI: fon vazifasi + polling
@@ -119,7 +219,8 @@ export default function CreateQuiz() {
     setQuestions((qs) => qs.map((q, k) => {
       if (k !== i || q.options.length <= 2) return q;
       const options = q.options.filter((_, m) => m !== o);
-      const correctAnswer = q.correctAnswer === o ? 0 : q.correctAnswer > o ? q.correctAnswer - 1 : q.correctAnswer;
+      // To'g'ri variant o'chirilsa, javob qaytadan belgilanadi: birinchi variant jimgina tanlanmaydi
+      const correctAnswer = q.correctAnswer === o ? -1 : q.correctAnswer > o ? q.correctAnswer - 1 : q.correctAnswer;
       return { ...q, options, correctAnswer };
     }));
 
@@ -127,11 +228,13 @@ export default function CreateQuiz() {
     () => questions.map((q) => {
       const opts = q.options.map((o) => o.trim());
       const keep = opts.map((o, i) => (o ? i : -1)).filter((i) => i >= 0);
-      return { question: q.question.trim(), options: keep.map((i) => opts[i]), correctAnswer: keep.indexOf(q.correctAnswer), explanation: q.explanation };
+      const base = { question: q.question.trim(), options: keep.map((i) => opts[i]), correctAnswer: keep.indexOf(q.correctAnswer), explanation: q.explanation };
+      return isOpen(q) ? { ...base, needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText?.slice(0, 4000) } : base;
     }),
     [questions]
   );
-  const firstInvalid = cleaned.findIndex((q) => !q.question || q.options.length < 2 || q.correctAnswer < 0);
+  const openCount = questions.filter(isOpen).length;
+  const firstInvalid = cleaned.findIndex((q) => !q.question || q.options.length < 2 || (q.correctAnswer < 0 && !('needsReview' in q)));
 
   const toSettings = () => {
     if (cleaned.length === 0) return toast.error(t('create.noQuestions'));
@@ -165,10 +268,13 @@ export default function CreateQuiz() {
   const copy = async () => { try { await navigator.clipboard.writeText(shareUrl); toast.success(t('common.copied')); } catch { toast.info(shareUrl); } };
 
   // Telegram Mini App: pastdagi asosiy tugma joriy bosqichning amalini bajaradi
+  const answerable = (created?.total_questions || 0) > 0;
+  const reviewPath = `/create?review=${created?.id}`;
   const main = step === 'source' ? { text: t('create.parse'), fn: readSource, ok: !busy }
     : step === 'review' ? { text: t('common.next'), fn: toSettings, ok: true }
     : step === 'settings' ? { text: t('common.publish'), fn: publish, ok: !busy }
-    : { text: t('create.open'), fn: () => navigate(`/quiz/${created?.id}`), ok: true };
+    : answerable ? { text: t('create.open'), fn: () => navigate(`/quiz/${created?.id}`), ok: true }
+    : { text: t('create.review.title'), fn: () => navigate(reviewPath), ok: true };
   useTelegramMainButton({ text: main.text, visible: true, disabled: !main.ok, loading: busy, onClick: main.fn });
 
   const card = 'glass-card rounded-[2rem] p-5 sm:p-6 border border-white/10';
@@ -236,19 +342,20 @@ export default function CreateQuiz() {
           {report && (
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-xs space-y-1" role="status">
               <div className="font-black text-emerald-300">{t('create.report.read', { n: report.validQuestions })}</div>
-              {report.needsReviewCount > 0 && <div className="font-bold text-amber-300">{t('create.report.skipped', { n: report.needsReviewCount })}</div>}
+              {report.needsReviewCount > 0 && <div className="font-bold text-amber-300">{t('create.report.unsure', { n: report.needsReviewCount })}</div>}
               {report.warnings.slice(0, 5).map((w, i) => <div key={i} className="text-slate-400">• {w}</div>)}
             </div>
           )}
           <p className="text-xs text-slate-400">{t('create.review.hint')}</p>
 
           {questions.map((q, i) => (
-            <div key={i} className={cn(card, firstInvalid === i && 'border-amber-500/50')}>
+            <div key={i} className={cn(card, (firstInvalid === i || isOpen(q)) && 'border-amber-500/50')}>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase text-blue-400">{i + 1} / {questions.length}</span>
                 <button onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))} aria-label={t('common.remove')} className="text-red-400 hover:text-red-300 p-1"><Trash2 className="w-4 h-4" /></button>
               </div>
               <textarea value={q.question} onChange={(e) => updateQ(i, { question: e.target.value })} rows={2} className={cn(inputCls, 'mb-3 resize-none')} aria-label={`${i + 1}-savol`} />
+              {isOpen(q) && <ReviewNote reason={q.reviewReason} source={q.sourceText} />}
               <div className="space-y-2">
                 {q.options.map((o, k) => (
                   <div key={k} className={cn('flex items-center gap-2 p-1.5 rounded-xl border', q.correctAnswer === k ? 'bg-emerald-500/10 border-emerald-500/40' : 'border-white/10')}>
@@ -263,6 +370,8 @@ export default function CreateQuiz() {
           ))}
 
           <button onClick={() => setQuestions((qs) => [...qs, blankQ()])} className="w-full py-3 border-2 border-dashed border-white/20 hover:border-blue-500/50 rounded-2xl text-xs font-black text-slate-300 hover:text-white flex items-center justify-center gap-2"><Plus className="w-4 h-4" /> {t('create.addQuestion')}</button>
+
+          {openCount > 0 && <p className="text-xs text-amber-300" role="status">{t('create.review.later', { n: openCount })}</p>}
 
           <div className="flex gap-2">
             <button onClick={() => setStep('source')} className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-2"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
@@ -321,13 +430,15 @@ export default function CreateQuiz() {
               <button onClick={copy} className="font-black text-blue-400 shrink-0">{t('common.copy')}</button>
             </div>
           ) : <p className="text-xs text-slate-500">{t('vis.private')}</p>}
+          {created.review_count > 0 && <Link to={reviewPath} className="block text-sm font-bold text-amber-300 underline">{t('create.review.fix', { n: created.review_count })}</Link>}
           <div className="flex flex-wrap gap-2 justify-center">
-            <button onClick={() => navigate(`/quiz/${created.id}`)} className="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider">{t('create.open')}</button>
+            {answerable && <button onClick={() => navigate(`/quiz/${created.id}`)} className="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider">{t('create.open')}</button>}
             {created.visibility !== 'private' && (
               <a href={`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(created.title)}`} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2"><Send className="w-4 h-4" /> {t('create.openChat')}</a>
             )}
             <Link to="/library" className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-200 font-black text-xs uppercase tracking-wider">{t('nav.library')}</Link>
           </div>
+          {answerable && <AddToLibrary quizId={created.id} visibility={created.visibility} onChange={(v) => setCreated((c: any) => ({ ...c, visibility: v }))} />}
         </div>
       )}
     </div>

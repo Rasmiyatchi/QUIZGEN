@@ -21,7 +21,7 @@ export default function Privacy() {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Maxfiylik Siyosati</h1>
-                <p className="text-xs text-slate-400">Shaxsiy ma'lumotlarni himoya qilish va xavfsizlik kafolati</p>
+                <p className="text-xs text-slate-400">Shaxsiy ma'lumotlarni himoya qilish tartibi</p>
               </div>
             </div>
             <p className="text-[11px] text-slate-400 mt-2">So'nggi yangilanish: 2026-yil 16-noyabr</p>

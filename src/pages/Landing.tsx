@@ -7,27 +7,29 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
+import { usePlans } from '../lib/plans';
 
 export default function Landing() {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const { t, lang, setLang } = useI18n();
+  const plans = usePlans();
 
   const faqs = [
     {
       q: "QUIZGEN qanday fayllarni qo'llab-quvvatlaydi?",
-      a: "QUIZGEN HEMIS tizimidagi barcha Word (.docx) va matn (.txt, .pdf) fayllarini to'liq taniydi. Ham '++++ / ====' simvollari, ham '1. ... A) B) C) ... Javob: A)' formatidagi testlarni soniyalarda testga aylantiradi."
+      a: "Word (.docx), matn (.txt) va PDF. Ikki shablon o'qiladi: '++++ / ====' belgilari va '1. Savol A) B) C) Javob: A'. To'g'ri javobi belgilanmagan savolni sizdan so'raymiz."
     },
     {
       q: "Test yaratish pullikmi?",
-      a: "Yo'q! HEMIS Word va matn fayllarini yuklab testga aylantirish, imtihon topshirish va natijalarni ko'rish 100% mutlaqo BEPUL. AI orqali mavzudan test yaratish, 3D Flashcardlar va Test Muharriri uchun arzon qulay tariflar mavjud."
+      a: "HEMIS faylidan test yaratish, uni yechish va natijani ko'rish bepul. AI test ham bor, kunlik soni tarifga bog'liq. Kartochkalar va muharrir pullik tarifda."
     },
     {
       q: "Telegram bot va sayt bir-biriga bog'langanmi?",
-      a: "Ha! Siz saytga ham, botga ham bitta Telegram akkauntingiz orqali kirasiz. Botga yuborgan faylingiz saytda ham darhol ko'rinadi, barcha urinishlar, statistika va obunalar ikkala tomonda avtomatik sinxronlashadi."
+      a: "Ha. Saytga ham, botga ham bitta Telegram akkaunt bilan kirasiz. Testlar, natijalar va obuna ikkalasida bir xil."
     },
     {
       q: "To'lov qanday usullarda amalga oshiriladi?",
-      a: "Click, Payme orqali bir zumda onlayn yoki istalgan bank kartasi (Uzcard / Humo) orqali to'lov qilib chek yuklash mumkin. 7 kun ichida to'lovni 100% qaytarib olish kafolati mavjud."
+      a: "Ishlab turgan to'lov usullari tarif tanlaganda ko'rinadi. Texnik nosozlik sababli xizmat ishlamasa, to'lovdan keyin 7 kun ichida pulni qaytarishni so'rashingiz mumkin."
     }
   ];
 
@@ -146,7 +148,7 @@ export default function Landing() {
             Nega aynan QUIZGEN?
           </h2>
           <p className="text-xs sm:text-sm text-slate-400">
-            Talabalar va o'qituvchilar uchun yaratilgan eng mukammal ta'lim ekotizimi
+            Imtihondan oldin testni oxirigacha yechib chiqish uchun
           </p>
         </div>
 
@@ -155,9 +157,9 @@ export default function Landing() {
             <div className="p-3 rounded-2xl bg-blue-600/20 text-blue-400 w-fit">
               <Zap className="w-5 h-5" />
             </div>
-            <h4 className="font-extrabold text-white text-sm">HEMIS: 100% Bepul</h4>
+            <h4 className="font-extrabold text-white text-sm">HEMIS fayl bepul</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Word va matn fayllardan cheksiz miqdorda test yaratish mutlaqo bepul.
+              Word, PDF va matn fayldan test yaratish AI limitini sarflamaydi.
             </p>
           </div>
 
@@ -167,7 +169,7 @@ export default function Landing() {
             </div>
             <h4 className="font-extrabold text-white text-sm">Gemini AI Generatsiya</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Istalgan mavzu yoki darslik konspektidan soniyalarda sifatli testlar tuzadi.
+              Mavzu yoki konspektdan test tuzadi. Savollarni saqlashdan oldin tekshirib olasiz.
             </p>
           </div>
 
@@ -193,67 +195,35 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Tariflar qisqacha ko'rinishi */}
-      <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 text-center space-y-6">
-        <div className="space-y-2">
-          <span className="text-xs font-black uppercase tracking-wider text-blue-400">Arzon va Qulay</span>
-          <h2 className="text-2xl sm:text-3xl font-black text-white">Har bir talaba uchun mos tarif</h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left">
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl flex flex-col justify-between">
-            <div>
-              <span className="text-xs font-extrabold text-slate-400">🥉 7 kunlik</span>
-              <h3 className="text-lg font-black text-white mt-1">Talaba Start</h3>
-              <div className="text-2xl font-black text-white my-3">7 999 so'm</div>
-              <ul className="text-xs text-slate-400 space-y-2">
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Cheksiz HEMIS yuklash</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Kuniga 10 ta AI test</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Natijalar tahlili</li>
-              </ul>
-            </div>
-            <Link to="/pricing" className="mt-6 py-2 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-white text-center text-xs font-bold border border-white/10 transition-all">
-              Tanlash
-            </Link>
+      {/* Tariflar: narx va imkoniyatlar tarif jadvalidan */}
+      {plans.length > 0 && (
+        <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 text-center space-y-6">
+          <div className="space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-black text-white">Tariflar</h2>
+            <p className="text-xs sm:text-sm text-slate-400">HEMIS fayl yuklash va test yechish bepul. Tarif qo'shimcha imkoniyatlar uchun.</p>
           </div>
 
-          <div className="p-6 rounded-3xl bg-gradient-to-b from-blue-900/40 to-slate-900/70 border border-blue-500/50 backdrop-blur-xl flex flex-col justify-between relative shadow-xl shadow-blue-500/10">
-            <span className="absolute -top-3 right-4 px-3 py-0.5 rounded-full bg-blue-500 text-white font-black text-[10px] uppercase tracking-wider">
-              Eng ommabop
-            </span>
-            <div>
-              <span className="text-xs font-extrabold text-blue-300">🥈 30 kunlik (1 oy)</span>
-              <h3 className="text-lg font-black text-white mt-1">Sessiya Pro</h3>
-              <div className="text-2xl font-black text-white my-3">29 999 so'm</div>
-              <ul className="text-xs text-slate-300 space-y-2">
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Cheksiz HEMIS + 50 AI test/kun</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> 3D Flip Flashcardlar</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Test Muharriri (Editor)</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Xatolar ustida qayta ishlash</li>
-              </ul>
-            </div>
-            <Link to="/pricing" className="mt-6 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-center text-xs font-black shadow-md shadow-blue-600/30 transition-all">
-              Pro ga o'tish
-            </Link>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left">
+            {plans.map((plan) => (
+              <div key={plan.id} className={cn('p-6 rounded-3xl bg-slate-900/60 border flex flex-col justify-between', plan.popular ? 'border-blue-500/50' : 'border-white/10')}>
+                <div>
+                  <span className="text-xs font-extrabold text-slate-400">{plan.durationDays} kun</span>
+                  <h3 className="text-lg font-black text-white mt-1">{plan.name}</h3>
+                  <div className="text-2xl font-black text-white my-3">{plan.priceFormatted}</div>
+                  <ul className="text-xs text-slate-400 space-y-2">
+                    {plan.features.map((f) => (
+                      <li key={f} className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400" /> {f}</li>
+                    ))}
+                  </ul>
+                </div>
+                <Link to="/pricing" className={cn('mt-6 py-2 px-4 rounded-xl text-white text-center text-xs font-bold transition-all', plan.popular ? 'bg-blue-600 hover:bg-blue-500' : 'bg-white/5 hover:bg-white/10 border border-white/10')}>
+                  Tanlash
+                </Link>
+              </div>
+            ))}
           </div>
-
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl flex flex-col justify-between">
-            <div>
-              <span className="text-xs font-extrabold text-amber-400">🥇 90 kunlik (Semestr)</span>
-              <h3 className="text-lg font-black text-white mt-1">Grand Master</h3>
-              <div className="text-2xl font-black text-white my-3">59 900 so'm</div>
-              <ul className="text-xs text-slate-400 space-y-2">
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> CHEKSIZ AI testlar</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Barcha eksport formatlari</li>
-                <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Ochiq guruh havolalari</li>
-              </ul>
-            </div>
-            <Link to="/pricing" className="mt-6 py-2 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-white text-center text-xs font-bold border border-white/10 transition-all">
-              Tanlash
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* FAQ Akordeoni */}
       <section className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">

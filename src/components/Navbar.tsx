@@ -1,15 +1,35 @@
 import React from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { LogOut, Flame, Sparkles, Send, ShieldCheck, Zap, Crown, BookOpen, PlusCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
+import { loginPath } from '../lib/return-to';
+
+/** Kirmagan odam ko'radigan sahifalar. Bosh sahifaning o'z sarlavhasi bor. */
+const GUEST_PAGES = /^\/(library|pricing|q\/)/;
+
+function GuestNavbar({ next }: { next: string }) {
+  const { t } = useI18n();
+  const link = 'px-3 py-1.5 rounded-full text-xs font-bold text-slate-300 hover:text-white';
+  return (
+    <header className="h-16 flex items-center justify-between gap-2 px-4 sm:px-8 z-40 sticky top-0 bg-slate-950 border-b border-white/10">
+      <Link to="/" className="font-black text-white tracking-tight">QUIZGEN</Link>
+      <nav className="flex items-center gap-1">
+        <Link to="/library" className={link}>{t('nav.library')}</Link>
+        <Link to="/pricing" className={link}>{t('nav.pricing')}</Link>
+        <Link to={loginPath(next)} className="px-4 py-2 rounded-full text-xs font-black bg-blue-600 hover:bg-blue-500 text-white">{t('landing.login')}</Link>
+      </nav>
+    </header>
+  );
+}
 
 export default function Navbar() {
-  const { user, subscription, logout } = useAuth();
+  const { user, loading, subscription, logout } = useAuth();
   const { lang, setLang, t } = useI18n();
+  const location = useLocation();
 
-  if (!user) return null;
+  if (!user) return !loading && GUEST_PAGES.test(location.pathname) ? <GuestNavbar next={location.pathname + location.search} /> : null;
 
   const isPro = subscription?.is_active;
   const planName = subscription?.plan === 'master' ? 'Grand Master' : subscription?.plan === 'pro' ? 'Sessiya Pro' : subscription?.plan === 'start' ? 'Talaba Start' : null;

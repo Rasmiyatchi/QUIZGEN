@@ -43,9 +43,9 @@ export function Paywall({
   const defaultDescriptions: Record<string, string> = {
     editor: "Savollarni tahrirlash, qo'shish va HEMIS shablonida yuklab olish uchun Sessiya Pro tarifi talab etiladi.",
     flashcards: "Savollarni 3D interaktiv yodlash kartochkalariga aylantirish Sessiya Pro tarifida mavjud.",
-    export_formats: "Word (.docx), Excel (.xlsx) va PDF formatlarida yuklab olish Grand Master tarifida mavjud.",
+    export_formats: "Testni fayl qilib yuklab olish pullik tarifda ochiq.",
     wrong_only: "Faqat xato javob berilgan savollarni qayta ishlash pullik tariflarda ochiq.",
-    priority: "AI serverlarida 1-o'rindagi tezlik va 24/7 yordam Grand Master tarifida ochiq."
+    priority: "Bu imkoniyat pullik tarifda ochiq."
   };
 
   return (
@@ -96,7 +96,7 @@ export function Paywall({
               }}
               className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/25 flex items-center justify-center gap-2 mb-3 transition-all hover:scale-[1.02] active:scale-95"
             >
-              <span>Tariflarni Ko'rish (7 999 so'mdan)</span>
+              <span>Tariflarni ko'rish</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 

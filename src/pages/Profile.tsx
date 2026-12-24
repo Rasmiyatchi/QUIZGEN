@@ -36,6 +36,8 @@ export default function Profile() {
   if (!user) return null;
 
   const isPro = subscription?.is_active;
+  // Kartochkalar va muharrir Start tarifida yopiq (entitlements.ts)
+  const hasStudyTools = !!isPro && (subscription?.plan === 'pro' || subscription?.plan === 'master');
   const planName = subscription?.plan === 'master' ? 'Grand Master' : subscription?.plan === 'pro' ? 'Sessiya Pro' : subscription?.plan === 'start' ? 'Talaba Start' : 'Oddiy (Bepul)';
   const daysLeft = subscription?.days_left || 0;
 
@@ -192,24 +194,24 @@ export default function Profile() {
         <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
             <span className="text-slate-400">HEMIS Word/TXT yuklash:</span>
-            <span className="font-bold text-emerald-400">Cheksiz (100% Bepul)</span>
+            <span className="font-bold text-emerald-400">Bepul</span>
           </div>
           <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
             <span className="text-slate-400">Kunlik AI test kvotasi:</span>
             <span className="font-bold text-blue-400">
-              {subscription?.ai_today || 0} ta ishlatildi
+              {subscription?.ai_tests_today || 0} ta ishlatildi
             </span>
           </div>
           <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
             <span className="text-slate-400">3D Flip Flashcardlar:</span>
-            <span className={cn("font-bold", isPro ? "text-emerald-400" : "text-slate-500")}>
-              {isPro ? "Ochiq ✅" : "Pro tarifda 🔒"}
+            <span className={cn("font-bold", hasStudyTools ? "text-emerald-400" : "text-slate-500")}>
+              {hasStudyTools ? "Ochiq" : "Pro tarifda"}
             </span>
           </div>
           <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
             <span className="text-slate-400">Test Muharriri (Editor):</span>
-            <span className={cn("font-bold", isPro ? "text-emerald-400" : "text-slate-500")}>
-              {isPro ? "Ochiq ✅" : "Pro tarifda 🔒"}
+            <span className={cn("font-bold", hasStudyTools ? "text-emerald-400" : "text-slate-500")}>
+              {hasStudyTools ? "Ochiq" : "Pro tarifda"}
             </span>
           </div>
         </div>

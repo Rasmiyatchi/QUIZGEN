@@ -19,6 +19,8 @@ const ORDER_STATUS: Record<string, string> = {
   refunded: 'Qaytarilgan',
 };
 
+const BROADCAST_STATUS: Record<string, string> = { sending: 'Yuborilmoqda', completed: 'Tugadi', interrupted: "To'xtagan" };
+
 type AdminTab = 'dashboard' | 'users' | 'moderation' | 'broadcast' | 'promos' | 'subscriptions' | 'orders' | 'plans' | 'audit';
 
 export default function Admin() {
@@ -109,6 +111,14 @@ export default function Admin() {
     if (activeTab === 'orders') loadOrders();
     if (activeTab === 'audit') loadAuditLogs();
   }, [activeTab, isAdmin]);
+
+  // Xabarnoma fonda ketadi: tugaguncha tarix yangilanib turadi
+  const sendingNow = broadcastsHistory.some((b) => b.status === 'sending');
+  useEffect(() => {
+    if (activeTab !== 'broadcast' || !sendingNow) return;
+    const timer = setInterval(loadBroadcasts, 3000);
+    return () => clearInterval(timer);
+  }, [activeTab, sendingNow]);
 
   const loadStats = async () => {
     setLoadingStats(true);
@@ -356,7 +366,7 @@ export default function Admin() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setActionSuccessMsg(`Xabarnoma yuborildi! Jami ${data.sentCount} ta foydalanuvchiga navbatga qo'yildi.`);
+        setActionSuccessMsg(`Yuborish boshlandi: ${data.broadcast.total_count} ta foydalanuvchi. Natijasi tarixda yangilanib turadi.`);
         setBroadcastMessage('');
         loadBroadcasts();
       } else {
@@ -914,8 +924,8 @@ export default function Admin() {
                         <span>{new Date(b.created_at).toLocaleDateString()}</span>
                       </div>
                       <p className="text-xs text-white font-medium line-clamp-2">{b.message}</p>
-                      <span className="text-[10px] text-emerald-400 font-bold block">
-                        ✅ Yetkazildi: {b.sent_count} ta
+                      <span className="text-[10px] text-slate-300 font-bold block">
+                        {BROADCAST_STATUS[b.status] || b.status}. Yetdi: {b.sent_count} / {b.total_count}{b.failed_count ? `, yetmadi: ${b.failed_count}` : ''}
                       </span>
                     </div>
                   ))}

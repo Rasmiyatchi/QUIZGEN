@@ -186,14 +186,14 @@ export default function Editor() {
           </h2>
 
           <p className="text-sm text-slate-300 leading-relaxed mb-8 max-w-md mx-auto font-medium">
-            Test savollarini tahrirlash, yangi savol qo'shish va qayta HEMIS shablonida yuklab olish imkoniyati <strong>Sessiya Pro</strong> va <strong>Grand Master</strong> tariflarida to'liq ochiq.
+            Test savollarini tahrirlash, yangi savol qo'shish va qayta HEMIS shablonida yuklab olish imkoniyati <strong>Sessiya Pro</strong> va <strong>Grand Master</strong> tariflarida ochiq.
           </p>
 
           <button
             onClick={() => navigate('/pricing')}
             className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/25 flex items-center justify-center gap-2 mb-4 transition-all hover:scale-[1.02] active:scale-95"
           >
-            <span>Tariflarni ko'rish (29 999 so'mdan)</span>
+            <span>Tariflarni ko'rish</span>
             <ArrowRight className="w-4 h-4" />
           </button>
 
@@ -284,7 +284,7 @@ export default function Editor() {
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1.5">Vaqt chegarasi (daqiqa, 0 = cheksiz)</label>
+            <label className="text-xs font-bold text-slate-400 block mb-1.5">Vaqt chegarasi (daqiqa, 0 = cheklanmagan)</label>
             <input 
               type="number" 
               min={0}

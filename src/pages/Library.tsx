@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { 
   Search, BookOpen, Bookmark, BookmarkCheck, GitFork, Share2, 
   Flag, PlayCircle, Layers, FolderPlus, Folder, Trash2, 
@@ -8,6 +8,7 @@ import {
   Copy, ExternalLink, Filter, TrendingUp, Clock, Compass
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { loginPath } from '../lib/return-to';
 
 export interface LibraryQuiz {
   id: string;
@@ -27,6 +28,8 @@ export interface LibraryQuiz {
   folder_id?: string;
   folder_name?: string;
   is_saved?: boolean;
+  /** Javobi hali belgilanmagan savollar (faqat o'z testlarida) */
+  review_count?: number;
   score?: number;
   percentage?: number;
   completed_at?: string;
@@ -70,12 +73,28 @@ function recentQuizzes(inProgress: any[], completed: any[]): LibraryQuiz[] {
   return [...byQuiz.values()];
 }
 
-export default function Library() {
-  const { user, authFetch } = useAuth();
-  const navigate = useNavigate();
+type LibraryTab = 'public' | 'mine' | 'saved' | 'recent';
 
-  // Tab: 'public' | 'mine' | 'saved' | 'recent'
-  const [activeTab, setActiveTab] = useState<'public' | 'mine' | 'saved' | 'recent'>('public');
+export default function Library() {
+  const { user, loading: authLoading, authFetch } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  // Mehmon faqat ommaviy testlarni ko'radi. Boshqa bo'lim yoki saqlash so'ralsa, kirib shu joyga qaytadi.
+  const [wantedTab, setWantedTab] = useState<LibraryTab>(() => {
+    const tab = searchParams.get('tab') as LibraryTab;
+    return ['mine', 'saved', 'recent'].includes(tab) ? tab : 'public';
+  });
+  const activeTab: LibraryTab = user ? wantedTab : 'public';
+  const setActiveTab = (tab: LibraryTab) => {
+    if (!user && tab !== 'public') navigate(loginPath(`/library?tab=${tab}`));
+    else setWantedTab(tab);
+  };
+  const needLogin = (): boolean => {
+    if (user) return false;
+    navigate(loginPath('/library'));
+    return true;
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Barchasi');
   const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'questions'>('popular');
@@ -111,11 +130,12 @@ export default function Library() {
 
   // Yuklash
   useEffect(() => {
-    loadData();
-  }, [activeTab, selectedCategory, sortBy, selectedFolderId]);
+    if (!authLoading) loadData();
+  }, [activeTab, selectedCategory, sortBy, selectedFolderId, authLoading, user?.uid]);
 
   // Qidiruv uchun debounce
   useEffect(() => {
+    if (authLoading) return;
     const timer = setTimeout(() => {
       loadData();
     }, 300);
@@ -202,7 +222,7 @@ export default function Library() {
       }
 
       // Saqlangan testlar ro'yxatini belgilab olish
-      if (activeTab !== 'saved') {
+      if (user && activeTab !== 'saved') {
         try {
           const sRes = await authFetch('/api/library/saved');
           if (sRes.ok) {
@@ -222,6 +242,7 @@ export default function Library() {
 
   // Saqlash yoki olib tashlash
   async function toggleSaveQuiz(quiz: LibraryQuiz) {
+    if (needLogin()) return;
     const isCurrentlySaved = savedQuizIds.has(quiz.id);
     try {
       if (isCurrentlySaved) {
@@ -256,6 +277,7 @@ export default function Library() {
 
   // Nusxa olish (Fork)
   async function handleForkQuiz(quiz: LibraryQuiz) {
+    if (needLogin()) return;
     try {
       const res = await authFetch(`/api/quizzes/${quiz.id}/fork`, { method: 'POST' });
       const data = await res.json();
@@ -271,6 +293,20 @@ export default function Library() {
       }
     } catch (err: any) {
       showToast("Server xatosi", 'error');
+    }
+  }
+
+  // O'z testini kutubxonaga qo'shish yoki undan olish (havolasi ishlayveradi)
+  async function toggleInLibrary(quiz: LibraryQuiz) {
+    const visibility = quiz.visibility === 'public' ? 'unlisted' : 'public';
+    try {
+      const res = await authFetch(`/api/quizzes/${quiz.id}/settings`, { method: 'PATCH', body: JSON.stringify({ visibility }) });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || "O'zgartirib bo'lmadi", 'error');
+      setQuizzes((prev) => prev.map((q) => (q.id === quiz.id ? { ...q, visibility } : q)));
+      showToast(visibility === 'public' ? "Test kutubxonaga qo'shildi" : "Test kutubxonadan olindi, havolasi ishlaydi", 'success');
+    } catch {
+      showToast("Server bilan aloqa uzildi", 'error');
     }
   }
 
@@ -381,7 +417,7 @@ export default function Library() {
                 </span>
               </h1>
               <p className="text-xs sm:text-sm text-slate-400">
-                Minglab talabalar va o'qituvchilar tomonidan tayyorlangan testlar bazasi
+                Talabalar qo'shgan testlar. Fan yoki mavzu bo'yicha qidiring.
               </p>
             </div>
           </div>
@@ -663,6 +699,17 @@ export default function Library() {
                     </span>
                   </div>
 
+                  {activeTab === 'mine' && Boolean(quiz.review_count) && (
+                    <Link to={`/create?review=${quiz.id}`} className="mt-2.5 block p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-300 hover:text-amber-200">
+                      {quiz.review_count} ta savolning javobini belgilang
+                    </Link>
+                  )}
+                  {activeTab === 'mine' && Boolean(quiz.total_questions) && (
+                    <button onClick={() => toggleInLibrary(quiz)} className="mt-2.5 w-full p-2 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-300 hover:text-white">
+                      {quiz.visibility === 'public' ? 'Kutubxonadan olish' : "Kutubxonaga qo'shish"}
+                    </button>
+                  )}
+
                   {/* Agar recent bo'lsa oxirgi ball */}
                   {quiz.percentage !== undefined && (
                     <div className="mt-2.5 p-2 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between text-xs font-bold">
@@ -728,7 +775,7 @@ export default function Library() {
                   </button>
 
                   <button
-                    onClick={() => setReportModalQuiz(quiz)}
+                    onClick={() => { if (!needLogin()) setReportModalQuiz(quiz); }}
                     className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-red-500/30 text-slate-500 hover:text-red-400 transition-all"
                     title="Shikoyat qilish"
                   >
