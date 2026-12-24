@@ -9,13 +9,14 @@
  *  - Taymer tugaganda javoblar yo'qolmaydi: grace davrida kelgan oxirgi javoblar ham hisobga olinadi,
  *    undan keyin esa serverda oraliq saqlangan javoblar bilan baholanadi.
  */
-import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.ts';
 import { validateBody } from '../lib/validate.ts';
 import { canViewQuiz, isAdminActor } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
+import { requireFeature } from '../lib/entitlements.ts';
+import { buildOrder, publicQuestion, resolveOrder, type QuestionOrder } from '../lib/question-order.ts';
 import {
   getQuiz,
   getAttempt,
@@ -24,7 +25,6 @@ import {
   getActiveAttempt,
   updateAttemptAnswers,
   finishAttempt,
-  saveAttempt,
   updateUserGamification,
   abandonActiveAttempts,
   type AttemptRecord,
@@ -43,37 +43,54 @@ export interface GradeResult {
   answers: number[];
 }
 
-/** Berilgan javoblarni serverdagi haqiqiy javoblar bilan solishtiradi. order[i] — i-savolning test ichidagi indeksi. */
-export function gradeAnswers(quiz: QuizRecord, order: number[] | undefined, given: (number | null | undefined)[]): GradeResult {
-  const questions = quiz.questions || [];
-  const idxList = order && order.length ? order : questions.map((_, i) => i);
+/** Berilgan javoblarni baholaydi. given[i] — talaba ko'rgan i-savol va variant (resolveOrder tartibi). */
+export function gradeAnswers(quiz: QuizRecord, order: QuestionOrder | undefined, given: (number | null | undefined)[]): GradeResult {
   let score = 0;
+  let total = 0;
   const wrong: any[] = [];
   const answers: number[] = [];
-  idxList.forEach((qi, i) => {
-    const q = questions[qi];
+  resolveOrder(quiz.questions || [], order).forEach(({ index, question, options, correct }, i) => {
     const raw = given[i];
-    const choice = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < (q?.options.length ?? 0) ? raw : -1;
+    const choice = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < options.length ? raw : -1;
     answers.push(choice);
-    if (!q) return;
-    if (choice === q.correctAnswer) score++;
+    if (!question) return; // urinish paytida o'chirilgan savol talabaga xato hisoblanmaydi
+    total++;
+    if (choice === correct) score++;
     else {
       wrong.push({
-        index: qi,
-        question: q.question,
-        options: q.options,
+        index,
+        question_id: question.id,
+        question: question.question,
+        options,
         userAnswer: choice,
-        correctAnswer: q.correctAnswer,
-        explanation: q.explanation,
+        correctAnswer: correct,
+        explanation: question.explanation,
       });
     }
   });
-  const total = idxList.length;
   return { score, total, percentage: total > 0 ? Math.round((score / total) * 100) : 0, wrong, answers };
 }
 
-function hideAnswers(q: any, i: number) {
-  return { id: q.id, quiz_id: q.quiz_id, question: q.question, options: q.options, order_num: i };
+/** question_order klientga chiqmaydi: perm asl variant tartibini, ko'p fayllarda esa u to'g'ri javobni oshkor qiladi. */
+export function publicAttempt(attempt: AttemptRecord): Omit<AttemptRecord, 'question_order'> {
+  const { question_order: _hidden, ...rest } = attempt;
+  return rest;
+}
+
+/** O'rganish rejimida javob berilgan savollar natijasi (sahifa yangilansa ham ko'rinib turishi uchun). */
+function studyFeedback(attempt: AttemptRecord, quiz: QuizRecord) {
+  if (attempt.mode !== 'study') return undefined;
+  const out: Record<number, ReturnType<typeof feedbackFor>> = {};
+  resolveOrder(quiz.questions || [], attempt.question_order).forEach((a, i) => {
+    const given = attempt.answers_given[i];
+    if (a.question && typeof given === 'number' && given >= 0) out[i] = feedbackFor(a, given);
+  });
+  return out;
+}
+
+function feedbackFor(a: ReturnType<typeof resolveOrder>[number], chosen: number) {
+  const isCorrect = a.correct === chosen;
+  return { isCorrect, correctAnswer: a.correct, explanation: a.question?.explanation || (isCorrect ? "To'g'ri javob!" : "Noto'g'ri javob.") };
 }
 
 const createSchema = z.object({
@@ -81,9 +98,8 @@ const createSchema = z.object({
   mode: z.enum(['exam', 'study', 'retry_wrong']).optional(),
   retryWrongFromAttemptId: z.string().max(100).optional(),
   shuffle: z.boolean().optional(),
-  // Eski format: offline fallback uchun to'liq javoblar bilan bir yo'la yakunlash
-  answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(2000).optional(),
-  timeSpentSeconds: z.number().int().min(0).max(86400).optional(),
+  /** Tugallanmagan urinish o'rniga yangisini boshlash (rejim almashtirilganda) */
+  restart: z.boolean().optional(),
 });
 
 const answersSchema = z.object({
@@ -143,16 +159,7 @@ export function finalizeAttempt(
         `${g.percentage >= 60 ? '🎉 Ajoyib natija!' : "📚 Xatolar ustida ishlab, qayta urinib ko'ring."}`
     ).catch(() => {});
   }
-  return { attempt: completed, wrong_questions: g.wrong, gamification, grade: g };
-}
-
-function shuffled<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+  return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };
 }
 
 export function createAttemptsRouter(opts: { botToken: string }): Router {
@@ -192,9 +199,8 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         return res.json({ success: true, hasActive: false, expiredAttempt: result?.attempt, message: 'Avvalgi urinish vaqti tugagan va saqlangan javoblar bilan baholandi.' });
       }
 
-      const order = active.question_order && active.question_order.length ? active.question_order : (quiz.questions || []).map((_, i) => i);
-      const questions = order.map((qi, i) => hideAnswers(quiz.questions![qi], i));
-      res.json({ success: true, hasActive: true, attempt: active, questions });
+      const questions = resolveOrder(quiz.questions || [], active.question_order).map(publicQuestion);
+      res.json({ success: true, hasActive: true, attempt: publicAttempt(active), questions, feedback: studyFeedback(active, quiz) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -212,29 +218,8 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       const all = quiz.questions || [];
       if (all.length === 0) return res.status(400).json({ error: "Testda savollar mavjud emas." });
 
-      // Eski format: darhol yakunlangan urinish sifatida saqlash (faqat egasi nomiga, server baholaydi)
-      if (body.answersGiven) {
-        const g = gradeAnswers(quiz, undefined, body.answersGiven);
-        const attempt = saveAttempt({
-          id: undefined as any,
-          user_id: uid,
-          quiz_id: quiz.id,
-          mode: body.mode === 'study' ? 'study' : 'exam',
-          status: 'completed',
-          score: g.score,
-          total: g.total,
-          percentage: g.percentage,
-          time_spent_seconds: body.timeSpentSeconds || 0,
-          answers_given: g.answers,
-          wrong_questions: g.wrong,
-        });
-        const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
-        const gamification = uid.startsWith('demo_') ? null : updateUserGamification(uid, xp);
-        return res.json({ success: true, attempt, gamification });
-      }
-
       const mode = body.mode || 'exam';
-      let order = all.map((_, i) => i);
+      let selected = all;
       let title = quiz.title;
 
       if (mode === 'retry_wrong') {
@@ -245,18 +230,25 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         if (prev && (prev.user_id !== uid || prev.quiz_id !== quiz.id)) {
           return res.status(403).json({ error: "Bu urinish sizga tegishli emas.", code: 'FORBIDDEN' });
         }
-        const wrongIdx = (prev?.wrong_questions || []).map((w: any) => w.index).filter((i: any) => Number.isInteger(i) && i >= 0 && i < all.length);
-        if (wrongIdx.length > 0) {
-          order = wrongIdx;
-          title = `${quiz.title} (Xatolar ustida ishlash)`;
+        // Tarif huquqi: bepul foydalanuvchiga 402 (paywall) javobini requireFeature o'zi yuboradi
+        let entitled = false;
+        requireFeature('wrong_only')(req, res, () => { entitled = true; });
+        if (!entitled) return;
+
+        // Eski urinishlarda question_id yo'q, faqat testdagi indeks bor
+        const wrong = prev?.wrong_questions || [];
+        selected = wrong
+          .map((w: any) => (w.question_id ? all.find((q) => q.id === w.question_id) : all[w.index]))
+          .filter((q): q is (typeof all)[number] => Boolean(q));
+        if (selected.length === 0) {
+          return res.status(400).json({ error: "Bu test bo'yicha xato javobingiz yo'q.", code: 'NO_WRONG_QUESTIONS' });
         }
+        title = `${quiz.title} (Xatolar ustida ishlash)`;
       }
 
-      if (body.shuffle) {
-        // Aralashtirish serverda: tugallanmagan urinish bekor qilinadi, savollar tartibi yangi tasodifiy
-        abandonActiveAttempts(uid, quiz.id);
-        order = shuffled(order);
-      }
+      // Aralashtirish serverda. Yangi tartib yoki rejim tanlansa, tugallanmagan urinish bekor bo'ladi.
+      if (body.shuffle || body.restart) abandonActiveAttempts(uid, quiz.id);
+      const order = buildOrder(selected, body.shuffle);
 
       const attempt = createAttempt({
         user_id: uid,
@@ -280,7 +272,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           time_limit_minutes: quiz.time_limit_minutes || 0,
           quiz_title: title,
         },
-        questions: order.map((qi, i) => hideAnswers(all[qi], i)),
+        questions: resolveOrder(all, order).map(publicQuestion),
       });
     } catch (err: any) {
       console.error('Create attempt error:', err);
@@ -318,21 +310,14 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
 
       const quiz = getQuiz(attempt.quiz_id);
       const { questionIndex, chosenOption } = req.body as z.infer<typeof answerSchema>;
-      const order = attempt.question_order && attempt.question_order.length ? attempt.question_order : (quiz?.questions || []).map((_, i) => i);
-      const q = quiz?.questions?.[order[questionIndex]];
-      if (!quiz || !q || chosenOption >= q.options.length) return res.status(404).json({ error: 'Savol topilmadi.' });
+      const asked = resolveOrder(quiz?.questions || [], attempt.question_order)[questionIndex];
+      if (!asked?.question || chosenOption >= asked.options.length) return res.status(404).json({ error: 'Savol topilmadi.' });
 
       const updated = [...attempt.answers_given];
       updated[questionIndex] = chosenOption;
       updateAttemptAnswers(attempt.id, updated);
 
-      const isCorrect = q.correctAnswer === chosenOption;
-      res.json({
-        success: true,
-        isCorrect,
-        correctAnswer: q.correctAnswer,
-        explanation: q.explanation || (isCorrect ? "To'g'ri javob!" : "Noto'g'ri javob."),
-      });
+      res.json({ success: true, ...feedbackFor(asked, chosenOption) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -346,7 +331,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
 
       // Allaqachon yakunlangan bo'lsa — saqlangan natijani qaytaramiz (XP qayta berilmaydi)
       if (attempt.status !== 'in_progress') {
-        return res.json({ success: true, attempt, wrong_questions: attempt.wrong_questions || [], gamification: null, alreadyFinished: true });
+        return res.json({ success: true, attempt: publicAttempt(attempt), wrong_questions: attempt.wrong_questions || [], gamification: null, alreadyFinished: true });
       }
 
       const { answersGiven, timeSpentSeconds } = req.body as z.infer<typeof finishSchema>;
@@ -370,20 +355,25 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       const attempt = loadOwn(req, res, true);
       if (!attempt) return;
       const quiz = getQuiz(attempt.quiz_id);
-      if (!quiz) return res.json({ success: true, attempt, quiz: null });
+      if (!quiz) return res.json({ success: true, attempt: publicAttempt(attempt), quiz: null });
+      const asked = resolveOrder(quiz.questions || [], attempt.question_order);
 
       // Tugamagan urinishda to'g'ri javob ko'rsatilmaydi (S10)
       if (attempt.status === 'in_progress') {
-        const order = attempt.question_order && attempt.question_order.length ? attempt.question_order : (quiz.questions || []).map((_, i) => i);
         return res.json({
           success: true,
-          attempt,
-          quiz: { ...quiz, questions: order.map((qi, i) => hideAnswers(quiz.questions![qi], i)) },
+          attempt: publicAttempt(attempt),
+          quiz: { ...quiz, questions: asked.map(publicQuestion) },
+          feedback: studyFeedback(attempt, quiz),
         });
       }
-      // Tugagan urinish: savollar urinishdagi tartibda (answers_given indekslariga mos)
-      const order = attempt.question_order && attempt.question_order.length ? attempt.question_order : (quiz.questions || []).map((_, i) => i);
-      res.json({ success: true, attempt, quiz: { ...quiz, questions: order.map((qi) => quiz.questions![qi]).filter(Boolean) } });
+      // Tugagan urinish: savol va variantlar talaba ko'rgan tartibda. Keyin o'chirilgan savol javobi bilan birga tushib qoladi.
+      const kept = asked.map((a, i) => ({ a, answer: attempt.answers_given[i] ?? -1 })).filter((x) => x.a.question);
+      res.json({
+        success: true,
+        attempt: { ...publicAttempt(attempt), answers_given: kept.map((x) => x.answer) },
+        quiz: { ...quiz, questions: kept.map(({ a }) => ({ ...a.question, options: a.options, correctAnswer: a.correct })) },
+      });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

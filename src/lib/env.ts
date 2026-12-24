@@ -1,7 +1,9 @@
 /**
  * M0 — Muhit o'zgaruvchilari (.env) ni zod bilan tekshirish.
  *
- * - Productionda: JWT sirlari va bot tokeni majburiy; zaif/namuna qiymatlar rad etiladi (server ishga tushmaydi).
+ * - Productionda: JWT sirlari va https APP_URL majburiy; zaif/namuna qiymatlar rad etiladi (server ishga tushmaydi).
+ *   http APP_URL faqat shu kompyuterning o'zida (localhost) sinash uchun ruxsat etiladi.
+ * - Bot tokeni yoki admin ID bo'lmasa server ogohlantirish bilan ishga tushadi, tegishli funksiya o'chiq bo'ladi.
  * - Development/test: JWT sirlari bo'lmasa, jarayon uchun tasodifiy vaqtinchalik sir yaratiladi
  *   (kod ichida hech qanday qattiq yozilgan sir yo'q).
  */
@@ -59,10 +61,15 @@ const baseSchema = z.object({
   /** Fayl parse worker'lari soni (1 vCPU uchun 1; ko'pi bilan 2) */
   PARSE_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
   /** Parse navbatida kutishi mumkin bo'lgan fayllar soni; to'lsa 429 */
-  PARSE_QUEUE_MAX: z.coerce.number().int().min(0).max(50).default(4),
+  PARSE_QUEUE_MAX: z.coerce.number().int().min(0).max(50).default(10),
   /** Bitta faylni parse qilish uchun vaqt chegarasi (ms) */
   PARSE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
 });
+
+/** Kod o'qiydigan barcha nomlar: .env.example bilan mosligi testda tekshiriladi. */
+export const ENV_NAMES = Object.keys(baseSchema.shape);
+/** Avvalgi nomlar: eski .env fayllar uchun o'qiladi, yangi o'rnatishda yozilmaydi. */
+export const LEGACY_ENV_NAMES = ['PAYME_KEY', 'MANUAL_PAYMENT_CARD'];
 
 /** TRUST_PROXY qiymatini Express 'trust proxy' sozlamasiga aylantiradi. */
 export function parseTrustProxy(v: string): boolean | number | string {
@@ -80,7 +87,19 @@ export type AppEnv = Omit<z.infer<typeof baseSchema>, 'JWT_SECRET' | 'JWT_REFRES
   isProduction: boolean;
   isDev: boolean;
   APP_URL: string;
+  /** Ishga tushishga to'sqinlik qilmaydigan, lekin egasi bilishi kerak bo'lgan kamchiliklar */
+  warnings: string[];
 };
+
+/** http://localhost, 127.0.0.0/8 va [::1] — tashqaridan ochilmaydigan manzil */
+function isLoopbackHttp(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '[::1]' || /^127(\.\d{1,3}){3}$/.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
 
 function isWeak(value: string): boolean {
   const lower = value.toLowerCase();
@@ -96,6 +115,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
   const e = parsed.data;
   const isProduction = e.NODE_ENV === 'production';
   const problems: string[] = [];
+  const warnings: string[] = [];
 
   let jwtSecret = e.JWT_SECRET;
   let jwtRefresh = e.JWT_REFRESH_SECRET;
@@ -104,14 +124,14 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     if (!jwtSecret || isWeak(jwtSecret)) problems.push("JWT_SECRET: kamida 32 belgili tasodifiy sir kerak (namuna qiymat ruxsat etilmaydi)");
     if (!jwtRefresh || isWeak(jwtRefresh)) problems.push("JWT_REFRESH_SECRET: kamida 32 belgili tasodifiy sir kerak (namuna qiymat ruxsat etilmaydi)");
     if (jwtSecret && jwtSecret === jwtRefresh) problems.push("JWT_SECRET va JWT_REFRESH_SECRET bir xil bo'lmasligi kerak");
-    if (!e.TELEGRAM_BOT_TOKEN) problems.push("TELEGRAM_BOT_TOKEN: productionda majburiy");
-    if (!e.APP_URL || !/^https:\/\//.test(e.APP_URL)) problems.push("APP_URL: productionda https:// bilan boshlanishi shart");
+    if (!e.TELEGRAM_BOT_TOKEN) warnings.push("TELEGRAM_BOT_TOKEN yo'q: bot va Telegram orqali kirish o'chiq");
+    if (!e.APP_URL || !(/^https:\/\//.test(e.APP_URL) || isLoopbackHttp(e.APP_URL))) problems.push("APP_URL: productionda https:// bilan boshlanishi shart (http faqat localhost uchun)");
     if (e.ENABLE_DEMO_AUTH) problems.push("ENABLE_DEMO_AUTH productionda 'false' bo'lishi shart");
     const webhook = e.TELEGRAM_MODE ? e.TELEGRAM_MODE === 'webhook' : Boolean(e.APP_URL && /^https:\/\//.test(e.APP_URL));
     if (e.TELEGRAM_BOT_TOKEN && webhook && !(e.TELEGRAM_WEBHOOK_SECRET && /^[A-Za-z0-9_-]{16,256}$/.test(e.TELEGRAM_WEBHOOK_SECRET))) {
       problems.push("TELEGRAM_WEBHOOK_SECRET: webhook rejimida 16+ belgili [A-Za-z0-9_-] sir majburiy");
     }
-    if (e.ADMIN_TELEGRAM_IDS.length === 0) problems.push("ADMIN_TELEGRAM_IDS: kamida bitta admin ID kerak");
+    if (e.ADMIN_TELEGRAM_IDS.length === 0) warnings.push("ADMIN_TELEGRAM_IDS bo'sh: chek xabarlari hech kimga bormaydi, bot admin buyruqlari o'chiq");
   }
   if (e.TELEGRAM_BOT_TOKEN && !/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(e.TELEGRAM_BOT_TOKEN)) {
     problems.push("TELEGRAM_BOT_TOKEN formati noto'g'ri (<raqam>:<kalit>)");
@@ -132,6 +152,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     isProduction,
     isDev: !isProduction,
     APP_URL: e.APP_URL || `http://localhost:${e.PORT}`,
+    warnings,
   };
 }
 

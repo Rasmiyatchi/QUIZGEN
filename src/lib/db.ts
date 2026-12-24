@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
+import type { QuestionOrder } from './question-order.ts';
 import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
@@ -121,7 +122,7 @@ export interface AttemptRecord {
   percentage: number;
   time_spent_seconds: number;
   answers_given: (number | null)[];
-  question_order?: number[];
+  question_order?: QuestionOrder;
   wrong_questions?: any[];
   quiz_title?: string;
 }
@@ -432,7 +433,7 @@ export function isQuizSavedByUser(userId: string, quizId: string): boolean {
 export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
   const rows = dbInstance.prepare(`
     SELECT s.id as save_id, s.folder_id, s.created_at as saved_at,
-           q.id, q.title, q.subject, q.category, q.total_questions, q.time_limit_minutes,
+           q.id, q.user_id, q.title, q.subject, q.category, q.total_questions, q.time_limit_minutes, q.views_count,
            q.slug, q.visibility, q.status, q.source_type, q.created_at,
            u.first_name as author_name, u.username as author_username,
            f.name as folder_name,
@@ -695,7 +696,7 @@ export function createAttempt(data: {
   mode?: 'study' | 'exam' | 'retry_wrong';
   total: number;
   time_limit_minutes?: number;
-  question_order?: number[];
+  question_order?: QuestionOrder;
   initial_answers?: (number | null)[];
 }): AttemptRecord {
   const attemptId = data.id || generateId();
@@ -771,7 +772,7 @@ export function getActiveAttempt(userId: string, quizId: string): AttemptRecord 
     FROM attempts a
     LEFT JOIN quizzes q ON a.quiz_id = q.id
     WHERE a.user_id = ? AND a.quiz_id = ? AND a.status = 'in_progress'
-    ORDER BY a.started_at DESC LIMIT 1
+    ORDER BY a.started_at DESC, a.rowid DESC LIMIT 1
   `).get(userId, quizId) as any;
 
   if (!row) return null;
@@ -1190,6 +1191,11 @@ export function updateClickTransaction(clickTransId: string, updates: Partial<Cl
   dbInstance.prepare(`UPDATE click_transactions SET ${fields.join(', ')} WHERE click_trans_id = ?`).run(...values);
 }
 
+/** Chek manzili bo'yicha buyurtma (chek kimga tegishli ekanini tekshirish uchun). */
+export function getOrderByProofUrl(proofUrl: string): OrderRecord | null {
+  return (dbInstance.prepare('SELECT * FROM orders WHERE proof_image = ?').get(proofUrl) as OrderRecord) || null;
+}
+
 export function submitOrderProof(orderId: string, proofUrl: string): boolean {
   const res = dbInstance.prepare(`
     UPDATE orders 
@@ -1239,9 +1245,9 @@ export function getPlanLevel(plan: string): number {
 // 6. TELEGRAM BROWSER AUTH TOKENS (Qat'iy Telegram orqali xavfsiz kirish)
 //
 // Oqim (login-CSRF / phishing'dan himoyalangan):
-//  1. Brauzer so'raydi -> server `token` (ommaviy, botga ketadi) va `secret` (faqat shu brauzerda qoladi) beradi.
-//     Bazada faqat sha256(secret) saqlanadi.
-//  2. Foydalanuvchi botda token bilan ochadi va [Tasdiqlash]/[Rad etish] tugmasini bosadi.
+//  1. Brauzer so'raydi -> server `token` va `secret` (ikkalasi faqat shu brauzerda qoladi) hamda
+//     `start_code` (qisqa, t.me havolasi orqali botga ketadi) beradi. Bazada faqat sha256(secret) saqlanadi.
+//  2. Foydalanuvchi botda start_code bilan ochadi va [Tasdiqlash]/[Rad etish] tugmasini bosadi.
 //  3. Brauzer token + secret bilan so'raydi; faqat secret mos kelsa va holat 'authorized' bo'lsa,
 //     sessiya beriladi va token bir martalik 'consumed' bo'ladi.
 import crypto from 'crypto';
@@ -1252,21 +1258,22 @@ function hashSecret(secret: string): string {
   return crypto.createHash('sha256').update(secret).digest('hex');
 }
 
-export function createAuthToken(): AuthTokenRecord & { secret: string } {
+export function createAuthToken(): AuthTokenRecord & { secret: string; start_code: string } {
   const token = crypto.randomBytes(32).toString('hex');
   const secret = crypto.randomBytes(32).toString('hex');
+  const startCode = crypto.randomBytes(24).toString('base64url'); // 32 belgi: "login_" bilan ham Telegram chegarasiga (64) sig'adi
   const now = Date.now();
   const expiresAt = now + AUTH_TOKEN_TTL_MS;
 
   dbInstance.prepare(`
-    INSERT INTO auth_tokens (token, secret_hash, status, created_at, expires_at)
-    VALUES (?, ?, 'pending', ?, ?)
-  `).run(token, hashSecret(secret), now, expiresAt);
+    INSERT INTO auth_tokens (token, secret_hash, start_code, status, created_at, expires_at)
+    VALUES (?, ?, ?, 'pending', ?, ?)
+  `).run(token, hashSecret(secret), startCode, now, expiresAt);
 
   // Eskirgan yozuvlarni tozalash
   dbInstance.prepare('DELETE FROM auth_tokens WHERE expires_at < ?').run(now - 60 * 60 * 1000);
 
-  return { token, secret, status: 'pending', created_at: now, expires_at: expiresAt };
+  return { token, secret, start_code: startCode, status: 'pending', created_at: now, expires_at: expiresAt };
 }
 
 export function getAuthToken(token: string): AuthTokenRecord | null {
@@ -1280,6 +1287,12 @@ export function getAuthToken(token: string): AuthTokenRecord | null {
     created_at: row.created_at,
     expires_at: row.expires_at
   };
+}
+
+/** Botga havola orqali kelgan qisqa kod bo'yicha kirish so'rovi. */
+export function getAuthTokenByStartCode(startCode: string): AuthTokenRecord | null {
+  const row = dbInstance.prepare('SELECT token FROM auth_tokens WHERE start_code = ?').get(startCode) as any;
+  return row ? getAuthToken(row.token) : null;
 }
 
 /** Bot ichida "Tasdiqlash" bosilganda chaqiriladi. Faqat 'pending' va muddati o'tmagan token tasdiqlanadi. */

@@ -7,6 +7,7 @@ import type { Api } from 'grammy';
 import { getDatabase, getQuiz, getAttempt, createAttempt, updateAttemptAnswers } from '../lib/db.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
+import { buildOrder, resolveOrder } from '../lib/question-order.ts';
 import { finalizeAttempt } from '../routes/attempts.ts';
 
 const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -29,9 +30,10 @@ export async function sendQuestionPoll(api: Api, chatId: number | string, userId
   const attempt = getAttempt(attemptId);
   const quiz = attempt && getQuiz(attempt.quiz_id);
   if (!attempt || !quiz) return;
-  const order = attempt.question_order?.length ? attempt.question_order : quiz.questions!.map((_, i) => i);
-  const q = quiz.questions![order[index]];
-  const p = buildPoll(q, index, order.length);
+  const asked = resolveOrder(quiz.questions!, attempt.question_order);
+  const { question, options, correct } = asked[index] ?? {};
+  if (!question) return;
+  const p = buildPoll({ ...question, options, correctAnswer: correct }, index, asked.length);
   if (p.longQuestionText) await api.sendMessage(chatId, `<b>${index + 1}-savol:</b>\n${escapeHtml(p.longQuestionText)}`, { parse_mode: 'HTML' });
   const msg = await api.sendPoll(chatId, p.question, p.options.map((text) => ({ text })), {
     type: 'quiz',
@@ -52,7 +54,7 @@ export async function startChatSolve(api: Api, chatId: number | string, user: { 
   const total = quiz.questions?.length || 0;
   if (!total) return "Testda savollar yo'q.";
   const attempt = createAttempt({
-    user_id: uid, quiz_id: quiz.id, mode: 'exam', total, time_limit_minutes: 0, question_order: quiz.questions!.map((_, i) => i),
+    user_id: uid, quiz_id: quiz.id, mode: 'exam', total, time_limit_minutes: 0, question_order: buildOrder(quiz.questions!),
   });
   await api.sendMessage(chatId, `▶️ <b>${escapeHtml(quiz.title)}</b>\n${total} ta savol. Har bir savolga javob bering — keyingisi avtomatik keladi.`, { parse_mode: 'HTML' });
   await sendQuestionPoll(api, chatId, uid, attempt.id, 0);

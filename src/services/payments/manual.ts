@@ -13,7 +13,8 @@ import {
 import { env } from '../../lib/env.ts';
 import { escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
-import { sendTelegramMessage } from '../telegram-bot.ts';
+import { proofFilePath } from '../../lib/proofs.ts';
+import { sendTelegramMessage, sendTelegramPhoto } from '../telegram-bot.ts';
 
 export const MANUAL_PAYMENT_CONFIG = {
   get cardNumber() {
@@ -53,8 +54,8 @@ export async function notifyAdminsNewPaymentProof(options: {
     `👤 Foydalanuvchi: <b>${userName}</b> (${username})\n` +
     `💎 Tarif: <b>${planInfo?.name || order.plan}</b>\n` +
     `💰 Summa: <b>${order.amount.toLocaleString()} so'm</b>\n\n` +
-    `📸 <b>Chek havolasi:</b> <a href="${appUrl}${proofUrl}">Chekni ko'rish</a>\n\n` +
-    `Iltimos, bank ilovangiz orqali summani tekshirib, quyidagi tugmalar orqali tasdiqlang:`;
+    `Bank ilovangizda summani tekshiring, so'ng tasdiqlang yoki rad eting.`;
+  const proofFile = proofFilePath(proofUrl);
 
   const inline_keyboard = [
     [
@@ -68,7 +69,9 @@ export async function notifyAdminsNewPaymentProof(options: {
 
   for (const adminId of adminIds) {
     try {
-      await sendTelegramMessage(botToken, adminId, message, { inline_keyboard });
+      const sent = proofFile ? await sendTelegramPhoto(botToken, adminId, proofFile, message, { inline_keyboard }) : null;
+      // Rasm ketmasa ham admin xabarsiz qolmasin: chek admin panelda ko'rinadi
+      if (!sent?.ok) await sendTelegramMessage(botToken, adminId, `${message}\n\nChek rasmi admin panelda.`, { inline_keyboard });
     } catch (err) {
       console.warn(`Admin ${adminId} ga chek xabarnomasini yuborishda xatolik:`, err);
     }

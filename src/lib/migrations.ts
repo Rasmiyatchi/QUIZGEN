@@ -484,6 +484,12 @@ function migrate009Flashcards(db: any) {
   `);
 }
 
+/** 010 — v5/F0.14: Telegram havolasi uchun qisqa kod (start parametri 64 belgidan oshmaydi). Brauzer tokeni o'zgarmaydi. */
+function migrate010LoginStartCode(db: any) {
+  tryExec(db, 'ALTER TABLE auth_tokens ADD COLUMN start_code TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_tokens_start_code ON auth_tokens(start_code)');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -494,6 +500,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 7, name: 'ai_jobs', up: migrate007AiJobs },
   { version: 8, name: 'visibility_fix', up: migrate008VisibilityFix },
   { version: 9, name: 'flashcards_srs', up: migrate009Flashcards },
+  { version: 10, name: 'login_start_code', up: migrate010LoginStartCode },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

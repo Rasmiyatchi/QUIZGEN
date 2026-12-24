@@ -149,6 +149,12 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   next();
 }
 
+/** Imzosi tekshirilgan foydalanuvchi ID'si (limit kaliti uchun; bazaga murojaat qilmaydi). */
+export function sessionUid(req: Request): string | null {
+  const token = extractBearerToken(req);
+  return (token && verifyAccessToken(token)?.uid) || null;
+}
+
 /**
  * Authorization header dan Bearer tokenni chiqarib olish
  */

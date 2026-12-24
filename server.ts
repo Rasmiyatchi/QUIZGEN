@@ -41,7 +41,6 @@ import {
   getPublicQuizzes, 
   updateQuiz, 
   deleteQuiz, 
-  saveAttempt, 
   getAttempt, 
   getUserAttempts,
   createAttempt,
@@ -59,6 +58,7 @@ import {
   getUserOrders,
   getUserSubscription,
   createAuthToken,
+  getAuthToken,
   pollAuthToken,
   getUser,
   getPlanLevel,
@@ -109,7 +109,8 @@ import {
   verifyRefreshToken,
   requireAuth,
   optionalAuth,
-  requireAdmin
+  requireAdmin,
+  sessionUid
 } from './src/middleware/auth.ts';
 import { 
   escapeHtml, 
@@ -145,7 +146,8 @@ import {
   handleApproveManualPayment, 
   handleRejectManualPayment 
 } from './src/services/payments/manual.ts';
-import { submitOrderProof } from './src/lib/db.ts';
+import { submitOrderProof, getOrderByProofUrl } from './src/lib/db.ts';
+import { PROOF_EXTENSIONS, saveProof, proofUrl, proofFilePath } from './src/lib/proofs.ts';
 import { env, parseTrustProxy } from './src/lib/env.ts';
 import { pingDatabase, closeDatabase } from './src/lib/db.ts';
 import { FileParseError, closeParsePool, parsePoolStats } from './src/lib/file-parse.ts';
@@ -153,13 +155,13 @@ import { mountSpa, resolveDistPath } from './src/lib/spa.ts';
 import { createShutdown } from './src/lib/shutdown.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from './src/lib/settings.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
-import { createAttemptsRouter } from './src/routes/attempts.ts';
+import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
 import { enqueueAiJob, getAiJob, recoverAiJobs } from './src/services/ai-jobs.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
-import { canViewQuiz, canEditQuiz, canSeeAnswers, sanitizeQuizForClient } from './src/lib/access.ts';
+import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
 
@@ -209,12 +211,15 @@ async function startServer() {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "https:", "blob:"],
         connectSrc: ["'self'", "https://api.telegram.org"],
-        frameSrc: ["'none'"],
+        // Telegram Login vidjeti shu iframe ichida ishlaydi
+        frameSrc: ["https://oauth.telegram.org"],
         // Telegram Web / Mini App sahifani iframe ichida ochadi
         frameAncestors: ["'self'", "https://web.telegram.org", "https://*.telegram.org"],
       }
     },
     frameguard: false, // X-Frame-Options o'rniga CSP frame-ancestors
+    // Vidjet kirish oynasi (popup) natijani sahifaga qaytara olishi uchun
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginEmbedderPolicy: false,
   }));
 
@@ -245,13 +250,41 @@ async function startServer() {
   app.use(cookieParser());
 
   // === S13 — Rate Limiting ===
-  const authLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000, // 1 soat
-    max: env.NODE_ENV === 'test' ? 100000 : 20,
-    message: { error: "Juda ko'p urinish. 1 soatdan keyin qayta urinib ko'ring." },
-    standardHeaders: true,
-    legacyHeaders: false,
+  // Yotoqxona Wi-Fi'sida yuzlab talaba bitta IP'da o'tiradi: kirgan foydalanuvchi uid bo'yicha,
+  // mehmon esa IP bo'yicha keng limit bilan sanaladi (docs/TZ_V5.md, "Limitlar").
+  const HOUR = 60 * 60 * 1000;
+  const limit = (n: number) => (env.NODE_ENV === 'test' ? 100000 : n);
+  const ipKey = (req: express.Request) => `ip:${ipKeyGenerator(req.ip || '')}`;
+  const TOO_MANY = { error: "Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring.", code: 'RATE_LIMITED' };
+  const limiterBase = { standardHeaders: true, legacyHeaders: false, message: TOO_MANY };
+
+  // telegram-code, telegram-widget
+  const loginStartLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(200), keyGenerator: ipKey });
+
+  // Kirishni kutish: daqiqasiga 60 ta (3 daqiqalik oynada 180), har bir kirish so'rovi alohida. Yo'q token IP bo'yicha.
+  const loginPollLimiter = rateLimit({
+    ...limiterBase,
+    windowMs: 3 * 60 * 1000,
+    max: limit(180),
+    keyGenerator: (req) => {
+      const token = String(req.query.token || req.body?.token || '');
+      return /^[0-9a-f]{64}$/.test(token) && getAuthToken(token) ? `login:${token}` : ipKey(req);
+    },
   });
+
+  // auth/tma: imzo to'g'ri bo'lsa Telegram ID bo'yicha, noto'g'ri bo'lsa IP bo'yicha (tekshiruv natijasi res.locals.tma da)
+  const tmaUserLimiter = rateLimit({
+    ...limiterBase, windowMs: HOUR, max: limit(60),
+    keyGenerator: (_req, res) => `tg:${res.locals.tma?.user?.id}`,
+    skip: (_req, res) => !res.locals.tma?.user,
+  });
+  const tmaBadSignatureLimiter = rateLimit({
+    ...limiterBase, windowMs: HOUR, max: limit(100), keyGenerator: ipKey,
+    skip: (_req, res) => Boolean(res.locals.tma?.user),
+  });
+
+  // Promokodni tanlab topishga qarshi (requireAuth dan keyin ishlaydi)
+  const promoLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
 
   const aiLimiter = rateLimit({
     windowMs: 60 * 1000, // 1 daqiqa
@@ -262,12 +295,17 @@ async function startServer() {
     keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip || ''),
   });
 
+  // O'z limiti bor yoki limitsiz yo'llar: kirish, monitoring, Telegram va to'lov webhook'lari (ular imzo bilan himoyalangan)
+  const OWN_LIMIT = /^\/(health|telegram\/webhook|auth\/(check-login-code|telegram-code|telegram-widget|tma)|payments\/(click(\/(prepare|complete))?|payme))\/?$/;
   const generalLimiter = rateLimit({
+    ...limiterBase,
     windowMs: 15 * 60 * 1000,
-    max: env.NODE_ENV === 'test' ? 100000 : 200,
-    skip: (req) => req.path === '/telegram/webhook' || req.path === '/health',
-    standardHeaders: true,
-    legacyHeaders: false,
+    max: (req) => limit(sessionUid(req) ? 900 : 3000),
+    keyGenerator: (req) => {
+      const uid = sessionUid(req);
+      return uid ? `u:${uid}` : ipKey(req);
+    },
+    skip: (req) => OWN_LIMIT.test(req.path),
   });
 
   app.use('/api/', generalLimiter);
@@ -300,6 +338,8 @@ async function startServer() {
   } else {
     console.warn("GEMINI_API_KEY topilmadi. HEMIS testlari ishlashda davom etadi.");
   }
+
+  for (const w of env.warnings) console.warn(`[DIQQAT] ${w}`);
 
   const telegramBotToken = env.TELEGRAM_BOT_TOKEN || '';
   const telegramBotUsername = env.TELEGRAM_BOT_USERNAME;
@@ -337,7 +377,8 @@ async function startServer() {
       hasGeminiKey: Boolean(env.GEMINI_API_KEY),
       hasTelegramBot: Boolean(env.TELEGRAM_BOT_TOKEN),
       telegramBotUsername,
-      appUrl: APP_URL
+      appUrl: APP_URL,
+      maxUploadMb: env.MAX_UPLOAD_MB
     });
   });
 
@@ -346,32 +387,19 @@ async function startServer() {
   // ===================================================
 
   // 2.1 — TMA initData server tekshiruvi (S8 fix)
-  app.post('/api/auth/tma', authLimiter, validateBody(z.object({ initData: z.string().min(10).max(4096) })), async (req, res) => {
+  // S8 — HMAC va auth_date (24 soat) serverda tekshiriladi; natija limit kaliti uchun ham kerak
+  const verifyInitData: express.RequestHandler = (req, res, next) => {
+    if (!telegramBotToken) return res.status(503).json({ error: "Bot sozlanmagan." });
+    const v = verifyTelegramWebAppData(req.body.initData, telegramBotToken);
+    res.locals.tma = { user: v.valid ? v.user : undefined };
+    next();
+  };
+  app.post('/api/auth/tma', validateBody(z.object({ initData: z.string().min(10).max(4096) })), verifyInitData, tmaBadSignatureLimiter, tmaUserLimiter, async (req, res) => {
     try {
-      const { initData } = req.body;
-      if (!initData || typeof initData !== 'string') {
-        return res.status(400).json({ error: "initData talab qilinadi." });
+      const tgUser = res.locals.tma.user;
+      if (!tgUser) {
+        return res.status(401).json({ error: "Telegram ma'lumotlari haqiqiy emas yoki eskirgan. Ilovani qayta oching." });
       }
-
-      if (!telegramBotToken) {
-        return res.status(503).json({ error: "Bot sozlanmagan." });
-      }
-
-      // S8 — Serverda HMAC tekshiruvi
-      const verification = verifyTelegramWebAppData(initData, telegramBotToken);
-      if (!verification.valid || !verification.user) {
-        return res.status(401).json({ error: "Telegram WebApp ma'lumotlari haqiqiy emas." });
-      }
-
-      // auth_date tekshiruvi (24 soatdan eski bo'lmasin) — S8
-      const urlParams = new URLSearchParams(initData);
-      const authDate = parseInt(urlParams.get('auth_date') || '0', 10);
-      const ageSeconds = Math.floor(Date.now() / 1000) - authDate;
-      if (ageSeconds > 86400) {
-        return res.status(401).json({ error: "Telegram sessiyasi eskirgan. Telegram ilovasini qayta oching." });
-      }
-
-      const tgUser = verification.user;
       const isAdmin = adminIds.includes(String(tgUser.id));
 
       const user = upsertUser({
@@ -419,7 +447,7 @@ async function startServer() {
   });
 
   // 2.2 — Telegram Widget auth
-  app.post('/api/auth/telegram-widget', authLimiter, validateBody(z.object({ widgetData: z.record(z.string(), z.any()) })), (req, res) => {
+  app.post('/api/auth/telegram-widget', loginStartLimiter, validateBody(z.object({ widgetData: z.record(z.string(), z.any()) })), (req, res) => {
     try {
       const { widgetData } = req.body;
       if (!widgetData) {
@@ -527,7 +555,7 @@ async function startServer() {
 
   // 2.5 — Demo auth (S3 fix — faqat test muhitida)
   if (isDev && env.ENABLE_DEMO_AUTH) {
-    app.post('/api/auth/demo', authLimiter, (req, res) => {
+    app.post('/api/auth/demo', loginStartLimiter, (req, res) => {
       const demoId = 'demo_' + generateId().substring(0, 8);
       const user = upsertUser({
         id: demoId,
@@ -539,11 +567,12 @@ async function startServer() {
     });
   }
 
-  // 2.6 — Telegram orqali brauzerga kirish: token (botga) + secret (faqat shu brauzerga)
-  app.post('/api/auth/telegram-code', authLimiter, (req, res) => {
+  // 2.6 — Telegram orqali brauzerga kirish: token + secret (faqat shu brauzerga), start_code (havola orqali botga)
+  app.post('/api/auth/telegram-code', loginStartLimiter, (req, res) => {
     try {
+      if (env.isProduction && !telegramBotToken) return res.status(503).json({ error: "Telegram orqali kirish hozircha sozlanmagan." });
       const rec = createAuthToken();
-      const botUrl = `https://t.me/${telegramBotUsername}?start=login_${rec.token}`;
+      const botUrl = `https://t.me/${telegramBotUsername}?start=login_${rec.start_code}`;
       res.json({
         success: true,
         token: rec.token,
@@ -556,16 +585,22 @@ async function startServer() {
     }
   });
 
-  // 2.7 — Brauzer login holatini tekshirish (polling). Secret URL da emas, POST body da.
+  // 2.7 — Brauzer login holati. GET faqat holatni aytadi (sessiya bermaydi), shuning uchun kutish paytida shu so'raladi.
+  // Sessiya faqat POST + secret bilan, bir marta beriladi.
+  app.get('/api/auth/check-login-code', loginPollLimiter, (req, res) => {
+    const rec = getAuthToken(String(req.query.token || ''));
+    let status: string = rec?.status || 'invalid';
+    if (status === 'consumed') status = 'invalid';
+    else if (rec && (status === 'pending' || status === 'authorized') && rec.expires_at < Date.now()) status = 'expired';
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status });
+  });
+
   const loginPollSchema = z.object({
     token: z.string().regex(/^[0-9a-f]{64}$/, "Token noto'g'ri formatda"),
     secret: z.string().regex(/^[0-9a-f]{64}$/, "Secret noto'g'ri formatda"),
   });
-  const pollLimiter = rateLimit({
-    windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
-    message: { error: "Juda ko'p so'rov." },
-  });
-  app.post('/api/auth/check-login-code', pollLimiter, validateBody(loginPollSchema), (req, res) => {
+  app.post('/api/auth/check-login-code', loginPollLimiter, validateBody(loginPollSchema), (req, res) => {
     try {
       const { token, secret } = req.body as z.infer<typeof loginPollSchema>;
       const result = pollAuthToken(token, secret);
@@ -817,12 +852,15 @@ async function startServer() {
       if (!order) return res.status(404).json({ error: "Buyurtma topilmadi." });
       if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Bu buyurtma sizniki emas." });
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
+      if (order.status === 'pending_review') return res.status(409).json({ error: "Chek allaqachon yuborilgan. Administrator uni ko'rib chiqmoqda.", code: 'PROOF_ALREADY_SENT' });
+      if (order.status !== 'pending') return res.status(400).json({ error: "Buyurtma bekor qilingan. Tarifni qaytadan tanlang." });
+      if (!getProvider('manual')?.isConfigured()) return res.status(503).json({ error: "Karta orqali to'lov hozircha sozlanmagan.", code: 'PROVIDER_NOT_CONFIGURED' });
 
       const file = req.file;
       if (!file) return res.status(400).json({ error: "Chek rasmi yuklanmadi." });
 
       const ext = (file.originalname.split('.').pop() || 'jpg').toLowerCase();
-      if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      if (!PROOF_EXTENSIONS.includes(ext)) {
         return res.status(400).json({ error: "Faqat rasm fayllar (.jpg, .png, .webp) qabul qilinadi." });
       }
 
@@ -830,26 +868,12 @@ async function startServer() {
         return res.status(400).json({ error: "Rasm formati mos kelmadi." });
       }
 
-      const proofsDir = path.join(process.cwd(), 'data', 'proofs');
-      if (!fs.existsSync(proofsDir)) {
-        fs.mkdirSync(proofsDir, { recursive: true });
-      }
+      const savedUrl = saveProof(file.buffer, ext);
+      if (!submitOrderProof(orderId, savedUrl)) return res.status(409).json({ error: "Buyurtma holati o'zgargan. Sahifani yangilang." });
 
-      const fileName = `proof_${orderId}_${Date.now()}.${ext}`;
-      const filePath = path.join(proofsDir, fileName);
-      fs.writeFileSync(filePath, file.buffer);
-
-      const proofUrl = `/api/proofs/${fileName}`;
-      submitOrderProof(orderId, proofUrl);
-
-      // Adminga bildirishnoma yuborish
-      notifyAdminsNewPaymentProof({
-        orderId,
-        botToken: telegramBotToken,
-        adminIds,
-        proofUrl,
-        appUrl: APP_URL
-      });
+      // Adminga chek rasmi bilan xabar (javobni kutmaymiz)
+      notifyAdminsNewPaymentProof({ orderId, botToken: telegramBotToken, adminIds, proofUrl: savedUrl, appUrl: APP_URL })
+        .catch((e) => console.warn('Chek haqida adminga xabar yuborilmadi:', e?.message));
 
       res.json({ success: true, message: "Chek qabul qilindi. Tez orada administrator tomonidan tasdiqlanadi." });
     } catch (err: any) {
@@ -857,14 +881,15 @@ async function startServer() {
     }
   });
 
-  // Chek rasmini ko'rsatish
-  app.get('/api/proofs/:filename', (req, res) => {
-    const filename = path.basename(req.params.filename);
-    const filePath = path.join(process.cwd(), 'data', 'proofs', filename);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: "Rasm topilmadi." });
-    }
-    res.sendFile(filePath);
+  // Chek rasmi: faqat buyurtma egasi va admin (begonaga chek borligi ham aytilmaydi)
+  app.get('/api/proofs/:filename', requireAuth, (req, res) => {
+    const url = proofUrl(req.params.filename);
+    const order = getOrderByProofUrl(url);
+    const allowed = order && (order.user_id === req.user!.uid || isAdminActor(req.user));
+    const file = allowed ? proofFilePath(url) : null;
+    if (!file) return res.status(404).json({ error: "Rasm topilmadi." });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(file);
   });
 
   // Admin chekni tasdiqlashi (Approve)
@@ -1357,7 +1382,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 2. Saqlangan testlar
   app.get('/api/library/saved', requireAuth, (req, res) => {
     try {
-      const saved = getUserSavedQuizzes(req.user!.uid);
+      const folderId = typeof req.query.folder_id === 'string' && req.query.folder_id ? req.query.folder_id : undefined;
+      const saved = getUserSavedQuizzes(req.user!.uid, folderId);
       const folders = getUserLibraryFolders(req.user!.uid);
       res.json({ success: true, saved, folders });
     } catch (err: any) {
@@ -1395,9 +1421,9 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 5. Oxirgi yechilgan / tugallanmagan urinishlar
   app.get('/api/library/recent', requireAuth, (req, res) => {
     try {
-      const attempts = getUserAttempts(req.user!.uid);
+      const attempts = getUserAttempts(req.user!.uid).map(publicAttempt);
       const inProgress = attempts.filter(a => a.status === 'in_progress');
-      const completed = attempts.filter(a => a.status === 'completed' || !a.status).slice(0, 5);
+      const completed = attempts.filter(a => a.status !== 'in_progress').slice(0, 5);
       res.json({ success: true, inProgress, recentCompleted: completed });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1459,7 +1485,8 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
       if (!name || typeof name !== 'string') {
         return res.status(400).json({ error: "Papka nomi talab qilinadi." });
       }
-      const folder = createLibraryFolder(req.user!.uid, sanitizeString(name, 50));
+      const color = /^#[0-9a-f]{6}$/i.test(String(req.body.color)) ? req.body.color : undefined;
+      const folder = createLibraryFolder(req.user!.uid, sanitizeString(name, 50), color);
       res.json({ success: true, folder });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1559,7 +1586,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {
     try {
-      const attempts = getUserAttempts(req.user!.uid);
+      const attempts = getUserAttempts(req.user!.uid).map(publicAttempt);
       res.json({ success: true, attempts });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1923,7 +1950,7 @@ correctAnswer - bu to'g'ri javobning options massividagi 0 dan boshlanuvchi inde
   });
 
   // Promokodni faollashtirish ('free_days' turi): obuna activateSubscription (source=promo) orqali beriladi
-  app.post('/api/promos/redeem', requireAuth, authLimiter, validateBody(z.object({ code: z.string().trim().min(1).max(40) })), (req, res) => {
+  app.post('/api/promos/redeem', requireAuth, promoLimiter, validateBody(z.object({ code: z.string().trim().min(1).max(40) })), (req, res) => {
     const r = redeemFreeDaysPromo(req.user!.uid, req.body.code);
     if (!r.success) return res.status(400).json({ error: r.message });
     res.json({ success: true, message: r.message, entitlements: getEffectiveEntitlements(req.user!.uid) });

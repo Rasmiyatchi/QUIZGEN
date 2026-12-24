@@ -1,0 +1,74 @@
+/**
+ * Urinishdagi savol va variantlar tartibi (attempts.question_order).
+ *
+ * Yangi format:  [{ "id": "<question_id>", "perm": [2, 0, 3, 1] }] — perm[k]: talaba ko'rgan k-variantning asl indeksi.
+ * Eski format:   [4, 0, 2] — savollarning testdagi indekslari, variantlar asl tartibda (migratsiyasiz o'qiladi).
+ *
+ * Klient, baholash, natija va bot bir xil tartibni ko'rishi uchun hammasi shu yerdagi resolveOrder() dan foydalanadi:
+ * javob indeksi ham, to'g'ri javob ham doim TALABA KO'RGAN tartibda.
+ */
+import crypto from 'node:crypto';
+import type { QuestionRecord } from './db.ts';
+
+export interface OrderItem {
+  id: string;
+  perm: number[];
+}
+export type QuestionOrder = OrderItem[] | number[];
+
+export interface AskedQuestion {
+  /** Savolning testdagi indeksi; savol keyin o'chirilgan bo'lsa -1 */
+  index: number;
+  question: QuestionRecord | null;
+  options: string[];
+  correct: number;
+}
+
+const identity = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+function shuffled<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Yangi urinish tartibi. shuffle: savollar va har bir savol variantlari aralashadi. */
+export function buildOrder(questions: QuestionRecord[], shuffle = false): OrderItem[] {
+  const items = questions.map((q) => {
+    const perm = identity(q.options.length);
+    return { id: String(q.id), perm: shuffle ? shuffled(perm) : perm };
+  });
+  return shuffle ? shuffled(items) : items;
+}
+
+function isPermutation(perm: unknown, n: number): perm is number[] {
+  return Array.isArray(perm) && perm.length === n && new Set(perm).size === n && perm.every((v) => Number.isInteger(v) && v >= 0 && v < n);
+}
+
+export function resolveOrder(questions: QuestionRecord[], order: QuestionOrder | undefined | null): AskedQuestion[] {
+  const items: (OrderItem | number)[] = order?.length ? order : identity(questions.length);
+  const byId = new Map(questions.map((q, i) => [String(q.id), i]));
+  return items.map((item) => {
+    const index = typeof item === 'number' ? item : byId.get(item.id) ?? -1;
+    const question = questions[index];
+    if (!question) return { index: -1, question: null, options: [], correct: -1 };
+    // Urinish boshlangandan keyin variantlar soni tahrirlangan bo'lsa, eski perm mos kelmaydi — asl tartib
+    const n = question.options.length;
+    const perm = typeof item !== 'number' && isPermutation(item.perm, n) ? item.perm : identity(n);
+    return { index, question, options: perm.map((k) => question.options[k]), correct: perm.indexOf(question.correctAnswer) };
+  });
+}
+
+/** Klientga yuboriladigan savol: to'g'ri javob va izohsiz. */
+export function publicQuestion(a: AskedQuestion, i: number) {
+  return {
+    id: a.question?.id,
+    quiz_id: a.question?.quiz_id,
+    question: a.question?.question ?? 'Bu savol testdan olib tashlangan.',
+    options: a.options,
+    order_num: i,
+  };
+}
