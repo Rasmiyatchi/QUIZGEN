@@ -23,6 +23,9 @@ export interface UploadedQuiz {
   notice?: string;
 }
 
+/** O'qilgan, hali saqlanmagan fayl */
+export interface FileDraft { title: string; questions: DraftQuestion[]; source: string; notice?: string }
+
 const UNREADABLE = "Bu fayldan savol topa olmadik. Savollar ++++ yoki 1., 2. bilan ajratilganini tekshiring.";
 const tooBig = (mb: number) => `Fayl ${mb} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.`;
 
@@ -37,7 +40,8 @@ export function uploadProblem(e: unknown, maxMb: number): UploadProblem {
   return { text: e.message, action: 'pick' };
 }
 
-export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void) {
+/** onDraft berilsa, fayl o'qiladi, lekin saqlanmaydi: savollarni odam avval o'zi ko'radi */
+export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void, onDraft?: (draft: FileDraft) => void) {
   const api = useApi();
   const maxMb = useAppConfig()?.maxUploadMb || 0;
   const [file, setFile] = useState<File | null>(null);
@@ -64,7 +68,9 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void) {
       }
       const { questions, source, notice } = parsed.current!;
       if (!questions.length) throw new Error();
-      const saved = await api('POST', '/api/quizzes', { title: next.name.replace(/\.[^/.]+$/, '').slice(0, 200) || undefined, sourceType: source, questions, timeLimitMinutes: 0 });
+      const title = next.name.replace(/\.[^/.]+$/, '').slice(0, 200);
+      if (onDraft) return onDraft({ title, questions, source, notice });
+      const saved = await api('POST', '/api/quizzes', { title: title || undefined, sourceType: source, questions, timeLimitMinutes: 0 });
       parsed.current = null;
       const cut = saved.truncated ? `Tarifingizda bitta testga ${saved.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.` : undefined;
       onDone({ ...saved.quiz, notice: [notice, cut].filter(Boolean).join(' ') || undefined });
@@ -74,7 +80,7 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void) {
       running.current = false;
       setBusy(false);
     }
-  }, [api, maxMb, onDone]);
+  }, [api, maxMb, onDone, onDraft]);
 
   return { file, busy, problem, maxMb, upload, clear: () => { setProblem(null); setFile(null); } };
 }

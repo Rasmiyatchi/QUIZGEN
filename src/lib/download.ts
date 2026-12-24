@@ -1,5 +1,5 @@
 /** Eksport faylini serverdan (sessiya bilan) olib, brauzerda saqlaydi. Paywall (402) alohida qaytariladi. */
-export type ExportFormat = 'txt' | 'docx' | 'xlsx';
+export type ExportFormat = 'txt' | 'docx' | 'xlsx' | 'json';
 
 export interface DownloadResult {
   ok: boolean;

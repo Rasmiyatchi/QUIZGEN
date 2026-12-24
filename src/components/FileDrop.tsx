@@ -2,7 +2,7 @@ import { useCallback, useImperativeHandle, useRef, useState, type DragEvent, typ
 import { useNavigate } from 'react-router-dom';
 import { FileUp, Loader2, Upload } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { FILE_TYPES, useQuizUpload, type UploadedQuiz } from '../lib/upload';
+import { FILE_TYPES, useQuizUpload, type FileDraft, type UploadedQuiz } from '../lib/upload';
 import { useToast } from './Toast';
 import { Button } from './ui/Button';
 
@@ -13,6 +13,8 @@ interface FileDropProps {
   ref?: Ref<FileDropHandle>;
   /** Ekrandagi asosiy tugma shu yerda */
   primary?: boolean;
+  /** Berilsa, fayl saqlanmaydi: o'qilgan savollar shu yerga keladi */
+  onDraft?: (draft: FileDraft) => void;
   className?: string;
 }
 
@@ -20,7 +22,7 @@ interface FileDropProps {
  * Fayl tashlanadigan joy: tanlangan zahoti testga aylanadi va tekshirish sahifasi ochiladi.
  * Xato bo'lsa, shu joyning o'zida bir gap va bitta tugma chiqadi.
  */
-export default function FileDrop({ ref, primary = false, className }: FileDropProps) {
+export default function FileDrop({ ref, primary = false, onDraft, className }: FileDropProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const box = useRef<HTMLDivElement>(null);
@@ -30,7 +32,7 @@ export default function FileDrop({ ref, primary = false, className }: FileDropPr
     if (quiz.notice) toast.info(quiz.notice);
     navigate(`/review/${quiz.id}`);
   }, [navigate, toast]);
-  const { file, busy, problem, maxMb, upload } = useQuizUpload(onDone);
+  const { file, busy, problem, maxMb, upload } = useQuizUpload(onDone, onDraft);
 
   const pick = () => { if (!busy) input.current?.click(); };
   useImperativeHandle(ref, () => ({ pick }));

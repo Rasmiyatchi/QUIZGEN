@@ -1,373 +1,196 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, FileText, ListPlus, PenLine, Sparkles } from 'lucide-react';
+import { mergeDraft } from '../../shared/draft';
 import { useAuth } from '../contexts/AuthContext';
-import { useMaxUploadMb } from '../lib/upload-limit';
-import { useI18n } from '../lib/i18n';
-import { useToast } from '../components/Toast';
-import { useTelegramMainButton } from '../lib/tma-hooks';
+import { ApiError, useApi } from '../lib/api';
+import { useAppConfig } from '../lib/app-config';
 import { triggerHaptic } from '../lib/telegram-tma';
-import { FileText, ClipboardPaste, Sparkles, PenLine, Loader2, Plus, Trash2, Check, ArrowRight, ArrowLeft, Link2, Send, UploadCloud } from 'lucide-react';
+import { useTelegramMainButton } from '../lib/tma-hooks';
+import type { FileDraft } from '../lib/upload';
 import { cn } from '../lib/utils';
-import AddToLibrary from '../components/AddToLibrary';
-import { mergeDraft, type DraftQuestion } from '../../shared/draft';
+import FileDrop, { type FileDropHandle } from '../components/FileDrop';
+import FormatGuide from '../components/FormatGuide';
+import QuestionList from '../components/editor/QuestionList';
+import QuizFields, { EMPTY_META, type QuizMeta } from '../components/editor/QuizFields';
+import SaveBar from '../components/editor/SaveBar';
+import { cleaned, goToQuestion, isOpen, useQuestions } from '../components/editor/questions';
+import { useToast } from '../components/Toast';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { field } from '../components/ui/field';
 
-/**
- * /create — ustа (bot bilan bir xil oqim): Manba → Tekshirish → Sozlamalar → Nashr.
- * Parser/AI serverda; bu yerda faqat qoralama tahriri. Nashr: POST /api/quizzes (QuizCreationService.publish).
- */
-type Step = 'source' | 'review' | 'settings' | 'done';
 type Method = 'file' | 'text' | 'ai' | 'manual';
-type Visibility = 'private' | 'unlisted' | 'public';
+const METHODS: [Method, string, typeof FileText][] = [['file', 'Fayldan', FileText], ['text', 'Matndan', ListPlus], ['ai', 'AI yordamida', Sparkles], ['manual', "O'zim yozaman", PenLine]];
+const COUNTS = [5, 10, 20, 30, 50];
 
-/** correctAnswer = -1: javob hali belgilanmagan */
-type Q = DraftQuestion;
-const isOpen = (q: Q) => !!q.needsReview && q.correctAnswer < 0;
-interface Report { totalFound: number; validQuestions: number; needsReviewCount: number; warnings: string[] }
-
-const blankQ = (): Q => ({ question: '', options: ['', '', '', ''], correctAnswer: 0 });
-const STEPS: Step[] = ['source', 'review', 'settings', 'done'];
-
+/** /create — yangi test: savollar manbasi, keyin (kerak bo'lsa) tahrir va saqlash. */
 export default function CreateQuiz() {
   const [params] = useSearchParams();
   const reviewId = params.get('review');
   // Bot xabarlaridagi va t.me havolalaridagi eski manzil
-  return reviewId ? <Navigate to={`/review/${reviewId}`} replace /> : <CreateWizard />;
+  return reviewId ? <Navigate to={`/review/${reviewId}`} replace /> : <NewQuiz />;
 }
 
-/** Fayldagi noaniqlik sababi va asl matni */
-function ReviewNote({ reason, source }: { reason?: 'none' | 'multiple'; source?: string }) {
-  const { t } = useI18n();
-  return (
-    <div className="mb-3 rounded-xl border border-marker bg-marker-soft px-3 py-2 text-sm text-ink">
-      <span className="font-bold">{t(`create.review.${reason || 'none'}`)}</span>
-      {source && (
-        <details className="mt-1 text-ink-2">
-          <summary className="cursor-pointer text-ink-3">{t('create.review.source')}</summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-sm">{source}</pre>
-        </details>
-      )}
-    </div>
-  );
-}
-
-function CreateWizard() {
-  const { authFetch } = useAuth();
-  const maxMb = useMaxUploadMb();
-  const { t } = useI18n();
+function NewQuiz() {
+  const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
-
-  const [step, setStep] = useState<Step>('source');
+  const config = useAppConfig();
+  const { subscription, refreshSubscription } = useAuth();
   const [method, setMethod] = useState<Method>('file');
-  const [busy, setBusy] = useState(false);
+  const [checkFirst, setCheckFirst] = useState(false);
   const [text, setText] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiCount, setAiCount] = useState(10);
-  const [questions, setQuestions] = useState<Q[]>([]);
-  const [report, setReport] = useState<Report | null>(null);
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Umumiy');
-  const [categories, setCategories] = useState<string[]>(['Umumiy']);
-  const [time, setTime] = useState(0);
-  const [visibility, setVisibility] = useState<Visibility>('unlisted');
-  const [created, setCreated] = useState<any>(null);
-  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [topic, setTopic] = useState('');
+  const [count, setCount] = useState(10);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<ApiError | null>(null);
+  /** Savollar o'qilgan: tahrir ochiq */
+  const [draft, setDraft] = useState<{ source: string; notes: string[] } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [strict, setStrict] = useState(false);
+  const [meta, setMeta] = useState<QuizMeta>(EMPTY_META);
+  const list = useQuestions();
+  const drop = useRef<FileDropHandle>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const open = useCallback((source: string, questions: Parameters<typeof list.load>[0], notes: string[] = [], title = '') => {
+    list.load(questions);
+    setDraft({ source, notes });
+    setMeta((m) => ({ ...m, title: m.title || title }));
+    setStrict(false);
+    setProblem(null);
+    setEditing(true);
+    window.scrollTo(0, 0);
+  }, [list.load]);
+  const onDraft = useCallback((d: FileDraft) => open(d.source, d.questions, d.notice ? [d.notice] : [], d.title), [open]);
 
   useEffect(() => {
-    fetch('/api/categories').then((r) => r.json()).then((d) => d.categories && setCategories(d.categories)).catch(() => {});
-    return () => { if (pollRef.current) clearTimeout(pollRef.current); };
-  }, []);
+    if (!editing) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [editing]);
 
-  const fail = (e: any, fallback = t('common.error')) => toast.error(e?.message || fallback);
-
-  const gotoReview = (qs: Q[], rep: Report | null, suggested?: string) => {
-    setQuestions(qs);
-    setReport(rep);
-    if (suggested && !title) setTitle(suggested);
-    setStep('review');
+  const attempt = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    try { await work(); } catch (e) { if (alive.current) setProblem(e as ApiError); } finally { if (alive.current) setBusy(false); }
   };
 
-  // ---------- 1) Manba ----------
-  const readSource = async () => {
-    setBusy(true);
-    try {
-      if (method === 'manual') return gotoReview([blankQ()], null);
+  const readText = () => attempt(async () => {
+    const d = await api('POST', '/api/drafts/text', { text });
+    // Noaniq savolning sababi o'z kartasida yozilgan
+    const notes = (d.report?.warnings || []).filter((w: string) => !w.includes("qo'lda tekshirish kerak")).slice(0, 5);
+    open('hemis', mergeDraft(d.questions, d.review), notes);
+  });
 
-      if (method === 'text') {
-        const res = await authFetch('/api/drafts/text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.error || t('common.error'));
-        return gotoReview(mergeDraft(d.questions, d.review), d.report);
-      }
-
-      if (method === 'file') {
-        if (!file) return toast.error(t('create.file.hint'));
-        const fd = new FormData();
-        fd.append('file', file);
-        const res = await authFetch('/api/drafts/file', { method: 'POST', body: fd });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.error || t('common.error'));
-        return gotoReview(mergeDraft(d.questions, d.review), d.report, d.suggestedTitle);
-      }
-
-      // AI: fon vazifasi + polling
-      const res = await authFetch('/api/ai/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: aiPrompt, count: aiCount }) });
-      const d = await res.json();
-      if (res.status === 402) { toast.info(d.error || t('paywall.quota')); navigate('/pricing'); return; }
-      if (!res.ok) throw new Error(d.error || t('common.error'));
-      const jobId = d.job.id as string;
-      const started = Date.now();
-      await new Promise<void>((resolve, reject) => {
-        const tick = async () => {
-          try {
-            const r = await authFetch(`/api/ai/jobs/${jobId}`);
-            const j = (await r.json()).job;
-            if (j?.status === 'done') { gotoReview(j.questions, { totalFound: j.questions.length + (j.dropped || 0), validQuestions: j.questions.length, needsReviewCount: 0, warnings: [...(j.notice ? [j.notice] : []), ...(j.dropped ? [`${j.dropped} ta yaroqsiz/takror savol tashlandi`] : [])] }); return resolve(); }
-            if (j?.status === 'failed') return reject(new Error(j.error || t('common.error')));
-            if (Date.now() - started > 180_000) return reject(new Error('AI javob bermadi (vaqt tugadi). Kvota qaytarildi.'));
-            pollRef.current = setTimeout(tick, 1500);
-          } catch (e) { reject(e); }
-        };
-        tick();
-      });
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
+  const askAi = () => attempt(async () => {
+    const { job: { id } } = await api('POST', '/api/ai/jobs', { prompt: topic, count });
+    const until = Date.now() + 180_000;
+    while (alive.current && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const job = await api('GET', `/api/ai/jobs/${id}`).then((d) => d.job, (e: ApiError) => { if (!e.offline) throw e; });
+      if (job?.status === 'failed') throw new ApiError(job.error || "AI savol tuza olmadi. Birozdan keyin qayta urinib ko'ring.", 400);
+      if (job?.status === 'done') return alive.current ? open('gemini', job.questions, [job.notice, job.dropped && `${job.dropped} ta takror yoki yaroqsiz savol olib tashlandi.`].filter(Boolean)) : undefined;
     }
-  };
+    if (alive.current) throw new ApiError("AI hali javob bermadi. Birozdan keyin qayta urinib ko'ring.", 504);
+  });
 
-  // ---------- 2) Tekshirish (tahrirlash) ----------
-  const updateQ = (i: number, patch: Partial<Q>) => setQuestions((qs) => qs.map((q, k) => (k === i ? { ...q, ...patch } : q)));
-  const updateOpt = (i: number, o: number, v: string) => setQuestions((qs) => qs.map((q, k) => (k === i ? { ...q, options: q.options.map((x, m) => (m === o ? v : x)) } : q)));
-  const addOpt = (i: number) => setQuestions((qs) => qs.map((q, k) => (k === i && q.options.length < 6 ? { ...q, options: [...q.options, ''] } : q)));
-  const removeOpt = (i: number, o: number) =>
-    setQuestions((qs) => qs.map((q, k) => {
-      if (k !== i || q.options.length <= 2) return q;
-      const options = q.options.filter((_, m) => m !== o);
-      // To'g'ri variant o'chirilsa, javob qaytadan belgilanadi: birinchi variant jimgina tanlanmaydi
-      const correctAnswer = q.correctAnswer === o ? -1 : q.correctAnswer > o ? q.correctAnswer - 1 : q.correctAnswer;
-      return { ...q, options, correctAnswer };
-    }));
-
-  const cleaned = useMemo(
-    () => questions.map((q) => {
-      const opts = q.options.map((o) => o.trim());
-      const keep = opts.map((o, i) => (o ? i : -1)).filter((i) => i >= 0);
-      const base = { question: q.question.trim(), options: keep.map((i) => opts[i]), correctAnswer: keep.indexOf(q.correctAnswer), explanation: q.explanation };
-      return isOpen(q) ? { ...base, needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText?.slice(0, 4000) } : base;
-    }),
-    [questions]
-  );
-  const openCount = questions.filter(isOpen).length;
-  const firstInvalid = cleaned.findIndex((q) => !q.question || q.options.length < 2 || (q.correctAnswer < 0 && !('needsReview' in q)));
-
-  const toSettings = () => {
-    if (cleaned.length === 0) return toast.error(t('create.noQuestions'));
-    if (firstInvalid >= 0) return toast.error(`${firstInvalid + 1}-savol to'liq emas (matn, kamida 2 variant va to'g'ri javob kerak)`);
-    setStep('settings');
-  };
-
-  // ---------- 3) Nashr ----------
-  const publish = async () => {
-    setBusy(true);
-    try {
-      const res = await authFetch('/api/quizzes', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim() || undefined, category, timeLimitMinutes: time, visibility, questions: cleaned, sourceType: method === 'ai' ? 'gemini' : method === 'manual' ? 'manual' : 'hemis' }),
-      });
-      const d = await res.json();
-      if (res.status === 402) { toast.info(d.error || t('toast.paywall')); if (d.paywall) navigate('/pricing'); return; }
-      if (!res.ok) throw new Error(d.details?.[0]?.message || d.error || t('common.error'));
+  const openCount = list.questions.filter(isOpen).length;
+  const save = () => {
+    if (!list.questions.length) return toast.info('Kamida bitta savol kerak.');
+    if (list.problem) { setStrict(true); return goToQuestion(list.problem.key); }
+    return attempt(async () => {
+      const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source });
       triggerHaptic('notification', 'success');
-      if (d.truncated) toast.info(`Tarif chegarasi: faqat ${d.maxQuestions} ta savol saqlandi.`);
-      setCreated(d.quiz);
-      setStep('done');
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
+      if (d.truncated) toast.info(`Tarifingizda bitta testga ${d.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.`);
+      navigate(`/review/${d.quiz.id}`, { replace: true });
+    });
   };
 
-  const shareUrl = created ? `${window.location.origin}/q/${created.slug || created.id}` : '';
-  const copy = async () => { try { await navigator.clipboard.writeText(shareUrl); toast.success(t('common.copied')); } catch { toast.info(shareUrl); } };
+  const aiOff = config?.hasGeminiKey === false;
+  const start = { file: () => drop.current?.pick(), text: readText, ai: askAi, manual: () => { open('manual', []); list.add(); } }[method];
+  const canStart = { file: true, text: text.trim().length >= 10, ai: !aiOff && topic.trim().length >= 3, manual: true }[method];
+  const startText = { file: 'Fayl tanlash', text: 'Savollarga ajratish', ai: 'Savol tuzish', manual: 'Birinchi savolni yozish' }[method];
+  // Telegram ichida asosiy amal pastdagi katta tugmada ham turadi
+  useTelegramMainButton({ text: editing ? 'Testni saqlash' : startText, visible: true, disabled: busy || (!editing && !canStart), loading: busy, onClick: editing ? save : start });
 
-  // Telegram Mini App: pastdagi asosiy tugma joriy bosqichning amalini bajaradi
-  const answerable = (created?.total_questions || 0) > 0;
-  const reviewPath = `/review/${created?.id}`;
-  const main = step === 'source' ? { text: t('create.parse'), fn: readSource, ok: !busy }
-    : step === 'review' ? { text: t('common.next'), fn: toSettings, ok: true }
-    : step === 'settings' ? { text: t('common.publish'), fn: publish, ok: !busy }
-    : answerable ? { text: t('create.open'), fn: () => navigate(`/quiz/${created?.id}`), ok: true }
-    : { text: t('create.review.title'), fn: () => navigate(reviewPath), ok: true };
-  useTelegramMainButton({ text: main.text, visible: true, disabled: !main.ok, loading: busy, onClick: main.fn });
+  const failure = problem && (
+    <div role="alert" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+      <p className="font-semibold text-red">{problem.data?.details?.[0]?.message || problem.message}</p>
+      {problem.paywall && <Link to="/pricing" className="flex min-h-11 items-center font-bold text-link underline">Tariflarni ko'rish</Link>}
+    </div>
+  );
 
-  const card = 'bg-paper border rounded-card p-5 sm:p-6 border-line';
-  const inputCls = 'w-full bg-paper border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:border-pen';
-  const stepIdx = STEPS.indexOf(step);
+  if (editing) {
+    const read = draft?.source === 'manual' ? 'Savollarni yozing' : `${list.questions.length} savol ${draft?.source === 'gemini' ? 'tuzildi' : "o'qildi"}`;
+    return (
+      <div className="bg-desk">
+        <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-5 md:pt-8">
+          <button type="button" onClick={() => { setProblem(null); setEditing(false); }} className="flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Boshqa manba</button>
+          <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">{read}</h1>
+          {openCount > 0 && <p className="mt-2.5 text-lg text-ink-2">{openCount} tasida to'g'ri javob aniq emas. Hozir belgilasangiz ham, saqlab keyin tuzatsangiz ham bo'ladi.</p>}
+          {draft?.notes.map((n) => <p key={n} className="mt-1.5 text-ink-2">{n}</p>)}
+          <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
+            <aside aria-label="Test haqida" className="rounded-card border border-line bg-paper p-5 lg:sticky lg:top-24"><QuizFields value={meta} onChange={(next) => setMeta((m) => ({ ...m, ...next }))} /></aside>
+            <QuestionList questions={list.questions} strict={strict} onEdit={list.edit} onRemove={list.remove} onAdd={list.add} />
+          </div>
+        </div>
+        <SaveBar problem={strict ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={<Button loading={busy} onClick={save} className="max-sm:w-full">Testni saqlash</Button>}>
+          {failure || <span className="max-sm:hidden">Hali saqlanmagan: sahifani yopsangiz, savollar yo'qoladi.</span>}
+        </SaveBar>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-3xl mx-auto w-full px-4 pt-4 pb-28">
-      <h1 className="text-2xl font-extrabold text-ink mb-4">{t('create.title')}</h1>
-
-      <ol className="flex items-center gap-2 mb-6" aria-label="Bosqichlar">
-        {STEPS.map((s, i) => (
-          <li key={s} className="flex items-center gap-2 flex-1">
-            <span className={cn('w-7 h-7 rounded-full text-sm font-bold flex items-center justify-center shrink-0', i < stepIdx ? 'bg-green-solid text-on-pen' : i === stepIdx ? 'bg-pen text-on-pen' : 'bg-desk text-ink-3')} aria-current={i === stepIdx ? 'step' : undefined}>
-              {i < stepIdx ? <Check className="w-3.5 h-3.5" /> : i + 1}
-            </span>
-            <span className={cn('text-sm font-bold hidden sm:block', i === stepIdx ? 'text-ink' : 'text-ink-3')}>{t(`create.step.${s}`)}</span>
-            {i < STEPS.length - 1 && <span className="h-px bg-desk flex-1" />}
-          </li>
-        ))}
-      </ol>
-
-      {step === 'source' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2" role="tablist">
-            {([['file', FileText], ['text', ClipboardPaste], ['ai', Sparkles], ['manual', PenLine]] as [Method, any][]).map(([m, Icon]) => (
-              <button key={m} role="tab" aria-selected={method === m} onClick={() => setMethod(m)} className={cn('p-3 rounded-btn border text-sm font-bold flex items-center gap-2 text-left transition-colors', method === m ? 'bg-pen-soft border-pen text-ink' : 'bg-paper border-line text-ink-2 hover:border-pen')}>
-                <Icon className="w-4 h-4 shrink-0" /> {t(`create.method.${m}`)}
-              </button>
-            ))}
-          </div>
-
-          <div className={card}>
-            {method === 'file' && (
-              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-line hover:border-pen rounded-btn py-10 cursor-pointer text-center">
-                <UploadCloud className="w-8 h-8 text-link" />
-                <span className="text-sm font-bold text-ink-2">{file ? file.name : t('create.file.hint')}</span>
-                <span className="text-sm text-ink-3">.docx · .txt · .pdf{maxMb ? ` · ${maxMb} MB` : ''}</span>
-                <input type="file" accept=".docx,.txt,.pdf" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-              </label>
-            )}
-            {method === 'text' && <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} placeholder={t('create.text.hint')} className={cn(inputCls, 'font-mono text-sm')} aria-label={t('create.text.hint')} />}
-            {method === 'ai' && (
-              <div className="space-y-3">
-                <textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} rows={6} placeholder={t('create.ai.hint')} className={inputCls} aria-label={t('create.ai.hint')} />
-                <label className="text-sm font-bold text-ink-3 flex items-center gap-3">
-                  {t('create.ai.count')}
-                  <select value={aiCount} onChange={(e) => setAiCount(Number(e.target.value))} className="bg-paper border border-line rounded-lg px-2 py-1 text-ink">
-                    {[5, 10, 20, 30, 50].map((n) => <option key={n} value={n} className="bg-paper">{n}</option>)}
-                  </select>
-                </label>
-              </div>
-            )}
-            {method === 'manual' && <p className="text-base text-ink-3">{t('create.review.hint')}</p>}
-          </div>
-
-          <button onClick={readSource} disabled={busy || (method === 'text' && text.trim().length < 10) || (method === 'ai' && aiPrompt.trim().length < 3)} className="w-full py-3.5 rounded-btn bg-pen hover:opacity-90 disabled:opacity-50 text-on-pen font-bold text-sm flex items-center justify-center gap-2">
-            {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> {method === 'ai' ? t('create.ai.running') : t('common.loading')}</> : <>{t('create.parse')} <ArrowRight className="w-4 h-4" /></>}
+    <div className="mx-auto max-w-[1000px] px-[clamp(16px,3vw,40px)] pt-7 pb-14 md:pt-10">
+      <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em]">Yangi test</h1>
+      <div role="group" aria-label="Savollar qayerdan olinadi" className="mt-6 grid grid-cols-2 gap-2 md:grid-cols-4">
+        {METHODS.map(([id, label, Icon]) => (
+          <button key={id} type="button" aria-pressed={method === id} disabled={busy} onClick={() => { setMethod(id); setProblem(null); if (id === 'ai') refreshSubscription(); }} className={cn('flex min-h-14 items-center gap-2.5 rounded-xl px-4 text-left leading-tight font-bold', method === id ? 'bg-block text-on-block' : 'bg-pen-soft hover:bg-pen/15')}>
+            <Icon className="size-5 shrink-0" aria-hidden="true" />{label}
           </button>
-        </div>
-      )}
+        ))}
+      </div>
 
-      {step === 'review' && (
-        <div className="space-y-4">
-          {report && (
-            <div className="rounded-btn border border-line bg-paper p-4 text-sm space-y-1" role="status">
-              <div className="font-extrabold text-green">{t('create.report.read', { n: report.validQuestions })}</div>
-              {report.needsReviewCount > 0 && <div className="font-bold text-ink">{t('create.report.unsure', { n: report.needsReviewCount })}</div>}
-              {report.warnings.slice(0, 5).map((w, i) => <div key={i} className="text-ink-3">• {w}</div>)}
-            </div>
-          )}
-          <p className="text-sm text-ink-3">{t('create.review.hint')}</p>
-
-          {questions.map((q, i) => (
-            <div key={i} className={cn(card, (firstInvalid === i || isOpen(q)) && 'border-marker')}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-bold text-link">{i + 1} / {questions.length}</span>
-                <button onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))} aria-label={t('common.remove')} className="text-red hover:text-red p-1"><Trash2 className="w-4 h-4" /></button>
-              </div>
-              <textarea value={q.question} onChange={(e) => updateQ(i, { question: e.target.value })} rows={2} className={cn(inputCls, 'mb-3 resize-none')} aria-label={`${i + 1}-savol`} />
-              {isOpen(q) && <ReviewNote reason={q.reviewReason} source={q.sourceText} />}
-              <div className="space-y-2">
-                {q.options.map((o, k) => (
-                  <div key={k} className={cn('flex items-center gap-2 p-1.5 rounded-xl border', q.correctAnswer === k ? 'bg-green-soft border-green-line/40' : 'border-line')}>
-                    <button onClick={() => updateQ(i, { correctAnswer: k })} aria-pressed={q.correctAnswer === k} aria-label={`${String.fromCharCode(65 + k)} — to'g'ri javob`} className={cn('w-7 h-7 rounded-lg text-sm font-bold shrink-0', q.correctAnswer === k ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-3')}>{String.fromCharCode(65 + k)}</button>
-                    <input value={o} onChange={(e) => updateOpt(i, k, e.target.value)} className="flex-1 bg-transparent text-sm text-ink" aria-label={`${String.fromCharCode(65 + k)} variant`} />
-                    {q.options.length > 2 && <button onClick={() => removeOpt(i, k)} aria-label={t('common.remove')} className="text-ink-3 hover:text-red px-1"><Trash2 className="w-3.5 h-3.5" /></button>}
-                  </div>
-                ))}
-                {q.options.length < 6 && <button onClick={() => addOpt(i)} className="text-sm font-bold text-link hover:text-link flex items-center gap-1"><Plus className="w-3 h-3" /> variant</button>}
-              </div>
-            </div>
+      <div className="mt-6 flex flex-col gap-5">
+        {method === 'file' && (
+          <>
+            <FileDrop ref={drop} primary className="sm:min-h-44" onDraft={checkFirst ? onDraft : undefined} />
+            <label className="flex min-h-11 w-fit items-center gap-3 font-semibold"><input type="checkbox" checked={checkFirst} onChange={(e) => setCheckFirst(e.target.checked)} className="size-5.5 shrink-0 accent-pen" />Saqlashdan oldin savollarni o'zim ko'rib chiqaman</label>
+          </>
+        )}
+        {method === 'text' && (
+          <label className="block font-semibold">Savollar matni
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} placeholder={'1. Savol matni?\nA) birinchi variant\nB) ikkinchi variant\nJavob: B'} className={cn(field, 'mt-1.5 font-mono text-[15px] leading-relaxed')} />
+          </label>
+        )}
+        {method === 'ai' && (aiOff
+          ? <EmptyState title="AI yordami hozircha yoqilmagan." action={<Button onClick={() => setMethod('file')}>Fayl yuklash</Button>}>Tayyor savollaringiz bo'lsa, faylini yuklang yoki matnini qo'ying.</EmptyState>
+          : (
+            <>
+              <label className="block font-semibold">Mavzu yoki konspekt matni
+                <textarea value={topic} onChange={(e) => setTopic(e.target.value)} rows={8} maxLength={120_000} placeholder="Masalan: yurak qisqarishi, sistola va diastola, yurak sikli bosqichlari" className={cn(field, 'mt-1.5')} />
+              </label>
+              <label className="flex flex-wrap items-center gap-x-3 gap-y-1.5 font-semibold">Nechta savol
+                <select value={count} onChange={(e) => setCount(Number(e.target.value))} className={cn(field, 'min-h-12 w-28')}>{COUNTS.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+                <span className="font-normal text-ink-2">Bugun yana {subscription.ai_tests_remaining} marta tuzsa bo'ladi.</span>
+              </label>
+              <p className="text-ink-2">AI adashishi mumkin. Saqlashdan oldin savol va javoblarni o'qib chiqing.</p>
+            </>
           ))}
+        {method === 'manual' && <p className="max-w-[60ch] text-lg text-ink-2">Savolni yozasiz, variantlarini kiritasiz va to'g'risining harfini bosasiz. Keyin yana savol qo'shasiz.</p>}
 
-          <button onClick={() => setQuestions((qs) => [...qs, blankQ()])} className="w-full py-3 border-2 border-dashed border-line hover:border-pen rounded-btn text-sm font-bold text-ink-2 hover:text-ink flex items-center justify-center gap-2"><Plus className="w-4 h-4" /> {t('create.addQuestion')}</button>
-
-          {openCount > 0 && <p className="text-sm text-ink" role="status">{t('create.review.later', { n: openCount })}</p>}
-
-          <div className="flex gap-2">
-            <button onClick={() => setStep('source')} className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 text-sm font-bold flex items-center gap-2 min-h-11"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
-            <button onClick={toSettings} className="flex-1 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center justify-center gap-2">{t('common.next')} <ArrowRight className="w-4 h-4" /></button>
-          </div>
-        </div>
-      )}
-
-      {step === 'settings' && (
-        <div className="space-y-4">
-          <div className={cn(card, 'space-y-4')}>
-            <label className="block text-sm font-bold text-ink-3">{t('create.name')}
-              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={`Test (${cleaned.length})`} className={cn(inputCls, 'mt-1')} />
-            </label>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <label className="block text-sm font-bold text-ink-3">{t('create.category')}
-                <select value={category} onChange={(e) => setCategory(e.target.value)} className={cn(inputCls, 'mt-1')}>
-                  {categories.map((c) => <option key={c} value={c} className="bg-paper">{c}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm font-bold text-ink-3">{t('create.time')}
-                <input type="number" min={0} max={600} value={time} onChange={(e) => setTime(Math.max(0, Math.min(600, parseInt(e.target.value) || 0)))} className={cn(inputCls, 'mt-1')} />
-              </label>
-            </div>
-          </div>
-
-          <fieldset className={card}>
-            <legend className="text-sm font-bold text-ink-2 px-1">{t('create.visibility')}</legend>
-            <div className="grid gap-2 mt-2">
-              {(['private', 'unlisted', 'public'] as Visibility[]).map((v) => (
-                <label key={v} className={cn('flex items-center gap-3 p-3 rounded-xl border cursor-pointer text-sm font-bold', visibility === v ? 'bg-pen-soft border-pen text-ink' : 'border-line text-ink-2')}>
-                  <input type="radio" name="visibility" checked={visibility === v} onChange={() => setVisibility(v)} className="accent-pen" />
-                  {t(`vis.${v}`)}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="flex gap-2">
-            <button onClick={() => setStep('review')} className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 text-sm font-bold flex items-center gap-2 min-h-11"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
-            <button onClick={publish} disabled={busy} className="flex-1 py-3 rounded-btn bg-green-solid hover:opacity-90 disabled:opacity-60 text-on-pen font-bold text-sm flex items-center justify-center gap-2">
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {t('common.publish')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step === 'done' && created && (
-        <div className={cn(card, 'text-center space-y-4')}>
-          <div className="w-14 h-14 rounded-full bg-green-soft border border-green-line/40 text-green flex items-center justify-center mx-auto"><Check className="w-7 h-7" /></div>
-          <h2 className="text-xl font-extrabold text-ink">{t('create.published')}</h2>
-          <p className="text-base text-ink-2">{created.title} · {t('common.questions', { n: created.total_questions })}</p>
-          {created.visibility !== 'private' ? (
-            <div className="flex items-center gap-2 bg-paper border border-line rounded-xl px-3 py-2 text-sm text-ink-2 break-all text-left">
-              <Link2 className="w-4 h-4 shrink-0 text-link" /> <span className="flex-1">{shareUrl}</span>
-              <button onClick={copy} className="font-bold text-link shrink-0">{t('common.copy')}</button>
-            </div>
-          ) : <p className="text-sm text-ink-3">{t('vis.private')}</p>}
-          {created.review_count > 0 && <Link to={reviewPath} className="block text-sm font-bold text-ink underline">{t('create.review.fix', { n: created.review_count })}</Link>}
-          <div className="flex flex-wrap gap-2 justify-center">
-            {answerable && <button onClick={() => navigate(`/quiz/${created.id}`)} className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm min-h-11">{t('create.open')}</button>}
-            {created.visibility !== 'private' && (
-              <a href={`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(created.title)}`} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center gap-2 min-h-11"><Send className="w-4 h-4" /> {t('create.openChat')}</a>
-            )}
-            <Link to="/library" className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 font-bold text-sm min-h-11">{t('nav.library')}</Link>
-          </div>
-          {answerable && <AddToLibrary quizId={created.id} visibility={created.visibility} onChange={(v) => setCreated((c: any) => ({ ...c, visibility: v }))} />}
-        </div>
-      )}
+        {failure}
+        {busy && method === 'ai' && <p role="status" className="text-ink-2">AI savollarni tuzyapti. Sahifani yopmang.</p>}
+        {(method !== 'file' && !(method === 'ai' && aiOff)) && <Button size="lg" loading={busy} disabled={!canStart} onClick={start} className="w-full sm:w-fit">{startText}</Button>}
+        {draft && list.questions.length > 0 && !busy && <button type="button" onClick={() => setEditing(true)} className="min-h-11 w-fit font-bold text-link">Boshlangan testga qaytish, {list.questions.length} savol</button>}
+        {(method === 'file' || method === 'text') && <FormatGuide />}
+      </div>
     </div>
   );
 }

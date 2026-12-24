@@ -5,6 +5,7 @@ import { useApi } from '../../lib/api';
 import { useToast } from '../Toast';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { field } from '../ui/field';
 
 /** Kutubxona ro'yxatlaridagi test (/api/library/public, mine, saved) */
 export interface LibraryQuiz {
@@ -33,8 +34,6 @@ export const plain = (s: string) => s.toLowerCase().replace(/[ʻʼ‘’`]/g, "'
 /** "Tibbiyot, 318 marta yechilgan" */
 export const about = (quiz: LibraryQuiz) => `${quiz.category || quiz.subject || 'Umumiy'}, ${quiz.attempts_count ? `${quiz.attempts_count} marta yechilgan` : 'hali yechilmagan'}`;
 export const cardGrid = 'grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-4.5';
-
-export const field = 'w-full rounded-xl border-2 border-line bg-paper px-4 py-2.5 text-base text-ink placeholder:text-ink-3 focus:border-pen';
 
 export function ShareDialog({ quiz, onClose }: { quiz: LibraryQuiz; onClose: () => void }) {
   const toast = useToast();

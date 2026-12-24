@@ -1,375 +1,185 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ChevronLeft, Download } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { 
-  ArrowLeft, Plus, Trash2, CheckCircle2, Save, PlayCircle, 
-  Download, Clock, Copy, Sparkles, Lock, Crown, ArrowRight, Check
-} from 'lucide-react';
-import { cn } from '../lib/utils';
-import { useToast } from '../components/Toast';
-import { useI18n } from '../lib/i18n';
+import { ApiError, useApi } from '../lib/api';
 import { downloadExport, type ExportFormat } from '../lib/download';
+import PageLoading from '../components/PageLoading';
+import Paywall from '../components/Paywall';
+import { useToast } from '../components/Toast';
+import QuestionList from '../components/editor/QuestionList';
+import QuizFields, { EMPTY_META, type QuizMeta } from '../components/editor/QuizFields';
+import SaveBar from '../components/editor/SaveBar';
+import { cleaned, goToQuestion, problemOf, useQuestions, type EditableQuestion } from '../components/editor/questions';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
 
-interface Question {
-  id?: string;
-  question: string;
-  options: string[];
-  correctAnswer: number;
-}
+const FORMATS: Record<string, string> = { txt: 'HEMIS .txt', docx: 'Word', xlsx: 'Excel', json: 'JSON' };
+interface Snapshot { meta: QuizMeta; questions: EditableQuestion[] }
+type Status = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
+/** /editor/:quizId — savollarni tuzatish. O'zgarish 1,5 soniyadan keyin o'zi saqlanadi. */
 export default function Editor() {
-  const { quizId } = useParams();
-  const navigate = useNavigate();
-  const { user, subscription, authFetch } = useAuth();
-
-  const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('Umumiy');
-  const [timeLimit, setTimeLimit] = useState(0);
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [sourceType, setSourceType] = useState('hemis');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle');
-  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const { quizId = '' } = useParams();
+  const { user, authFetch } = useAuth();
+  const api = useApi();
   const toast = useToast();
-  const { t } = useI18n();
-  const skipNextRef = useRef(false);
-  const savingRef = useRef(false);
-  const queuedRef = useRef(false);
-  const [copied, setCopied] = useState(false);
+  const [access, setAccess] = useState<{ editor: boolean; formats: string[] } | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [openCount, setOpenCount] = useState(0);
+  const [meta, setMeta] = useState<QuizMeta>(EMPTY_META);
+  const [status, setStatus] = useState<Status>('idle');
+  const [failure, setFailure] = useState<ApiError | null>(null);
+  const [savedAt, setSavedAt] = useState('');
+  const [exporting, setExporting] = useState('');
+  const [strict, setStrict] = useState(false);
+  const list = useQuestions();
+  const { questions } = list;
 
-  // M1: Entitlements tekshiruvi (faqat Pro va Master uchun)
-  const isProOrMaster = subscription.is_active && (subscription.plan === 'pro' || subscription.plan === 'master');
+  const latest = useRef<Snapshot>({ meta, questions });
+  latest.current = { meta, questions };
+  /** Serverdagi oxirgi holat. null: test hali ochilmagan */
+  const saved = useRef<Snapshot | null>(null);
+  /** Shu yerda qo'shilgan savollarga serverda berilgan ID lar */
+  const ids = useRef(new Map<string, string>());
+  const running = useRef<Promise<boolean> | null>(null);
+  const changed = () => Boolean(saved.current) && (saved.current!.meta !== latest.current.meta || saved.current!.questions !== latest.current.questions);
 
-  useEffect(() => {
-    async function loadQuiz() {
-      if (!quizId) return;
-      try {
-        const res = await authFetch(`/api/quizzes/${quizId}`);
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.quiz) throw new Error(data.error || "Test yuklanmadi. Qayta urinib ko'ring.");
-        if (data.quiz.user_id !== user?.uid) throw new Error("Bu testni faqat egasi tahrirlay oladi.");
-        setTitle(data.quiz.title);
-        setSubject(data.quiz.subject || 'Umumiy');
-        setTimeLimit(data.quiz.time_limit_minutes || 0);
-        setSourceType(data.quiz.source_type || 'hemis');
-        skipNextRef.current = true; // yuklangan holat "o'zgarish" emas
-        setQuestions(data.quiz.questions || []);
-      } catch (err: any) {
-        setLoadError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadQuiz();
-  }, [quizId]);
-
-  const handleQuestionChange = (index: number, text: string) => {
-    const updated = [...questions];
-    updated[index].question = text;
-    setQuestions(updated);
-  };
-
-  const handleOptionChange = (qIndex: number, optIndex: number, text: string) => {
-    const updated = [...questions];
-    updated[qIndex].options[optIndex] = text;
-    setQuestions(updated);
-  };
-
-  const handleCorrectAnswerChange = (qIndex: number, optIndex: number) => {
-    const updated = [...questions];
-    updated[qIndex].correctAnswer = optIndex;
-    setQuestions(updated);
-  };
-
-  const addQuestion = () => {
-    setQuestions([
-      ...questions,
-      {
-        question: 'Yangi savol matni',
-        options: ['Variant A', 'Variant B', 'Variant C', 'Variant D'],
-        correctAnswer: 0
-      }
-    ]);
-  };
-
-  const removeQuestion = (index: number) => {
-    if (questions.length <= 1) return;
-    setQuestions(questions.filter((_, i) => i !== index));
-  };
-
-  const latest = useRef({ title, subject, timeLimit, questions });
-  latest.current = { title, subject, timeLimit, questions };
-
-  /**
-   * Saqlash (avtosaqlash va qo'lda). Bir vaqtda faqat bitta so'rov: saqlash paytida yangi o'zgarish bo'lsa,
-   * u tugagach darhol yana bir marta saqlanadi (oxirgi holat hech qachon yo'qolmaydi). Ko'rinish (isPublic) YUBORILMAYDI —
-   * avval har saqlashda test ommaviy bo'lib qolardi.
-   */
-  const persist = useCallback(async (manual = false) => {
-    if (!quizId) return;
-    if (savingRef.current) { queuedRef.current = true; return; }
-    savingRef.current = true;
-    setStatus('saving');
+  const load = useCallback(async () => {
+    setError(null);
     try {
-      const cur = latest.current;
-      const res = await authFetch(`/api/quizzes/${quizId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          ...(cur.title.trim() ? { title: cur.title.trim() } : {}),
-          subject: cur.subject,
-          timeLimitMinutes: cur.timeLimit,
-          questions: cur.questions,
-        }),
-      });
-      if (res.status === 402) {
+      const { entitlements: { entitlements: can } } = await api('GET', '/api/subscriptions/status');
+      if (can.editor) {
+        const { quiz } = await api('GET', `/api/quizzes/${quizId}`);
+        if (quiz.user_id !== user?.uid) throw new ApiError('', 403);
+        saved.current = null; // yuklangan holat o'zgarish emas
+        list.load(quiz.questions || []);
+        setMeta({ title: quiz.title, category: quiz.category || quiz.subject || 'Umumiy', time: quiz.time_limit_minutes || 0, visibility: quiz.visibility || 'private' });
+        setOpenCount(quiz.review_count || 0);
+      }
+      setAccess({ editor: can.editor, formats: can.export_formats });
+    } catch (e) { setError(e as ApiError); }
+  }, [api, quizId, user?.uid, list.load]);
+  // Faqat test yoki odam almashganda: sessiya yangilansa, yozilayotgan matn ustidan qayta yuklanmaydi
+  useEffect(() => { setAccess(null); load(); }, [quizId, user?.uid]);
+
+  /** Bir vaqtda bitta so'rov. Kutish paytidagi yangi o'zgarish keyingi safar ketadi. */
+  const persist = useCallback(() => {
+    running.current ??= (async () => {
+      const now = latest.current, old = saved.current;
+      if (!old || !changed()) return true;
+      if (!now.meta.title.trim() || !now.questions.length || now.questions.some(problemOf)) return false;
+      setStatus('saving');
+      try {
+        const { title, category, visibility, time } = now.meta;
+        if (category !== old.meta.category || visibility !== old.meta.visibility) await api('PATCH', `/api/quizzes/${quizId}/settings`, { category, visibility });
+        const edited = now.questions !== old.questions;
+        const { quiz } = await api('PUT', `/api/quizzes/${quizId}`, {
+          title: title.trim(), timeLimitMinutes: time,
+          ...(edited && { questions: now.questions.map((q) => ({ ...cleaned(q), id: ids.current.get(q.key) ?? q.id })) }),
+        });
+        if (edited) now.questions.forEach((q, i) => ids.current.set(q.key, quiz.questions[i].id));
+        saved.current = now;
+        setFailure(null);
+        setSavedAt(new Date().toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit', hour12: false }));
+        setStatus(changed() ? 'dirty' : 'saved');
+        return true;
+      } catch (e) {
+        setFailure(e as ApiError);
         setStatus('error');
-        toast.error(t('toast.paywall'));
-        return;
+        return false;
       }
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.details?.[0]?.message || data.error || t('editor.error'));
-      }
-      setStatus('saved');
-      setLastSavedAt(new Date());
-      if (manual) toast.success(t('editor.saved'));
-    } catch (err: any) {
-      setStatus('error');
-      if (manual) toast.error(err.message || t('editor.error'));
-    } finally {
-      savingRef.current = false;
-      if (queuedRef.current) { queuedRef.current = false; persist(); }
-    }
-  }, [quizId]);
+    })().finally(() => { running.current = null; });
+    return running.current;
+  }, [api, quizId]);
+  const save = useCallback(async () => { await running.current; return persist(); }, [persist]);
 
-  // Avtosaqlash: o'zgarishdan 1.5 soniya keyin
   useEffect(() => {
-    if (loading) return;
-    if (skipNextRef.current) { skipNextRef.current = false; return; }
-    setStatus('dirty');
-    const h = setTimeout(() => persist(), 1500);
-    return () => clearTimeout(h);
-  }, [title, subject, timeLimit, questions]);
+    if (!access?.editor) return;
+    saved.current ??= latest.current;
+    if (!changed()) return;
+    setStatus((s) => (s === 'saving' ? s : 'dirty'));
+    const id = window.setTimeout(save, 1500);
+    return () => window.clearTimeout(id);
+  }, [meta, questions, access]);
 
-  // Saqlanmagan o'zgarish bilan sahifani yopishdan ogohlantirish
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (status === 'dirty' || status === 'saving') { e.preventDefault(); e.returnValue = ''; } };
+    if (status !== 'error' || !failure?.offline) return;
+    const id = window.setInterval(save, 5000);
+    window.addEventListener('online', save);
+    return () => { window.clearInterval(id); window.removeEventListener('online', save); };
+  }, [status, failure, save]);
+
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (changed()) e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [status]);
+    // Boshqa sahifaga o'tilsa, kutib turgan o'zgarish darhol ketadi
+    return () => { window.removeEventListener('beforeunload', warn); if (changed()) save(); };
+  }, [save]);
 
-  const doExport = async (format: ExportFormat) => {
-    if (!quizId) return;
-    const r = await downloadExport(authFetch, quizId, format, title || 'test');
-    if (r.ok) toast.success(t('export.done'));
-    else if (r.paywall) { toast.info(r.message || t('toast.paywall')); navigate('/pricing'); }
-    else toast.error(r.message || t('common.error'));
+  if (error) {
+    const own = error.status !== 403 && error.status !== 404;
+    return (
+      <div className="mx-auto max-w-[640px] px-4 py-16">
+        <EmptyState title={own ? error.message : error.status === 403 ? 'Bu testni faqat egasi tahrirlaydi.' : 'Bunday test topilmadi.'} action={own ? <Button onClick={load}>Qayta urinish</Button> : <Button to="/library?tab=mine">Testlarimni ochish</Button>} />
+      </div>
+    );
+  }
+  if (!access) return <PageLoading />;
+  if (!access.editor) {
+    return (
+      <Paywall feature="editor" title="Test muharriri" back={{ to: '/library?tab=mine', label: 'Testlarimga qaytish' }}>
+        Savol matnini tuzatasiz, yangi savol qo'shasiz va testni Word, Excel yoki HEMIS faylida yuklab olasiz.
+      </Paywall>
+    );
+  }
+
+  const missing = !meta.title.trim() ? 'Test nomini yozing.' : !questions.length ? 'Kamida bitta savol kerak.' : '';
+  const submit = () => {
+    setStrict(true);
+    if (list.problem) goToQuestion(list.problem.key); else save();
   };
-
-  // Paywall ko'rsatish
-  if (!isProOrMaster) {
-    return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <div className="bg-paper border rounded-card p-8 md:p-10 border-marker relative overflow-hidden">
-          <div className="w-20 h-20 rounded-card bg-marker-soft border-2 border-marker text-ink flex items-center justify-center mx-auto mb-6">
-            <Crown className="w-10 h-10" />
-          </div>
-
-          <span className="text-sm font-bold text-ink bg-marker-soft px-4 py-1.5 rounded-full border border-marker mb-4 inline-block">
-            PRO TARIF IMKONIYATI
-          </span>
-
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-ink mb-3">
-            Test Muharriri (Editor)
-          </h2>
-
-          <p className="text-base text-ink-2 leading-relaxed mb-8 max-w-md mx-auto font-medium">
-            Test savollarini tahrirlash, yangi savol qo'shish va qayta HEMIS shablonida yuklab olish imkoniyati <strong>Sessiya Pro</strong> va <strong>Grand Master</strong> tariflarida ochiq.
-          </p>
-
-          <button
-            onClick={() => navigate('/pricing')}
-            className="w-full py-4 bg-marker text-on-marker font-bold text-sm rounded-btn flex items-center justify-center gap-2 mb-4 transition-colors"
-          >
-            <span>Tariflarni ko'rish</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
-          <button 
-            onClick={() => navigate(-1)}
-            className="text-sm font-bold text-ink-3 hover:text-ink"
-          >
-            Orqaga qaytish
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <p role="alert" className="text-base text-ink-2 mb-6">{loadError}</p>
-        <button onClick={() => navigate('/library')} className="px-5 py-2.5 rounded-full bg-paper border border-line text-ink text-sm font-bold min-h-11">
-          Kutubxonaga qaytish
-        </button>
-      </div>
-    );
-  }
+  const download = async (format: string) => {
+    setExporting(format);
+    // Faylga oxirgi o'zgarish ham tushsin
+    if (changed() && !(await save())) toast.error("Avval to'ldirilmagan joylarni to'ldiring: o'zgarishlar hali saqlanmagan.");
+    else {
+      const r = await downloadExport(authFetch, quizId, format as ExportFormat, meta.title || 'test');
+      if (!r.ok) toast.error(r.message || "Fayl tayyor bo'lmadi. Qayta urinib ko'ring.");
+    }
+    setExporting('');
+  };
+  const state = missing ? <span className="font-bold text-red">{missing}</span>
+    : status === 'error' ? <span role="alert" className="font-semibold text-red">{failure?.offline ? 'Internet uzildi. Sahifani yopmang, ulanishi bilan saqlaymiz.' : `Saqlanmadi. ${failure?.data?.details?.[0]?.message || failure?.message}`}</span>
+    : { idle: "O'zgarishlar o'zi saqlanadi.", dirty: "O'zgardi, hozir saqlanadi.", saving: 'Saqlanmoqda…', saved: `Saqlandi, ${savedAt}` }[status as Exclude<Status, 'error'>];
 
   return (
-    <div className="max-w-4xl mx-auto w-full pt-4 pb-24 px-4">
-      
-      {/* Yuqori panel */}
-      <div className="flex items-center justify-between gap-3 mb-6 flex-wrap">
-        <button 
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-ink-3 hover:text-ink font-bold text-sm bg-paper border border-line px-4 py-2 rounded-full transition-colors min-h-11"
-        >
-          <ArrowLeft className="w-4 h-4" /> Orqaga
-        </button>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-paper border border-line rounded-full p-1" role="group" aria-label={t('export.title')}>
-            <Download className="w-3.5 h-3.5 text-link ml-2" aria-hidden="true" />
-            {(['txt', 'docx', 'xlsx'] as ExportFormat[]).map((f) => (
-              <button key={f} onClick={() => doExport(f)} className="px-2.5 py-1 rounded-full text-sm font-bold text-ink-2 hover:bg-pen-soft transition-colors min-h-11" title={`${t('export.title')} .${f}`}>
-                {f}
-              </button>
-            ))}
-          </div>
-
-          <span
-            role="status"
-            aria-live="polite"
-            className={cn('hidden sm:inline text-sm font-bold px-2', status === 'error' ? 'text-red' : status === 'saved' ? 'text-green' : 'text-ink-3')}
-          >
-            {status === 'saving' ? t('editor.saving') : status === 'dirty' ? t('editor.unsaved') : status === 'error' ? t('editor.error') : status === 'saved' && lastSavedAt ? `${t('editor.saved')} ${lastSavedAt.toLocaleTimeString()}` : ''}
-          </span>
-
-          <button
-            onClick={() => persist(true)}
-            disabled={status === 'saving'}
-            className="flex items-center gap-2 px-5 py-2.5 bg-pen text-on-pen rounded-full font-bold text-sm transition-colors min-h-11"
-          >
-            <Save className="w-4 h-4" />
-            <span>{status === 'saving' ? t('editor.saving') : t('common.save')}</span>
-          </button>
+    <div className="bg-desk">
+      <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-5 md:pt-8">
+        <Link to="/library?tab=mine" className="inline-flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Testlarim</Link>
+        <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em]">Testni tahrirlash</h1>
+        {openCount > 0 && (
+          <p className="mt-5 flex flex-wrap items-center gap-x-4 rounded-card bg-marker-soft px-5 py-2.5">
+            <span>{openCount} ta savolning javobi belgilanmagan, ular bu ro'yxatda ko'rinmaydi.</span>
+            <Link to={`/review/${quizId}`} className="flex min-h-11 items-center font-bold text-link underline">Javobini belgilash</Link>
+          </p>
+        )}
+        <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
+          <aside aria-label="Test haqida" className="rounded-card border border-line bg-paper p-5 lg:sticky lg:top-24">
+            <QuizFields value={meta} onChange={(next) => setMeta((m) => ({ ...m, ...next }))} />
+            {access.formats.length > 0 && (
+              <div className="mt-5 border-t border-line pt-4">
+                <h2 className="font-semibold">Yuklab olish</h2>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {access.formats.map((f) => <Button key={f} variant="outline" size="sm" loading={exporting === f} disabled={Boolean(exporting)} onClick={() => download(f)}>{exporting !== f && <Download className="size-4.5" aria-hidden="true" />}{FORMATS[f] || f}</Button>)}
+                </div>
+              </div>
+            )}
+          </aside>
+          <QuestionList questions={questions} strict={strict} onEdit={list.edit} onRemove={list.remove} onAdd={list.add} />
         </div>
       </div>
-
-      {/* Test sarlavhasi kartasi */}
-      <div className="bg-paper border rounded-card p-6 sm:p-8 mb-6 border-line">
-        <label className="text-sm font-bold text-link block mb-2">
-          Test Nomi
-        </label>
-        <input 
-          type="text" 
-          value={title} 
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Test nomini kiriting..."
-          className="w-full text-xl sm:text-2xl font-extrabold bg-transparent border-b border-line focus:border-pen pb-2 text-ink placeholder:text-ink-3 mb-6"
-        />
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="text-sm font-bold text-ink-3 block mb-1.5">Fan / Kategoriya</label>
-            <input 
-              type="text" 
-              value={subject} 
-              onChange={(e) => setSubject(e.target.value)}
-              className="w-full bg-paper border border-line rounded-xl px-3.5 py-2 text-sm text-ink focus:border-pen"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-bold text-ink-3 block mb-1.5">Vaqt chegarasi (daqiqa, 0 = cheklanmagan)</label>
-            <input 
-              type="number" 
-              min={0}
-              value={timeLimit} 
-              onChange={(e) => setTimeLimit(parseInt(e.target.value) || 0)}
-              className="w-full bg-paper border border-line rounded-xl px-3.5 py-2 text-sm text-ink focus:border-pen"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Savollar ro'yxati */}
-      <div className="space-y-4 mb-8">
-        {questions.map((q, qIdx) => (
-          <div key={qIdx} className="bg-paper border rounded-card p-6 border-line hover:border-pen transition-colors">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-bold text-link">
-                Savol {qIdx + 1} / {questions.length}
-              </span>
-              {questions.length > 1 && (
-                <button 
-                  onClick={() => removeQuestion(qIdx)}
-                  className="text-red hover:text-red p-1.5 rounded-lg hover:bg-pen-soft transition-colors"
-                  title="Savolni o'chirish"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <textarea 
-              value={q.question}
-              onChange={(e) => handleQuestionChange(qIdx, e.target.value)}
-              rows={2}
-              className="w-full bg-paper border border-line rounded-xl p-3 text-sm sm:text-base text-ink focus:border-pen mb-4 resize-none leading-relaxed"
-              placeholder="Savol matnini kiriting..."
-            />
-
-            <div className="space-y-2">
-              <span className="text-sm font-bold text-ink-3 block">Variantlar (to'g'ri javobni tanlang):</span>
-              {q.options.map((opt, oIdx) => {
-                const isCorrect = q.correctAnswer === oIdx;
-                return (
-                  <div 
-                    key={oIdx} 
-                    className={cn(
-                      "flex items-center gap-2.5 p-2 rounded-xl border transition-colors",
-                      isCorrect ? "bg-green-soft border-green-line/40" : "bg-paper border-line"
-                    )}
-                  >
-                    <button 
-                      onClick={() => handleCorrectAnswerChange(qIdx, oIdx)}
-                      className={cn(
-                        "w-6 h-6 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 transition-colors",
-                        isCorrect ? "bg-green-solid text-on-pen" : "bg-desk text-ink-3 hover:bg-pen-soft"
-                      )}
-                      title="To'g'ri javob sifatida belgilash"
-                    >
-                      {String.fromCharCode(65 + oIdx)}
-                    </button>
-                    <input 
-                      type="text" 
-                      value={opt}
-                      onChange={(e) => handleOptionChange(qIdx, oIdx, e.target.value)}
-                      className="flex-1 bg-transparent border-none text-sm text-ink-2"
-                    />
-                    {isCorrect && (
-                      <Check className="w-4 h-4 text-green shrink-0 mr-1" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Savol qo'shish tugmasi */}
-      <button 
-        onClick={addQuestion}
-        className="w-full py-4 border-2 border-dashed border-line hover:border-pen rounded-btn text-sm font-bold text-ink-2 hover:text-ink hover:bg-pen-soft flex items-center justify-center gap-2 transition-colors mb-8"
-      >
-        <Plus className="w-4 h-4" /> Yangi Savol Qo'shish
-      </button>
-
+      <SaveBar problem={status === 'dirty' ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={<Button loading={status === 'saving'} disabled={Boolean(missing)} onClick={submit}>Saqlash</Button>}>{state}</SaveBar>
     </div>
   );
 }
