@@ -27,6 +27,9 @@ jobs:
       - run: npm run build
       - name: Bundle hajmi
         run: npm run size
+      # Mashinadagi tayyor Chrome ishlatiladi, brauzer yuklab olinmaydi
+      - name: Brauzerdagi oqim
+        run: npm run e2e
       - name: Testlar
         shell: bash # pipefail bilan
         run: |
