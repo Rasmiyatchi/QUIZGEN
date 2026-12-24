@@ -32,8 +32,9 @@ export default function Navbar() {
   const location = useLocation();
 
   if (FOCUS_PAGES.test(location.pathname)) return null;
-  if (!user && (loading || OWN_HEADER.test(location.pathname))) return null;
+  if (!user && OWN_HEADER.test(location.pathname)) return null;
 
+  // Kirgan-kirmagani aniqlanguncha ham joyi band turadi: sahifa keyin pastga siljib ketmaydi
   const plan = subscription?.is_active ? PLAN_NAMES[subscription.plan] : undefined;
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
@@ -51,7 +52,7 @@ export default function Navbar() {
           {user && <NavLink to="/history">{t('nav.history')}</NavLink>}
         </nav>
 
-        {!user ? (
+        {!user ? !loading && (
           <Button to={loginPath(location.pathname + location.search)} variant="outline" size="sm">{t('landing.login')}</Button>
         ) : (
           <div className="flex items-center gap-1 sm:gap-2">

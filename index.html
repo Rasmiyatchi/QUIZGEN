@@ -15,8 +15,23 @@
     <meta property="og:description" content="HEMIS test faylini yuklang va uni imtihon ko'rinishida yeching. Saytda, Telegram botda va Mini App'da ishlaydi. Fayl yuklash va yechish bepul." />
     <meta property="og:image" content="/og.png" />
     <!--/seo-->
-    <!-- Telegram WebApp SDK -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Telegram WebApp SDK faqat Telegram ichida yuklanadi, main.tsx uni kutadi. Oddiy brauzerda u sahifani to'sib turardi:
+         telegram.org sekin yoki yopiq bo'lsa, sayt ochilmasdi. -->
+    <script>
+      (function () {
+        var inside = /tgWebApp/.test(location.hash) || window.TelegramWebviewProxy || (window.external && 'notify' in window.external);
+        // Sahifa yangilanganda manzilda belgi qolmaydi, SDK esa parametrlarni shu yerda saqlab qo'yadi
+        try { inside = inside || /tgWebAppData/.test(sessionStorage.getItem('__telegram__initParams')); } catch (e) {}
+        if (!inside) return;
+        window.telegramSdk = new Promise(function (resolve) {
+          var s = document.createElement('script');
+          s.src = 'https://telegram.org/js/telegram-web-app.js';
+          s.onload = s.onerror = resolve;
+          setTimeout(resolve, 8000);
+          document.head.appendChild(s);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

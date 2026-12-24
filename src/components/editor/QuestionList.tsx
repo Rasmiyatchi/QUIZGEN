@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent } from 'react';
+import { memo, useEffect, useState, type KeyboardEvent } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import { REVIEW_REASON_TEXT } from '../../../shared/draft';
 import { cn } from '../../lib/utils';
@@ -66,13 +66,21 @@ const QuestionCard = memo(function QuestionCard({ n, q, strict, onEdit, onRemove
 interface ListProps extends Pick<CardProps, 'strict' | 'onEdit' | 'onRemove'> { questions: EditableQuestion[]; onAdd: () => void }
 
 export default function QuestionList({ questions, onAdd, ...card }: ListProps) {
+  // Yuzlab savol birdan chizilsa, telefon bir necha soniya qotadi: avval ko'rinadigani, qolgani bo'lak-bo'lak
+  const [limit, setLimit] = useState(8);
+  useEffect(() => {
+    if (limit === Infinity) return;
+    const id = window.setTimeout(() => setLimit(limit >= questions.length ? Infinity : limit + 8), 20);
+    return () => window.clearTimeout(id);
+  }, [limit, questions.length]);
+
   return (
     <section aria-label="Savollar">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 className="text-[22px] font-extrabold">Savollar <span className="ml-1 font-mono text-lg text-ink-3">{questions.length}</span></h2>
         <p className="text-ink-2">To'g'ri javobning harfini bosing.</p>
       </div>
-      <ol className="mt-4 flex flex-col gap-4">{questions.map((q, i) => <QuestionCard key={q.key} n={i + 1} q={q} {...card} />)}</ol>
+      <ol className="mt-4 flex flex-col gap-4">{questions.slice(0, limit).map((q, i) => <QuestionCard key={q.key} n={i + 1} q={q} {...card} />)}</ol>
       <button type="button" onClick={onAdd} className="mt-4 flex min-h-16 w-full items-center justify-center gap-2.5 rounded-card border-2 border-dashed border-pen/50 bg-paper font-bold hover:border-pen hover:bg-pen-soft"><Plus className="size-5" aria-hidden="true" />Savol qo'shish</button>
     </section>
   );
