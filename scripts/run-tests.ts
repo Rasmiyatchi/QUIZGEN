@@ -30,7 +30,12 @@ function runOne(file: string): Promise<{ file: string; code: number; out: string
   });
 }
 
-const results = await Promise.all(files.map(runOne));
+// Ko'p fayl o'z HTTP serverini ochadi: hammasi birdan ishga tushsa serverlar vaqtida javob bermay qoladi
+const results: Awaited<ReturnType<typeof runOne>>[] = [];
+let next = 0;
+await Promise.all(Array.from({ length: Math.max(2, Math.min(5, os.availableParallelism() - 2)) }, async () => {
+  while (next < files.length) { const i = next++; results[i] = await runOne(files[i]); }
+}));
 let tests = 0, pass = 0, fail = 0;
 for (const r of results) {
   process.stdout.write(`\n===== ${r.file} =====\n${r.out}`);

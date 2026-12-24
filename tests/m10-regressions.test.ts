@@ -46,7 +46,13 @@ async function start(env: Record<string, string>, entry = path.join(ROOT, 'serve
 function stop(s?: Server) {
   if (!s) return;
   s.proc.kill('SIGKILL');
-  fs.rmSync(s.dir, { recursive: true, force: true });
+  // Windows o'ldirilgan jarayonning papkasini darhol bo'shatmaydi (EBUSY), rmSync esa buni o'zi qayta urinmaydi
+  for (let i = 0; ; i++) {
+    try { return fs.rmSync(s.dir, { recursive: true, force: true }); } catch (e) {
+      if (i >= 50) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 
 const token = (uid: string, role = 'student') => jwt.sign({ uid, role, plan: 'free' }, SECRET, { expiresIn: '1h' });
@@ -89,6 +95,7 @@ describe('M10 — F0 regressiyalari', () => {
     s = await start({ NODE_ENV: 'development', MANUAL_PAYMENT_CARD_NUMBER: '8600 1111 2222 3333', MANUAL_PAYMENT_CARD_HOLDER: 'TEST EGASI', PAYME_MERCHANT_ID: 'm1', PAYME_SECRET_KEY: 'haqiqiy_kalit' });
     const db = new DatabaseSync(path.join(s.dir, 'data', 'quizgen.db'));
     for (const id of [A, B, ADMIN]) db.prepare('INSERT OR IGNORE INTO users (id, first_name) VALUES (?, ?)').run(id, id);
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(ADMIN); // rol tokendan emas, bazadan tekshiriladi
     db.close();
   });
   after(() => stop(s));

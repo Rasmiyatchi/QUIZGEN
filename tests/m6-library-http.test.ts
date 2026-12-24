@@ -185,8 +185,9 @@ describe('M6 — Kutubxona va yechish (HTTP)', () => {
     assert.notDeepEqual(order, qs(12).map((q) => q.question), 'tartib aralashgan bo\'lishi kerak (12! dan 1 ehtimol)');
 
     // To'g'ri javoblarni savol matniga qarab beramiz → 100%
-    const truth = new Map(qs(12).map((q) => [q.question, q.correctAnswer]));
-    const answers = order.map((t: string) => truth.get(t));
+    // (variantlar ham aralashadi — DEC-020 — shuning uchun javob o'rni variant matni bo'yicha topiladi)
+    const truth = new Map(qs(12).map((q) => [q.question, q.options[q.correctAnswer]]));
+    const answers = sh.json.questions.map((q: any) => q.options.indexOf(truth.get(q.question)));
     const fin = await B('POST', `/api/attempts/${sh.json.attempt.id}/finish`, { answersGiven: answers, timeSpentSeconds: 30 });
     assert.equal(fin.status, 200);
     assert.equal(fin.json.attempt.score, 12);
@@ -212,6 +213,10 @@ describe('M6 — Kutubxona va yechish (HTTP)', () => {
     const done = await B('POST', `/api/attempts/${exam.json.attempt.id}/finish`, { answersGiven: given });
     assert.equal(done.json.attempt.score, 3);
 
+    // "Xatolarim" pullik (wrong_only — DEC-020): bepul tarifda 402, Pro'da ochiq
+    const free = await B('POST', '/api/attempts', { quizId: quiz.id, mode: 'retry_wrong', retryWrongFromAttemptId: exam.json.attempt.id });
+    assert.equal(free.status, 402);
+    await ADMIN('POST', `/api/admin/users/${bU.uid}/subscription`, { plan: 'pro', durationDays: 30, reason: 'test', notifyUser: false });
     const retry = await B('POST', '/api/attempts', { quizId: quiz.id, mode: 'retry_wrong', retryWrongFromAttemptId: exam.json.attempt.id });
     assert.equal(retry.json.questions.length, 3);
     assert.deepEqual(retry.json.questions.map((q: any) => q.question), ['Savol 4?', 'Savol 5?', 'Savol 6?']);

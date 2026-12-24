@@ -23,8 +23,17 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F3** O'sish | | `v4/f3-growth` | ⏳ |
 | **F4** Deploy | | `v4/f4-deploy` | ⏳ |
 
+## v5 (TZ: `docs/TZ_V5.md`)
+
+| Bosqich | Mazmun | Branch | Holat |
+|---|---|---|---|
+| **F0** Buzuq joylar | server aralashtirish, `wrong_only`, `pay_demo` teshigi, cheklar himoyasi va admin tasdig'i, `start_code`, vidjet, Telegram Web sessiyasi, limitlar, kutubxona/natija/yuklash sahifalari (DEC-020) | `v5/f0-fixes` | ✅ 250/250 test |
+
 ## Ma'lum cheklovlar / keyingi qadamlar
-* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test tests/*.test.ts` umumiy bazada ishlaydi va testlar bekor bo'ladi.
+* Tarix sahifasi tugallanmagan urinishni ham "0%" deb ko'rsatadi.
+* Reyting bir foydalanuvchini bir necha marta ko'rsatadi. `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
+* Google Fonts CSP tomonidan to'siladi, sahifalar tizim shriftida ochiladi (F4 da shrift lokal bo'ladi).
+* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` umumiy bazada ishlaydi: faqat `--test-concurrency=1` bilan yuriting.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
 * SIGTERM bilan graceful shutdown Windows'da jarayon darajasida sinab bo'lmaydi (signal yo'q); mantiq unit-testda, Linux serverda `systemctl stop` bilan tekshirilsin.
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
