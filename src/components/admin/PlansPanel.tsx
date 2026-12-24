@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Cpu, Save, RotateCcw, Power, UserCog } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import AiUsagePanel from './AiUsagePanel';
 
 type AuthFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -135,6 +136,8 @@ export default function PlansPanel({ authFetch, notify }: Props) {
           <Power className="w-3.5 h-3.5" /> {aiEnabled ? "AI ni o'chirish" : 'AI ni yoqish'}
         </button>
       </div>
+
+      <AiUsagePanel authFetch={authFetch} />
 
       {/* Tariflar */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

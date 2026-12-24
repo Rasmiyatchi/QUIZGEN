@@ -128,7 +128,7 @@ export default function Home() {
       await new Promise(r => setTimeout(r, 300)); 
 
       setGeneratedQuizId(saved.quiz.id);
-      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, total: saved.quiz.total_questions, review: saved.quiz.review_count || 0, visibility: saved.quiz.visibility });
+      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, total: saved.quiz.total_questions, notice: data.notice, review: saved.quiz.review_count || 0, visibility: saved.quiz.visibility });
 
     } catch (err: any) {
       clearInterval(progressInterval);
@@ -170,6 +170,9 @@ export default function Home() {
             <p className="text-sm text-slate-300 font-medium mb-8 max-w-md mx-auto">
               Testda <strong className="text-emerald-400 font-extrabold">{generatedQuizMeta.total} ta savol</strong> bor.
             </p>
+            {generatedQuizMeta.notice && (
+              <p className="mb-8 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{generatedQuizMeta.notice}</p>
+            )}
             {generatedQuizMeta.review > 0 && (
               <Link to={`/create?review=${generatedQuizId}`} className="block mb-8 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
                 {generatedQuizMeta.review} ta savolda to'g'ri javob aniqlanmadi, ular testda chiqmaydi. <span className="font-bold underline">Javobini belgilash</span>

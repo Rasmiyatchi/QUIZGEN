@@ -196,7 +196,7 @@ function CreateWizard() {
           try {
             const r = await authFetch(`/api/ai/jobs/${jobId}`);
             const j = (await r.json()).job;
-            if (j?.status === 'done') { gotoReview(j.questions, { totalFound: j.questions.length + (j.dropped || 0), validQuestions: j.questions.length, needsReviewCount: 0, warnings: j.dropped ? [`${j.dropped} ta yaroqsiz/takror savol tashlandi`] : [] }); return resolve(); }
+            if (j?.status === 'done') { gotoReview(j.questions, { totalFound: j.questions.length + (j.dropped || 0), validQuestions: j.questions.length, needsReviewCount: 0, warnings: [...(j.notice ? [j.notice] : []), ...(j.dropped ? [`${j.dropped} ta yaroqsiz/takror savol tashlandi`] : [])] }); return resolve(); }
             if (j?.status === 'failed') return reject(new Error(j.error || t('common.error')));
             if (Date.now() - started > 180_000) return reject(new Error('AI javob bermadi (vaqt tugadi). Kvota qaytarildi.'));
             pollRef.current = setTimeout(tick, 1500);
