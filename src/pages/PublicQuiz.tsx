@@ -14,10 +14,10 @@ interface PublicQuizData {
   visibility: 'public' | 'private' | 'unlisted';
   status: string;
   slug?: string;
-  questions_count?: number;
+  total_questions?: number;
   views_count?: number;
-  creator_name?: string;
-  creator_username?: string;
+  author_name?: string;
+  author_username?: string;
   created_at?: string;
 }
 
@@ -36,7 +36,7 @@ interface LeaderboardEntry {
 export default function PublicQuiz() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: authLoading, authFetch } = useAuth();
 
   const [quiz, setQuiz] = useState<PublicQuizData | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -46,11 +46,11 @@ export default function PublicQuiz() {
 
   useEffect(() => {
     async function loadQuiz() {
-      if (!slug) return;
+      if (!slug || authLoading) return; // egasi o'z yopiq testini ko'rishi uchun avval sessiya aniqlanadi
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/quizzes/slug/${encodeURIComponent(slug)}`);
+        const res = await authFetch(`/api/quizzes/slug/${encodeURIComponent(slug)}`);
         const data = await res.json();
 
         if (res.ok && data.quiz) {
@@ -58,14 +58,14 @@ export default function PublicQuiz() {
 
           // Leaderboard yuklash
           try {
-            const lbRes = await fetch(`/api/quizzes/${data.quiz.id}/leaderboard?limit=5`);
+            const lbRes = await authFetch(`/api/quizzes/${data.quiz.id}/leaderboard?limit=5`);
             if (lbRes.ok) {
               const lbData = await lbRes.json();
               setLeaderboard(lbData.leaderboard || []);
             }
           } catch (_) {}
         } else {
-          setError(data.message || "Test topilmadi yoki yopiq holatda");
+          setError(data.error || "Test topilmadi yoki yopiq holatda");
         }
       } catch (err: any) {
         setError("Server bilan ulanishda xatolik yuz berdi");
@@ -75,7 +75,7 @@ export default function PublicQuiz() {
     }
 
     loadQuiz();
-  }, [slug]);
+  }, [slug, authLoading]);
 
   function handleCopyLink() {
     navigator.clipboard.writeText(window.location.href);
@@ -85,7 +85,7 @@ export default function PublicQuiz() {
 
   function getTelegramShareUrl() {
     if (!quiz) return '';
-    const text = `🎯 QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.questions_count || 0} ta\nBu yerda yeching:`;
+    const text = `🎯 QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.total_questions || 0} ta\nBu yerda yeching:`;
     return `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -149,11 +149,11 @@ export default function PublicQuiz() {
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
               <span className="font-bold text-slate-300">
-                ❓ {quiz.questions_count || 0} ta savol
+                ❓ {quiz.total_questions || 0} ta savol
               </span>
               <span>•</span>
               <span>
-                Muallif: <b className="text-slate-200">{quiz.creator_name || 'HEMIS'}</b>
+                Muallif: <b className="text-slate-200">{quiz.author_name || 'HEMIS'}</b>
               </span>
               {quiz.created_at && (
                 <>

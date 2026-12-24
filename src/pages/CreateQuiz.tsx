@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useMaxUploadMb } from '../lib/upload-limit';
 import { useI18n } from '../lib/i18n';
 import { useToast } from '../components/Toast';
 import { useTelegramMainButton } from '../lib/tma-hooks';
@@ -24,6 +25,7 @@ const STEPS: Step[] = ['source', 'review', 'settings', 'done'];
 
 export default function CreateQuiz() {
   const { authFetch } = useAuth();
+  const maxMb = useMaxUploadMb();
   const { t } = useI18n();
   const toast = useToast();
   const navigate = useNavigate();
@@ -204,7 +206,7 @@ export default function CreateQuiz() {
               <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-white/20 hover:border-blue-500/60 rounded-2xl py-10 cursor-pointer text-center">
                 <UploadCloud className="w-8 h-8 text-blue-400" />
                 <span className="text-sm font-bold text-slate-200">{file ? file.name : t('create.file.hint')}</span>
-                <span className="text-[11px] text-slate-500">.docx · .txt · .pdf · 15 MB</span>
+                <span className="text-[11px] text-slate-500">.docx · .txt · .pdf{maxMb ? ` · ${maxMb} MB` : ''}</span>
                 <input type="file" accept=".docx,.txt,.pdf" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] || null)} />
               </label>
             )}

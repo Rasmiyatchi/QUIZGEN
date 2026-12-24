@@ -9,6 +9,15 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import PlansPanel from '../components/admin/PlansPanel';
+import OrderReview, { type AdminOrder } from '../components/admin/OrderReview';
+
+const ORDER_STATUS: Record<string, string> = {
+  pending: "To'lov kutilmoqda",
+  pending_review: 'Chek tekshirilmoqda',
+  completed: "To'langan",
+  cancelled: 'Bekor qilingan',
+  refunded: 'Qaytarilgan',
+};
 
 type AdminTab = 'dashboard' | 'users' | 'moderation' | 'broadcast' | 'promos' | 'subscriptions' | 'orders' | 'plans' | 'audit';
 
@@ -69,7 +78,8 @@ export default function Admin() {
 
   // Obunalar, Buyurtmalar va Audit ro'yxati
   const [subscriptionsList, setSubscriptionsList] = useState<any[]>([]);
-  const [ordersList, setOrdersList] = useState<any[]>([]);
+  const [ordersList, setOrdersList] = useState<AdminOrder[]>([]);
+  const [reviewOrder, setReviewOrder] = useState<AdminOrder | null>(null);
   const [auditLogsList, setAuditLogsList] = useState<any[]>([]);
   const [loadingTable, setLoadingTable] = useState(false);
 
@@ -997,22 +1007,51 @@ export default function Admin() {
                   <th className="p-3.5">Summa</th>
                   <th className="p-3.5">Holati</th>
                   <th className="p-3.5">Vaqti</th>
+                  <th className="p-3.5">Chek</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-slate-300">
+                {ordersList.length === 0 && (
+                  <tr><td colSpan={7} className="p-6 text-center text-slate-400">{loadingTable ? 'Yuklanmoqda...' : "Buyurtmalar yo'q."}</td></tr>
+                )}
                 {ordersList.map(o => (
                   <tr key={o.id}>
                     <td className="p-3.5 font-mono text-[11px] text-slate-400">{o.id}</td>
                     <td className="p-3.5 font-bold text-white">{o.first_name || o.user_id}</td>
                     <td className="p-3.5 uppercase font-bold text-blue-400">{o.plan}</td>
                     <td className="p-3.5 font-bold text-amber-400">{(o.amount || 0).toLocaleString()} so'm</td>
-                    <td className="p-3.5 font-bold">{o.status}</td>
+                    <td className="p-3.5 font-bold">{ORDER_STATUS[o.status] || o.status}</td>
                     <td className="p-3.5 text-slate-400">{o.created_at}</td>
+                    <td className="p-3.5">
+                      {o.status === 'pending_review' ? (
+                        <button
+                          type="button"
+                          onClick={() => setReviewOrder(o)}
+                          className="min-h-11 px-3 rounded-xl bg-blue-600 text-white font-bold whitespace-nowrap"
+                        >
+                          Tekshirish
+                        </button>
+                      ) : '—'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+
+        {reviewOrder && (
+          <OrderReview
+            order={reviewOrder}
+            onClose={() => setReviewOrder(null)}
+            onDone={(message) => {
+              setReviewOrder(null);
+              setActionErrorMsg('');
+              setActionSuccessMsg(message);
+              loadOrders();
+              loadStats();
+            }}
+          />
         )}
 
         {/* Tab 8: AUDIT JURNALI */}

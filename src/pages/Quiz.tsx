@@ -7,22 +7,30 @@ import {
   Clock, Flag, LayoutGrid, Check, AlertTriangle
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useToast } from '../components/Toast';
+
+type Mode = 'study' | 'exam' | 'retry_wrong';
 
 interface Question {
   question: string;
   options: string[];
-  correctAnswer?: number;
-  explanation?: string;
 }
 
 interface QuizData {
-  id?: string;
-  userId?: string;
   title: string;
-  time_limit_minutes?: number;
-  timeLimitMinutes?: number;
   questions: Question[];
-  createdAt?: any;
+}
+
+interface Feedback {
+  isCorrect: boolean;
+  correctAnswer: number;
+  explanation?: string;
+}
+
+interface StartOptions {
+  mode: Mode;
+  shuffle?: boolean;
+  restart?: boolean;
 }
 
 export default function Quiz() {
@@ -32,7 +40,8 @@ export default function Quiz() {
   const urlAttemptId = searchParams.get('attemptId');
 
   const navigate = useNavigate();
-  const { user, authFetch } = useAuth();
+  const { authFetch } = useAuth();
+  const toast = useToast();
   
   const [quiz, setQuiz] = useState<QuizData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,16 +50,17 @@ export default function Quiz() {
   const [flagged, setFlagged] = useState<boolean[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [paywall, setPaywall] = useState(false);
   
   // Rejim: study (o'rganish) vs exam (imtihon) vs retry_wrong (xatolar)
-  const [mode, setMode] = useState<'study' | 'exam' | 'retry_wrong'>(
+  const [mode, setMode] = useState<Mode>(
     urlMode === 'study' ? 'study' : urlMode === 'retry_wrong' ? 'retry_wrong' : 'exam'
   );
 
   // M5 — Server nazoratidagi faol urinish ID si
   const [currentAttemptId, setCurrentAttemptId] = useState<string | null>(urlAttemptId || null);
   // O'rganish rejimida savollar bo'yicha server tekshiruv natijasi
-  const [studyFeedback, setStudyFeedback] = useState<Record<number, { isCorrect: boolean; correctAnswer: number; explanation?: string }>>({});
+  const [studyFeedback, setStudyFeedback] = useState<Record<number, Feedback>>({});
   
   // Taymer
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -59,7 +69,8 @@ export default function Quiz() {
   // Modallar (TZ qoidasi 8: alert/confirm ishlatilmaydi)
   const [showGridModal, setShowGridModal] = useState(false);
   const [showConfirmFinish, setShowConfirmFinish] = useState(false);
-  const [showConfirmShuffle, setShowConfirmShuffle] = useState(false);
+  // Javoblar bor paytda aralashtirish yoki rejim almashtirish so'ralsa, tasdiqni kutadi
+  const [pendingStart, setPendingStart] = useState<StartOptions | null>(null);
   const [showTimeUpModal, setShowTimeUpModal] = useState(false);
 
   // Stale closure xatosini bartaraf qilish uchun ref'lar
@@ -69,9 +80,6 @@ export default function Quiz() {
   const timeSpentRef = useRef<number>(0);
   timeSpentRef.current = timeSpent;
 
-  const quizRef = useRef<QuizData | null>(null);
-  quizRef.current = quiz;
-
   useEffect(() => {
     setClosingConfirmation(true);
     return () => {
@@ -79,151 +87,71 @@ export default function Quiz() {
     };
   }, []);
 
+  /** Serverdan kelgan urinishni ekranga qo'yadi (yangi, davom ettirilgan yoki aralashtirilgan). */
+  const applyAttempt = (attempt: any, questions: Question[], feedback: Record<number, Feedback> = {}) => {
+    const saved: (number | null)[] = attempt.answers_given || [];
+    setCurrentAttemptId(attempt.id);
+    setMode(attempt.mode || 'exam');
+    setQuiz({ title: attempt.quiz_title || 'Test', questions });
+    setAnswers(questions.map((_, i) => saved[i] ?? -1));
+    setFlagged(new Array(questions.length).fill(false));
+    setStudyFeedback(feedback);
+    setCurrentIndex(0);
+    setTimeSpent(attempt.time_spent_seconds || 0);
+    setTimeLeft(attempt.deadline_at ? Math.max(0, Math.floor((new Date(attempt.deadline_at).getTime() - Date.now()) / 1000)) : null);
+  };
+
+  const requestNewAttempt = async (options: StartOptions) => {
+    const res = await authFetch('/api/attempts', { method: 'POST', body: JSON.stringify({ quizId, ...options }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || "Testni boshlab bo'lmadi."), { paywall: Boolean(data.paywall) });
+    return data;
+  };
+
   useEffect(() => {
-    async function fetchQuiz() {
+    let cancelled = false;
+    async function load() {
       if (!quizId) return;
+      setLoading(true);
+      setError('');
+      setPaywall(false);
       try {
-        // 1. Agar URL da aniq attemptId berilgan bo'lsa (masalan, retry_wrong yoki qayta tiklash)
+        // 1. Aniq urinish (masalan, natija sahifasidan "Faqat xatolar")
         if (urlAttemptId) {
-          const aRes = await authFetch(`/api/attempts/${urlAttemptId}`);
-          if (aRes.ok) {
-            const aData = await aRes.json();
-            if (aData.attempt) {
-              setCurrentAttemptId(aData.attempt.id);
-              if (aData.attempt.mode) setMode(aData.attempt.mode);
-              if (aData.attempt.time_spent_seconds) setTimeSpent(aData.attempt.time_spent_seconds);
-              
-              if (aData.quiz) {
-                setQuiz(aData.quiz);
-                const qCount = aData.quiz.questions.length;
-                const loadedAnswers = aData.attempt.answers_given || new Array(qCount).fill(-1);
-                setAnswers(loadedAnswers);
-                setFlagged(new Array(qCount).fill(false));
-
-                if (aData.attempt.deadline_at) {
-                  const msLeft = new Date(aData.attempt.deadline_at).getTime() - Date.now();
-                  if (msLeft > 0) setTimeLeft(Math.floor(msLeft / 1000));
-                }
-                setLoading(false);
-                return;
-              }
-            }
-          }
-        }
-
-        // 2. Serverda faol urinish bormi? (Resume oqimi — Section 8.5)
-        if (user) {
-          try {
-            const activeRes = await authFetch(`/api/attempts/active/${quizId}`);
-            if (activeRes.ok) {
-              const activeData = await activeRes.json();
-              if (activeData.hasActive && activeData.attempt) {
-                setCurrentAttemptId(activeData.attempt.id);
-                if (activeData.attempt.mode) setMode(activeData.attempt.mode);
-                if (activeData.attempt.time_spent_seconds) setTimeSpent(activeData.attempt.time_spent_seconds);
-
-                if (activeData.questions) {
-                  const resumedQuiz: QuizData = {
-                    title: activeData.attempt.quiz_title || 'Test',
-                    questions: activeData.questions
-                  };
-                  setQuiz(resumedQuiz);
-                  setAnswers(activeData.attempt.answers_given || new Array(activeData.questions.length).fill(-1));
-                  setFlagged(new Array(activeData.questions.length).fill(false));
-
-                  if (activeData.attempt.deadline_at) {
-                    const msLeft = new Date(activeData.attempt.deadline_at).getTime() - Date.now();
-                    if (msLeft > 0) setTimeLeft(Math.floor(msLeft / 1000));
-                  }
-                  setLoading(false);
-                  return;
-                }
-              }
-            }
-          } catch (e) {
-            console.warn("Active attempt check fallback:", e);
-          }
-        }
-
-        // 3. Yangi server urinishi yaratish (Section 8.5: serverda savollar aralashmasi va deadline belgilanadi)
-        const initialMode = urlMode === 'study' ? 'study' : urlMode === 'retry_wrong' ? 'retry_wrong' : 'exam';
-        try {
-          const createRes = await authFetch('/api/attempts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ quizId, mode: initialMode })
-          });
-          if (createRes.ok) {
-            const createData = await createRes.json();
-            if (createData.attempt && createData.questions) {
-              setCurrentAttemptId(createData.attempt.id);
-              setMode(createData.attempt.mode || initialMode);
-              const newQuiz: QuizData = {
-                title: createData.attempt.quiz_title || 'Test',
-                time_limit_minutes: createData.attempt.time_limit_minutes,
-                questions: createData.questions
-              };
-              setQuiz(newQuiz);
-              setAnswers(new Array(createData.questions.length).fill(-1));
-              setFlagged(new Array(createData.questions.length).fill(false));
-
-              if (createData.attempt.deadline_at) {
-                const msLeft = new Date(createData.attempt.deadline_at).getTime() - Date.now();
-                if (msLeft > 0) setTimeLeft(Math.floor(msLeft / 1000));
-              } else if (createData.attempt.time_limit_minutes > 0) {
-                setTimeLeft(createData.attempt.time_limit_minutes * 60);
-              }
-              setLoading(false);
-              return;
-            }
-          }
-        } catch (e) {
-          console.warn("Server attempt creation fallback to legacy getQuiz:", e);
-        }
-
-        // 4. Standart / fallback yuklash
-        const queryParam = '';
-        const res = await fetch(`/api/quizzes/${quizId}${queryParam}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.quiz) {
-            setQuiz(data.quiz);
-            setAnswers(new Array(data.quiz.questions.length).fill(-1));
-            setFlagged(new Array(data.quiz.questions.length).fill(false));
-            
-            const limit = data.quiz.time_limit_minutes || data.quiz.timeLimitMinutes || 0;
-            if (limit > 0) {
-              setTimeLeft(limit * 60);
-              setMode('exam');
-            }
-            setLoading(false);
+          const res = await authFetch(`/api/attempts/${urlAttemptId}`);
+          const data = res.ok ? await res.json() : null;
+          if (cancelled) return;
+          if (data?.attempt && data.attempt.status !== 'in_progress') {
+            navigate(`/result/${urlAttemptId}`, { replace: true });
             return;
           }
+          if (data?.quiz) return applyAttempt(data.attempt, data.quiz.questions, data.feedback);
         }
 
-        const stored = localStorage.getItem(`quiz_${quizId}`);
-        if (stored) {
-          const data = JSON.parse(stored) as QuizData;
-          setQuiz(data);
-          setAnswers(new Array(data.questions.length).fill(-1));
-          setFlagged(new Array(data.questions.length).fill(false));
-          const limit = data.time_limit_minutes || data.timeLimitMinutes || 0;
-          if (limit > 0) {
-            setTimeLeft(limit * 60);
-            setMode('exam');
-          }
-        } else {
-          setError("Test topilmadi");
+        // 2. Tugallanmagan urinish davom etadi. Havoladagi rejim boshqa bo'lsa ham, javoblar bor urinish yo'qotilmaydi.
+        const requested: Mode | null = urlMode === 'study' || urlMode === 'exam' || urlMode === 'retry_wrong' ? urlMode : null;
+        const activeRes = await authFetch(`/api/attempts/active/${quizId}`);
+        const active = activeRes.ok ? await activeRes.json() : null;
+        if (cancelled) return;
+        if (active?.hasActive) {
+          const hasAnswers = (active.attempt.answers_given || []).some((a: number | null) => typeof a === 'number' && a >= 0);
+          if (!requested || requested === active.attempt.mode || hasAnswers) return applyAttempt(active.attempt, active.questions, active.feedback);
         }
+
+        // 3. Yangi urinish
+        const created = await requestNewAttempt({ mode: requested || 'exam', restart: true });
+        if (!cancelled) applyAttempt(created.attempt, created.questions);
       } catch (err: any) {
-        console.error(err);
-        setError("Testni yuklashda xatolik yuz berdi");
+        if (cancelled) return;
+        setError(err.message || 'Testni yuklashda xatolik yuz berdi.');
+        setPaywall(Boolean(err.paywall));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    fetchQuiz();
-  }, [quizId, mode]);
+    load();
+    return () => { cancelled = true; };
+  }, [quizId, urlAttemptId]);
 
   // Taymer hisobi — stale closure xatosi bartaraf etilgan
   useEffect(() => {
@@ -247,6 +175,7 @@ export default function Quiz() {
   const handleSelectOption = async (optionIndex: number) => {
     if (mode === 'study' && answers[currentIndex] !== -1) return;
 
+    const questionIndex = currentIndex;
     const newAnswers = [...answers];
     newAnswers[currentIndex] = optionIndex;
     setAnswers(newAnswers);
@@ -259,28 +188,21 @@ export default function Quiz() {
       try {
         const res = await authFetch(`/api/attempts/${currentAttemptId}/answer`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ questionIndex: currentIndex, chosenOption: optionIndex })
+          body: JSON.stringify({ questionIndex, chosenOption: optionIndex })
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.isCorrect) {
-            triggerHaptic('notification', 'success');
-          } else {
-            triggerHaptic('notification', 'error');
-          }
-          setStudyFeedback(prev => ({
-            ...prev,
-            [currentIndex]: {
-              isCorrect: data.isCorrect,
-              correctAnswer: data.correctAnswer,
-              explanation: data.explanation
-            }
-          }));
-        }
-      } catch (e) {
-        console.warn("Study mode answer check fallback:", e);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        triggerHaptic('notification', data.isCorrect ? 'success' : 'error');
+        setStudyFeedback(prev => ({
+          ...prev,
+          [questionIndex]: { isCorrect: data.isCorrect, correctAnswer: data.correctAnswer, explanation: data.explanation }
+        }));
+      } catch {
+        // Tekshirilmagan javob "xato" bo'lib ko'rinmasin: tanlov bekor bo'ladi, qayta bosish mumkin
+        setAnswers(prev => prev.map((a, i) => (i === questionIndex ? -1 : a)));
+        toast.error("Javob tekshirilmadi. Internetni tekshirib, qayta bosing.");
       }
+      return; // server javobni shu so'rovda saqladi
     }
 
     // Serverga oraliq saqlash (batch/progress saqlash — Section 8.5)
@@ -314,113 +236,37 @@ export default function Quiz() {
     }
   };
 
-  // Aralashtirish SERVERDA: yangi urinish yaratiladi (savollar tartibi server tomonidan aralashtiriladi),
-  // shuning uchun ball va javoblar indekslari hech qachon mos kelmay qolmaydi.
-  const executeShuffle = async () => {
-    setShowConfirmShuffle(false);
+  // Aralashtirish va rejim almashtirish SERVERDA yangi urinish ochadi: ball va variantlar tartibi doim mos keladi.
+  const startNew = async (options: StartOptions) => {
+    setPendingStart(null);
     try {
-      const res = await authFetch('/api/attempts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quizId, mode, shuffle: true })
-      });
-      if (!res.ok) return;
-      const d = await res.json();
-      setCurrentAttemptId(d.attempt.id);
-      setQuiz({ title: d.attempt.quiz_title || 'Test', time_limit_minutes: d.attempt.time_limit_minutes, questions: d.questions });
-      setAnswers(new Array(d.questions.length).fill(-1));
-      setFlagged(new Array(d.questions.length).fill(false));
-      setStudyFeedback({});
-      setCurrentIndex(0);
-      if (d.attempt.deadline_at) {
-        const msLeft = new Date(d.attempt.deadline_at).getTime() - Date.now();
-        if (msLeft > 0) setTimeLeft(Math.floor(msLeft / 1000));
-      }
-    } catch (e) {
-      console.warn('Aralashtirish xatosi:', e);
+      const d = await requestNewAttempt({ ...options, restart: true });
+      applyAttempt(d.attempt, d.questions);
+    } catch (err: any) {
+      toast.error(err.message);
     }
   };
 
-  // Testni serverga yuborish (S10: ball serverda hisoblanadi, Section 8.5: finishAttempt)
+  const requestStart = (options: StartOptions) => {
+    if (answers.some(a => a !== -1)) setPendingStart(options);
+    else startNew(options);
+  };
+
+  // Testni serverga yuborish (S10: ball serverda hisoblanadi). Yuborilmasa, javoblar ekranda qoladi.
   const submitQuizInternal = async () => {
-    const currentQuiz = quizRef.current;
-    if (!currentQuiz || !quizId) return;
+    if (!currentAttemptId || submitting) return;
     setSubmitting(true);
-
     try {
-      const currentAnswers = answersRef.current;
-      const currentTimeSpent = timeSpentRef.current;
-
-      let resultId = currentAttemptId || '';
-
-      // Agar server urinishi mavjud bo'lsa, finish endpointini chaqiramiz
-      if (currentAttemptId) {
-        try {
-          const res = await authFetch(`/api/attempts/${currentAttemptId}/finish`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              answersGiven: currentAnswers,
-              timeSpentSeconds: currentTimeSpent
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.attempt?.id) {
-              resultId = data.attempt.id;
-            }
-          }
-        } catch (beErr) {
-          console.warn("Backend finish attempt error:", beErr);
-        }
-      }
-
-      // Agar urinish hali yaratilmagan bo'lsa (masalan offline fallback), eski POST /api/attempts orqali yuboramiz
-      if (!resultId) {
-        try {
-          const res = await authFetch('/api/attempts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              quizId,
-              timeSpentSeconds: currentTimeSpent,
-              answersGiven: currentAnswers
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.attempt?.id) {
-              resultId = data.attempt.id;
-            }
-          }
-        } catch (beErr) {
-          console.warn("Legacy save attempt fallback:", beErr);
-        }
-      }
-
-      // Offline / LocalStorage fallback
-      if (!resultId) {
-        resultId = 'local_' + Math.random().toString(36).substring(7);
-      }
-
-      localStorage.setItem(`result_${resultId}`, JSON.stringify({
-        id: resultId,
-        quizId: quizId,
-        userId: user?.uid || 'anonymous',
-        answersGiven: currentAnswers,
-        timeSpentSeconds: currentTimeSpent,
-        createdAt: new Date().toISOString()
-      }));
-
-      if (!localStorage.getItem(`quiz_${quizId}`)) {
-        localStorage.setItem(`quiz_${quizId}`, JSON.stringify(currentQuiz));
-      }
-
+      const res = await authFetch(`/api/attempts/${currentAttemptId}/finish`, {
+        method: 'POST',
+        body: JSON.stringify({ answersGiven: answersRef.current, timeSpentSeconds: timeSpentRef.current })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.attempt?.id) throw new Error(data.error);
       setClosingConfirmation(false);
-      navigate(`/result/${resultId}`);
+      navigate(`/result/${data.attempt.id}`);
     } catch (err: any) {
-      console.error(err);
-      setError("Test natijasini saqlashda xatolik yuz berdi");
+      toast.error(err.message && !(err instanceof TypeError) ? err.message : "Natija yuborilmadi. Internetni tekshirib, qayta urinib ko'ring.");
     } finally {
       setSubmitting(false);
     }
@@ -447,6 +293,9 @@ export default function Quiz() {
     return (
       <div className="text-center mt-12 glass-card p-8 rounded-3xl max-w-md mx-auto border border-white/10">
         <h2 className="text-xl font-bold text-red-400 mb-2">{error || "Test topilmadi"}</h2>
+        {paywall && (
+          <button onClick={() => navigate('/pricing')} className="block mx-auto mb-3 min-h-11 px-5 rounded-xl bg-blue-600 text-white text-xs font-bold">Tariflarni ko'rish</button>
+        )}
         <button onClick={() => navigate('/')} className="text-blue-400 font-bold hover:underline">Bosh sahifaga qaytish</button>
       </div>
     );
@@ -492,13 +341,13 @@ export default function Quiz() {
           {/* Rejim */}
           <div className="bg-white/5 border border-white/10 p-0.5 rounded-full flex text-[10px] font-black">
             <button 
-              onClick={() => setMode('study')}
+              onClick={() => mode !== 'study' && requestStart({ mode: 'study' })}
               className={cn("px-2.5 py-1 rounded-full transition-all", mode === 'study' ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400")}
             >
               O'rganish
             </button>
             <button 
-              onClick={() => setMode('exam')}
+              onClick={() => mode !== 'exam' && requestStart({ mode: 'exam' })}
               className={cn("px-2.5 py-1 rounded-full transition-all", mode === 'exam' ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400")}
             >
               Imtihon
@@ -515,7 +364,7 @@ export default function Quiz() {
           </button>
 
           <button 
-            onClick={() => setShowConfirmShuffle(true)}
+            onClick={() => requestStart({ mode, shuffle: true })}
             className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white"
             title="Savollarni aralashtirish"
           >
@@ -568,18 +417,16 @@ export default function Quiz() {
           
           <div className="grid grid-cols-1 gap-3">
             {currentQuestion.options.map((option, idx) => {
-              const hasAnswered = answers[currentIndex] !== -1;
               const isSelected = answers[currentIndex] === idx;
               const feedback = studyFeedback[currentIndex];
-              const effectiveCorrect = feedback ? feedback.correctAnswer : currentQuestion.correctAnswer;
-              const isCorrect = effectiveCorrect !== undefined && effectiveCorrect === idx;
+              const revealed = mode === 'study' && Boolean(feedback);
+              const isCorrect = revealed && feedback.correctAnswer === idx;
 
               let cardStyle = "border-white/10 bg-white/[0.03] hover:border-blue-500/40 hover:bg-white/[0.06]";
               let letterStyle = "bg-white/5 text-slate-300 border-white/10 group-hover:border-blue-500/40 group-hover:text-blue-400";
               let textStyle = "text-slate-200 group-hover:text-white";
 
-              if (mode === 'study') {
-                if (hasAnswered) {
+              if (revealed) {
                   if (isCorrect) {
                     cardStyle = "border-emerald-500 bg-emerald-500/15 text-emerald-200 shadow-lg shadow-emerald-500/10";
                     letterStyle = "bg-emerald-500 text-white border-emerald-500";
@@ -593,13 +440,10 @@ export default function Quiz() {
                     letterStyle = "bg-white/5 text-slate-500 border-white/5";
                     textStyle = "text-slate-500";
                   }
-                }
-              } else {
-                if (isSelected) {
-                  cardStyle = "border-blue-500 bg-blue-500/20 text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-500";
-                  letterStyle = "bg-blue-600 text-white border-blue-500";
-                  textStyle = "text-white font-extrabold";
-                }
+              } else if (isSelected) {
+                cardStyle = "border-blue-500 bg-blue-500/20 text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-500";
+                letterStyle = "bg-blue-600 text-white border-blue-500";
+                textStyle = "text-white font-extrabold";
               }
 
               return (
@@ -623,13 +467,13 @@ export default function Quiz() {
                      </span>
                   </div>
                   
-                  {mode === 'study' && hasAnswered && isCorrect && (
+                  {isCorrect && (
                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 ml-2" />
                   )}
-                  {mode === 'study' && hasAnswered && isSelected && !isCorrect && (
+                  {revealed && isSelected && !isCorrect && (
                      <XCircle className="w-5 h-5 text-red-400 shrink-0 ml-2" />
                   )}
-                  {mode === 'exam' && isSelected && (
+                  {!revealed && isSelected && (
                      <Check className="w-5 h-5 text-blue-400 shrink-0 ml-2" />
                   )}
                 </button>
@@ -753,29 +597,20 @@ export default function Quiz() {
         </div>
       )}
 
-      {/* Savollarni Aralashtirish Tasdig'i (Rule 8: No window.confirm) */}
-      {showConfirmShuffle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="glass-card rounded-[2.5rem] p-6 max-w-sm w-full shadow-2xl border border-white/15 text-center animate-in zoom-in-95 duration-200">
-            <div className="w-14 h-14 rounded-3xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto mb-4">
-              <Shuffle className="w-7 h-7" />
-            </div>
-            <h3 className="font-black text-white text-lg mb-1">Savollarni aralashtirish</h3>
+      {/* Yangi urinish tasdig'i: aralashtirish yoki rejim almashtirish */}
+      {pendingStart && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true">
+          <div className="rounded-3xl bg-slate-900 p-6 max-w-sm w-full border border-white/15 text-center">
+            <h3 className="font-black text-white text-lg mb-1">Yangi urinish boshlaysizmi?</h3>
             <p className="text-xs text-slate-400 leading-relaxed mb-6">
-              Aralashtirish natijasida hozirgi belgilangan javoblar tozalanadi. Davom etasizmi?
+              {pendingStart.shuffle ? 'Savol va variantlar aralashadi.' : `Rejim "${pendingStart.mode === 'study' ? "O'rganish" : 'Imtihon'}"ga o'tadi.`} Bu urinishdagi javoblaringiz o'chadi.
             </p>
             <div className="flex gap-2.5">
-              <button 
-                onClick={() => setShowConfirmShuffle(false)}
-                className="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-slate-300"
-              >
+              <button onClick={() => setPendingStart(null)} className="flex-1 min-h-11 bg-white/5 border border-white/10 rounded-xl text-xs font-bold text-slate-300">
                 Bekor qilish
               </button>
-              <button 
-                onClick={executeShuffle}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-blue-500/25"
-              >
-                Ha, aralashtir
+              <button onClick={() => startNew(pendingStart)} className="flex-1 min-h-11 bg-blue-600 text-white rounded-xl text-xs font-black">
+                Yangi urinish
               </button>
             </div>
           </div>

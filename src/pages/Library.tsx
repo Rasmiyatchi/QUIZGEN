@@ -16,11 +16,12 @@ export interface LibraryQuiz {
   visibility: 'public' | 'private' | 'unlisted';
   status: string;
   slug?: string;
-  questions_count?: number;
+  user_id?: string;
+  total_questions?: number;
   views_count?: number;
   is_featured?: number;
-  creator_name?: string;
-  creator_username?: string;
+  author_name?: string;
+  author_username?: string;
   created_at?: string;
   saved_at?: string;
   folder_id?: string;
@@ -49,6 +50,25 @@ const CATEGORIES = [
   'Aniq fanlar',
   'Ijtimoiy fanlar'
 ];
+
+/** Urinishlar ro'yxatidan testlar ro'yxati: har bir test bir marta, avval tugallanmaganlari. */
+function recentQuizzes(inProgress: any[], completed: any[]): LibraryQuiz[] {
+  const byQuiz = new Map<string, LibraryQuiz>();
+  for (const a of [...inProgress, ...completed]) {
+    if (!a.quiz_title || byQuiz.has(a.quiz_id)) continue; // o'chirilgan test yoki takroriy urinish
+    const done = a.status !== 'in_progress';
+    byQuiz.set(a.quiz_id, {
+      id: a.quiz_id,
+      title: a.quiz_title,
+      category: done ? 'Yechilgan' : 'Davom etmoqda',
+      visibility: 'private',
+      status: a.status,
+      total_questions: a.total,
+      ...(done ? { score: a.score, percentage: a.percentage, completed_at: a.completed_at } : {}),
+    });
+  }
+  return [...byQuiz.values()];
+}
 
 export default function Library() {
   const { user, authFetch } = useAuth();
@@ -122,7 +142,7 @@ export default function Library() {
         }
         if (featuredRes.ok) {
           const fData = await featuredRes.json();
-          setFeaturedQuizzes(fData.quizzes || []);
+          setFeaturedQuizzes(fData.featured || []);
         }
       } else if (activeTab === 'mine') {
         const res = await authFetch('/api/library/mine');
@@ -149,7 +169,7 @@ export default function Library() {
 
         if (savedRes.ok) {
           const data = await savedRes.json();
-          let list = data.quizzes || [];
+          let list = data.saved || [];
           if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
             list = list.filter((item: LibraryQuiz) => 
@@ -170,7 +190,7 @@ export default function Library() {
         const res = await authFetch('/api/library/recent');
         if (res.ok) {
           const data = await res.json();
-          let list = data.quizzes || [];
+          let list = recentQuizzes(data.inProgress || [], data.recentCompleted || []);
           if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
             list = list.filter((item: LibraryQuiz) => 
@@ -187,7 +207,7 @@ export default function Library() {
           const sRes = await authFetch('/api/library/saved');
           if (sRes.ok) {
             const sData = await sRes.json();
-            const sIds = new Set<string>((sData.quizzes || []).map((q: any) => q.id));
+            const sIds = new Set<string>((sData.saved || []).map((q: any) => q.id));
             setSavedQuizIds(sIds);
           }
         } catch (_) {}
@@ -226,7 +246,7 @@ export default function Library() {
           setSavedQuizIds(prev => new Set(prev).add(quiz.id));
           showToast("Kutubxonaga muvaffaqiyatli saqlandi! 📚", 'success');
         } else {
-          showToast(data.message || "Saqlashda xatolik yuz berdi", 'error');
+          showToast(data.error || "Saqlashda xatolik yuz berdi", 'error');
         }
       }
     } catch (err: any) {
@@ -247,7 +267,7 @@ export default function Library() {
           }, 800);
         }
       } else {
-        showToast(data.message || "Nusxa olishda xatolik", 'error');
+        showToast(data.error || "Nusxa olishda xatolik", 'error');
       }
     } catch (err: any) {
       showToast("Server xatosi", 'error');
@@ -273,7 +293,7 @@ export default function Library() {
         setReportModalQuiz(null);
         setReportDetails('');
       } else {
-        showToast(data.message || "Shikoyat yuborishda xatolik", 'error');
+        showToast(data.error || "Shikoyat yuborishda xatolik", 'error');
       }
     } catch (err: any) {
       showToast("Server xatosi", 'error');
@@ -302,7 +322,7 @@ export default function Library() {
         setNewFolderName('');
         showToast("Yangi jild yaratildi! 📁", 'success');
       } else {
-        showToast(data.message || "Jild yaratib bo'lmadi", 'error');
+        showToast(data.error || "Jild yaratib bo'lmadi", 'error');
       }
     } catch (err: any) {
       showToast("Server xatosi", 'error');
@@ -322,7 +342,7 @@ export default function Library() {
   function getTelegramShareUrl(quiz: LibraryQuiz) {
     const slug = quiz.slug || quiz.id;
     const url = `${window.location.origin}/q/${slug}`;
-    const text = `🎯 QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.questions_count || 0} ta\nBu yerda yeching:`;
+    const text = `🎯 QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.total_questions || 0} ta\nBu yerda yeching:`;
     return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -450,7 +470,7 @@ export default function Library() {
                     {quiz.title}
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    {quiz.questions_count || 0} ta savol • {quiz.creator_name || 'HEMIS'}
+                    {quiz.total_questions || 0} ta savol • {quiz.author_name || 'HEMIS'}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 mt-3 pt-2 border-t border-white/5">
@@ -608,7 +628,7 @@ export default function Library() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {quizzes.map(quiz => {
             const isSaved = savedQuizIds.has(quiz.id) || quiz.is_saved;
-            const isOwner = quiz.creator_name === user?.displayName;
+            const isOwner = quiz.user_id === user?.uid;
 
             return (
               <div
@@ -636,10 +656,10 @@ export default function Library() {
                   {/* Author & Stats */}
                   <div className="mt-2 text-xs text-slate-400 flex items-center justify-between">
                     <span>
-                      {quiz.questions_count || 0} ta savol
+                      {quiz.total_questions || 0} ta savol
                     </span>
                     <span className="text-[11px] text-slate-500 truncate max-w-[140px]">
-                      {quiz.creator_name ? `Muallif: ${quiz.creator_name}` : 'HEMIS'}
+                      {quiz.author_name ? `Muallif: ${quiz.author_name}` : 'HEMIS'}
                     </span>
                   </div>
 
@@ -650,7 +670,7 @@ export default function Library() {
                       <span className={cn(
                         quiz.percentage >= 70 ? "text-emerald-400" : "text-amber-400"
                       )}>
-                        {quiz.percentage}% ({quiz.score}/{quiz.questions_count})
+                        {quiz.percentage}% ({quiz.score}/{quiz.total_questions})
                       </span>
                     </div>
                   )}

@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useMaxUploadMb } from '../lib/upload-limit';
 import Landing from './Landing';
 import { 
   UploadCloud, Loader2, FileCheck2, XCircle, ArrowRight, FileText, 
@@ -24,6 +25,9 @@ export default function Home() {
   const [generatedQuizMeta, setGeneratedQuizMeta] = useState<any>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Tahlil qilingan, lekin hali saqlanmagan fayl: qayta urinishda AI limiti ikkinchi marta sarflanmaydi
+  const parsedRef = useRef<{ file: File; data: any } | null>(null);
+  const maxMb = useMaxUploadMb();
   const navigate = useNavigate();
 
   if (!authLoading && !user) {
@@ -68,8 +72,8 @@ export default function Home() {
   };
 
   const isValidFile = (file: File) => {
-    if (file.size > 15 * 1024 * 1024) {
-       setError("Fayl hajmi juda katta (maksimal 15MB). Kichikroq fayl tanlang.");
+    if (maxMb && file.size > maxMb * 1024 * 1024) {
+       setError(`Fayl ${maxMb} MB dan katta. Kichikroq fayl tanlang.`);
        return false;
     }
     const name = file.name.toLowerCase();
@@ -90,68 +94,37 @@ export default function Home() {
     }, 180);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
+      let data = parsedRef.current?.file === file ? parsedRef.current.data : null;
+      if (!data) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await authFetch('/api/generate-quiz', { method: 'POST', body: formData });
+        data = await response.json().catch(() => ({ error: "Faylni o'qib bo'lmadi. Boshqa fayl tanlang." }));
+        if (!response.ok) throw new Error(data.error || "Test yaratishda xatolik yuz berdi");
+        if (!Array.isArray(data.questions) || data.questions.length === 0) throw new Error("Hujjatdan test savollari topilmadi.");
+        parsedRef.current = { file, data };
+      }
 
-      const response = await authFetch('/api/generate-quiz', {
+      // Test raqamini server beradi. Saqlanmasa, "tayyor" deb ko'rsatilmaydi.
+      const saveRes = await authFetch('/api/quizzes', {
         method: 'POST',
-        body: formData,
+        body: JSON.stringify({
+          title: file.name.replace(/\.[^/.]+$/, ""),
+          sourceType: data.source || 'hemis',
+          questions: data.questions,
+          timeLimitMinutes: 0
+        })
       });
-
-      const rawText = await response.text();
-      let data;
-      try {
-         data = JSON.parse(rawText);
-      } catch(parseErr) {
-         console.error("Raw response:", rawText.substring(0, 100));
-         throw new Error("Tizim fayl formatini o'qiy olmadi yoki hujjat juda katta.");
-      }
-
-      if (!response.ok) {
-        throw new Error(data.error || "Test yaratishda xatolik yuz berdi");
-      }
-
-      if (!data.questions || !Array.isArray(data.questions) || data.questions.length === 0) {
-        throw new Error("Hujjatdan test savollari topilmadi.");
-      }
+      const saved = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok || !saved.quiz?.id) throw new Error(saved.error || "Test saqlanmadi. Qayta urinib ko'ring.");
+      parsedRef.current = null;
 
       clearInterval(progressInterval);
       setUploadProgress(100);
       await new Promise(r => setTimeout(r, 300)); 
 
-      const quizId = Math.random().toString(36).substring(7);
-      const quizTitle = file.name.replace(/\.[^/.]+$/, "");
-
-      const newQuiz = {
-        id: quizId,
-        userId: user?.uid || 'anonymous',
-        title: quizTitle,
-        sourceFileName: file.name,
-        source: data.source || 'hemis',
-        formatType: data.formatType,
-        questions: data.questions,
-        createdAt: new Date().toISOString()
-      };
-      
-      // SQLite bazaga saqlash
-      try {
-        await authFetch('/api/quizzes', {
-          method: 'POST',
-          body: JSON.stringify({
-            id: quizId,
-            title: quizTitle,
-            sourceType: data.source || 'hemis',
-            questions: data.questions,
-            timeLimitMinutes: 0
-          })
-        });
-      } catch (beErr) {
-        console.warn("Backend save fallback to localStorage:", beErr);
-      }
-
-      localStorage.setItem(`quiz_${quizId}`, JSON.stringify(newQuiz));
-      setGeneratedQuizId(quizId);
-      setGeneratedQuizMeta(newQuiz);
+      setGeneratedQuizId(saved.quiz.id);
+      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, questions: data.questions });
 
     } catch (err: any) {
       clearInterval(progressInterval);
@@ -270,7 +243,7 @@ export default function Home() {
                       {showInvalid ? "Yaroqsiz format" : (dragActive ? "Faylni shu yerga qo'yib yuboring" : "Tanlash uchun bosing yoki tashlang")}
                     </p>
                     <p className="text-xs text-slate-400 font-semibold">
-                      Word (.docx), PDF (.pdf) yoki Matn (.txt) (Maks. 15MB)
+                      Word (.docx), PDF (.pdf) yoki Matn (.txt){maxMb ? `, ${maxMb} MB gacha` : ''}
                     </p>
                   </>
                 ) : (

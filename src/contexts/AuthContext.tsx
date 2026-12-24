@@ -4,8 +4,12 @@
  * S8 fix: TMA initData serverda HMAC tekshiruvi
  * S9 fix: TMA da localStorage eski foydalanuvchi tozalanadi
  * S2 fix: Token httpOnly cookie + Authorization header orqali yuboriladi
+ *
+ * Telegram Web Mini App'ni boshqa sayt ichidagi iframe'da ochadi: SameSite cookie u yerga bormaydi, localStorage ham
+ * to'silishi mumkin. Shuning uchun Mini App ichida sessiya initData orqali yangilanadi, token esa xotirada ham turadi.
  */
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { getTMA } from '../lib/telegram-tma';
 
 export interface UserSubscription {
   plan: 'free' | 'start' | 'pro' | 'master';
@@ -43,12 +47,6 @@ interface AuthContextType {
   authFetch: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
-declare global {
-  interface Window {
-    onTelegramAuth?: (user: any) => void;
-  }
-}
-
 const DEFAULT_SUBSCRIPTION: UserSubscription = {
   plan: 'free',
   is_active: false,
@@ -65,39 +63,93 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const ACCESS_TOKEN_KEY = 'quizgen_access_token';
 const USER_KEY = 'quizgen_user';
 
+/** localStorage to'silgan bo'lsa (iframe, maxfiy rejim) qiymatlar sahifa yopilguncha xotirada turadi. */
+const memory = new Map<string, string>();
+const storage = {
+  get(key: string): string | null {
+    try { return window.localStorage.getItem(key) ?? memory.get(key) ?? null; } catch { return memory.get(key) ?? null; }
+  },
+  set(key: string, value: string) {
+    memory.set(key, value);
+    try { window.localStorage.setItem(key, value); } catch { /* faqat xotirada */ }
+  },
+  remove(key: string) {
+    memory.delete(key);
+    try { window.localStorage.removeItem(key); } catch { /* faqat xotirada */ }
+  },
+};
+
+/** Mini App ichida bo'lsak, initData bilan yangi sessiya (server imzoni tekshiradi). Aks holda null. */
+async function requestTmaSession(): Promise<any | null> {
+  const initData = getTMA()?.initData;
+  if (!initData) return null;
+  const res = await fetch('/api/auth/tma', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ initData }),
+  });
+  const data = res.ok ? await res.json() : null;
+  return data?.success && data.accessToken ? data : null;
+}
+
+/** Access token necha ms amal qilishi (exp - iat). Qurilma soati noto'g'ri bo'lsa ham to'g'ri chiqadi. */
+function tokenLifetimeMs(token: string): number {
+  try {
+    const { iat, exp } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return Math.max(0, (exp - iat) * 1000) || Infinity;
+  } catch {
+    return Infinity;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [subscription, setSubscription] = useState<UserSubscription>(DEFAULT_SUBSCRIPTION);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // === TOKEN YANGILASH ===
-  const refreshToken = useCallback(async (): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include' // httpOnly cookie yuboriladi
-      });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (data.accessToken) {
-        setAccessToken(data.accessToken);
-        localStorage.setItem(ACCESS_TOKEN_KEY, data.accessToken);
-        if (data.subscription) {
-          setSubscription(data.subscription);
-        }
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
+  /** Token shu brauzer soati bo'yicha qachon eskiradi (0 — noma'lum: server 401 bersa yangilanadi) */
+  const tokenExpiresAt = useRef(0);
+  const refreshing = useRef<Promise<boolean> | null>(null);
+
+  const applyToken = useCallback((token: string, sub?: UserSubscription) => {
+    setAccessToken(token);
+    storage.set(ACCESS_TOKEN_KEY, token);
+    tokenExpiresAt.current = Date.now() + tokenLifetimeMs(token);
+    if (sub) setSubscription(sub);
   }, []);
+
+  // === TOKEN YANGILASH === (bir vaqtda kelgan so'rovlar bitta yangilashni kutadi)
+  const refreshToken = useCallback((): Promise<boolean> => {
+    const run = async () => {
+      try {
+        const tma = await requestTmaSession();
+        if (tma) {
+          applyToken(tma.accessToken, tma.subscription);
+          return true;
+        }
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include' // httpOnly cookie yuboriladi
+        });
+        const data = res.ok ? await res.json() : null;
+        if (!data?.accessToken) return false;
+        applyToken(data.accessToken, data.subscription);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    refreshing.current ??= run().finally(() => { refreshing.current = null; });
+    return refreshing.current;
+  }, [applyToken]);
 
   // === AUTH FETCH: Avtomatik token yangilash ===
   const authFetch = useCallback(async (url: string, options: RequestInit = {}): Promise<Response> => {
-    let token = accessToken || localStorage.getItem(ACCESS_TOKEN_KEY);
-    
+    // Eskirgan token bilan ochiq sahifalar 401 emas, "mehmon" javobini beradi — shuning uchun oldindan yangilaymiz
+    if (tokenExpiresAt.current && Date.now() > tokenExpiresAt.current - 10_000) await refreshToken();
+
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const makeRequest = (t: string | null) => {
       const headers: Record<string, string> = {
@@ -113,19 +165,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
-    let res = await makeRequest(token);
+    let res = await makeRequest(storage.get(ACCESS_TOKEN_KEY));
     
     // Token muddati tugagan bo'lsa, yangilaymiz
     if (res.status === 401) {
       const refreshed = await refreshToken();
-      if (refreshed) {
-        token = localStorage.getItem(ACCESS_TOKEN_KEY);
-        res = await makeRequest(token);
-      }
+      if (refreshed) res = await makeRequest(storage.get(ACCESS_TOKEN_KEY));
     }
     
     return res;
-  }, [accessToken, refreshToken]);
+  }, [refreshToken]);
 
   // === OBUNA YANGILASH ===
   const refreshSubscription = useCallback(async () => {
@@ -143,10 +192,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // === SESSIYANI SAQLASH ===
   const saveSession = (appUser: AppUser, token: string, sub?: UserSubscription) => {
     setUser(appUser);
-    setAccessToken(token);
-    localStorage.setItem(USER_KEY, JSON.stringify(appUser));
-    localStorage.setItem(ACCESS_TOKEN_KEY, token);
-    if (sub) setSubscription(sub);
+    storage.set(USER_KEY, JSON.stringify(appUser));
+    applyToken(token, sub);
   };
 
   // === BOSHLANG'ICH AUTH TEKSHIRUVI ===
@@ -154,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async function initAuth() {
       try {
         // 1. TMA (Telegram Mini App) ichida ekanligini tekshirish — S8
-        const twa = window.Telegram?.WebApp;
+        const twa = getTMA();
         if (twa?.initData) {
           twa.ready();
           twa.expand();
@@ -162,40 +209,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const tmaUser = twa.initDataUnsafe?.user;
           
           // S9 — Eski localStorage foydalanuvchisini tekshirish
-          const savedRaw = localStorage.getItem(USER_KEY);
+          const savedRaw = storage.get(USER_KEY);
           if (savedRaw) {
             const saved = JSON.parse(savedRaw);
             // S9: TMA da boshqa foydalanuvchi bo'lsa, localStorage tozalanadi
             if (tmaUser && saved.uid && saved.uid !== String(tmaUser.id)) {
               console.log("[Auth] TMA foydalanuvchi o'zgargan — localStorage tozalanmoqda");
-              localStorage.removeItem(USER_KEY);
-              localStorage.removeItem(ACCESS_TOKEN_KEY);
+              storage.remove(USER_KEY);
+              storage.remove(ACCESS_TOKEN_KEY);
             }
           }
 
           // S8 — initData ni serverga yuborib tekshiramiz (klient tomonida emas)
           try {
-            const res = await fetch('/api/auth/tma', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ initData: twa.initData })
-            });
-            
-            if (res.ok) {
-              const data = await res.json();
-              if (data.success && data.accessToken) {
-                const appUser: AppUser = {
-                  uid: data.user.uid,
-                  displayName: data.user.displayName,
-                  username: data.user.username,
-                  photoURL: data.user.photoURL,
-                  authType: 'tma',
-                  role: data.user.role
-                };
-                saveSession(appUser, data.accessToken, data.subscription);
-                return;
-              }
+            const data = await requestTmaSession();
+            if (data) {
+              const appUser: AppUser = {
+                uid: data.user.uid,
+                displayName: data.user.displayName,
+                username: data.user.username,
+                photoURL: data.user.photoURL,
+                authType: 'tma',
+                role: data.user.role
+              };
+              saveSession(appUser, data.accessToken, data.subscription);
+              return;
             }
           } catch (tmaErr) {
             console.warn("[Auth] TMA server tekshiruvi xatosi:", tmaErr);
@@ -203,8 +241,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         // 2. Saqlangan access token bilan sessiyani tiklash
-        const savedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
-        const savedUser = localStorage.getItem(USER_KEY);
+        const savedToken = storage.get(ACCESS_TOKEN_KEY);
+        const savedUser = storage.get(USER_KEY);
         
         if (savedToken && savedUser) {
           // Token hali amal qilishini tekshirish
@@ -221,7 +259,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               parsed.displayName = data.user.displayName;
               parsed.username = data.user.username;
               parsed.photoURL = data.user.photoURL;
-              localStorage.setItem(USER_KEY, JSON.stringify(parsed));
+              storage.set(USER_KEY, JSON.stringify(parsed));
             }
             setUser(parsed);
             setAccessToken(savedToken);
@@ -353,8 +391,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setAccessToken(null);
     setSubscription(DEFAULT_SUBSCRIPTION);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    tokenExpiresAt.current = 0;
+    storage.remove(USER_KEY);
+    storage.remove(ACCESS_TOKEN_KEY);
   };
 
   return (

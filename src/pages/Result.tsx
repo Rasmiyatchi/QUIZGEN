@@ -6,19 +6,17 @@ import {
   Printer, Layers, Clock, Award, HelpCircle, Check, Copy, Sparkles, Flame 
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useToast } from '../components/Toast';
 
+/** GET /api/attempts/:id javobi (server bazadagi nomlarni beradi) */
 interface ResultData {
-  id?: string;
-  userId: string;
-  quizId: string;
+  id: string;
+  quiz_id: string;
   score: number;
-  total?: number;
-  percentage?: number;
-  timeSpentSeconds?: number;
-  time_spent_seconds?: number;
-  answersGiven?: number[];
-  answers?: number[];
-  createdAt?: any;
+  total: number;
+  percentage: number;
+  time_spent_seconds: number;
+  answers_given: number[];
 }
 
 interface Question {
@@ -37,7 +35,8 @@ interface QuizData {
 export default function Result() {
   const { resultId } = useParams();
   const navigate = useNavigate();
-  const { user, authFetch } = useAuth();
+  const { authFetch } = useAuth();
+  const toast = useToast();
   
   const [result, setResult] = useState<ResultData | null>(null);
   const [quiz, setQuiz] = useState<QuizData | null>(null);
@@ -51,35 +50,16 @@ export default function Result() {
     async function fetchData() {
       if (!resultId) return;
       try {
-        const res = await fetch(`/api/attempts/${resultId}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.attempt) {
-            setResult(data.attempt);
-            if (data.quiz) {
-              setQuiz(data.quiz);
-              setLoading(false);
-              return;
-            }
-          }
+        const res = await authFetch(`/api/attempts/${resultId}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.attempt) throw new Error(data.error || 'Natija topilmadi');
+        if (data.attempt.status === 'in_progress') {
+          navigate(`/quiz/${data.attempt.quiz_id}?attemptId=${data.attempt.id}`, { replace: true });
+          return;
         }
-
-        const resultStored = localStorage.getItem(`result_${resultId}`);
-        if (!resultStored) throw new Error("Natija topilmadi");
-        
-        const rData = JSON.parse(resultStored) as ResultData;
-        setResult(rData);
-
-        const quizStored = localStorage.getItem(`quiz_${rData.quizId}`);
-        if (quizStored) {
-          setQuiz(JSON.parse(quizStored) as QuizData);
-        } else {
-          const qRes = await fetch(`/api/quizzes/${rData.quizId}`);
-          if (qRes.ok) {
-            const qData = await qRes.json();
-            setQuiz(qData.quiz);
-          }
-        }
+        if (!data.quiz) throw new Error("Bu test o'chirilgan.");
+        setResult(data.attempt);
+        setQuiz(data.quiz);
       } catch (err: any) {
         setError(err.message || "Natijani yuklashda xatolik yuz berdi");
       } finally {
@@ -178,16 +158,17 @@ export default function Result() {
     );
   }
 
-  const rawAnswers = result.answersGiven || result.answers || [];
-  const scorePercent = result.percentage !== undefined ? result.percentage : Math.round((result.score / quiz.questions.length) * 100);
+  const rawAnswers = result.answers_given || [];
+  const scorePercent = result.percentage;
   const isPassing = scorePercent >= 60;
   
   const correctCount = result.score;
   const totalCount = quiz.questions.length;
   const incorrectCount = rawAnswers.filter((a, idx) => a !== -1 && a !== quiz.questions[idx]?.correctAnswer).length;
-  const skippedCount = totalCount - (correctCount + incorrectCount);
+  // Javobsiz qolgan savollar ham "xatolar" rejimiga kiradi (server shunday sanaydi)
+  const toRetryCount = Math.max(0, totalCount - correctCount);
 
-  const timeSeconds = result.timeSpentSeconds || result.time_spent_seconds || 0;
+  const timeSeconds = result.time_spent_seconds || 0;
   const timeStr = `${Math.floor(timeSeconds / 60)} daq ${timeSeconds % 60} son`;
 
   // Daraja medali
@@ -203,31 +184,25 @@ export default function Result() {
   // Faqat xatolarni qayta ishlash (M5 — Server nazoratidagi retry_wrong urinishi)
   const retakeWrongQuestions = async () => {
     if (!quiz || !result) return;
-    const targetQuizId = result.quizId || (result as any).quiz_id;
-    if (!targetQuizId) return;
-
     setRetrying(true);
     try {
       const res = await authFetch('/api/attempts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          quizId: targetQuizId,
-          mode: 'retry_wrong',
-          retryWrongFromAttemptId: result.id
-        })
+        body: JSON.stringify({ quizId: result.quiz_id, mode: 'retry_wrong', retryWrongFromAttemptId: result.id, restart: true })
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.attempt?.id) {
-          navigate(`/quiz/${targetQuizId}?mode=retry_wrong&attemptId=${data.attempt.id}`);
-          return;
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.attempt?.id) {
+        navigate(`/quiz/${result.quiz_id}?mode=retry_wrong&attemptId=${data.attempt.id}`);
+        return;
       }
-      navigate(`/quiz/${targetQuizId}?mode=retry_wrong`);
-    } catch (e) {
-      console.error("Retry wrong questions error:", e);
-      navigate(`/quiz/${targetQuizId}?mode=retry_wrong`);
+      if (data.paywall) {
+        toast.info(data.error);
+        navigate('/pricing');
+        return;
+      }
+      toast.error(data.error || "Xatolar bo'yicha testni boshlab bo'lmadi.");
+    } catch {
+      toast.error("Server bilan aloqa yo'q. Qayta urinib ko'ring.");
     } finally {
       setRetrying(false);
     }
@@ -350,25 +325,25 @@ export default function Result() {
         {/* Tugmalar */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-5 border-t border-white/10">
           <button 
-            onClick={() => navigate(`/quiz/${result.quizId}`)}
+            onClick={() => navigate(`/quiz/${result.quiz_id}`)}
             className="w-full sm:w-auto px-6 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 transition-all"
           >
             <RotateCcw className="w-4 h-4" /> Qaytadan Topshirish
           </button>
 
-          {incorrectCount > 0 && (
+          {toRetryCount > 0 && (
             <button 
               onClick={retakeWrongQuestions}
               disabled={retrying}
               className="w-full sm:w-auto px-6 py-3.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
             >
               {retrying ? <Loader2 className="w-4 h-4 text-amber-400 animate-spin" /> : <RotateCcw className="w-4 h-4 text-amber-400" />}
-              Faqat Xatolarni Qaytarish ({incorrectCount})
+              Faqat Xatolarni Qaytarish ({toRetryCount})
             </button>
           )}
 
           <Link 
-            to={`/flashcards/${result.quizId}`}
+            to={`/flashcards/${result.quiz_id}`}
             className="w-full sm:w-auto px-6 py-3.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all"
           >
             <Layers className="w-4 h-4 text-emerald-400" /> Yodlash Kartochkalari

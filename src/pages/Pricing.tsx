@@ -21,6 +21,9 @@ interface PlanDetail {
   features: string[];
 }
 
+type PaymentMethod = 'click' | 'payme' | 'manual' | 'demo';
+const PAYMENT_METHODS: PaymentMethod[] = ['click', 'payme', 'manual', 'demo'];
+
 export default function Pricing() {
   const { user, subscription, refreshSubscription, authFetch } = useAuth();
   const navigate = useNavigate();
@@ -32,7 +35,7 @@ export default function Pricing() {
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'click' | 'payme' | 'manual' | 'demo'>('click');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('click');
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
 
   // M3: To'lov tizimlari va chek yuklash holati
@@ -57,7 +60,10 @@ export default function Pricing() {
     fetch('/api/payments/config')
       .then(res => res.json())
       .then(data => {
-        if (data.success) setPaymentConfig(data);
+        if (!data.success) return;
+        setPaymentConfig(data);
+        const first = PAYMENT_METHODS.find((m) => (m === 'demo' ? data.demoEnabled : data[m]));
+        if (first) setPaymentMethod(first);
       })
       .catch(() => {});
       
@@ -174,6 +180,8 @@ export default function Pricing() {
   };
 
   const planList = Object.values(plans) as PlanDetail[];
+  // Sozlanmagan to'lov usuli ko'rsatilmaydi
+  const hasPaymentMethod = Boolean(paymentConfig && (paymentConfig.click || paymentConfig.payme || paymentConfig.manual || paymentConfig.demoEnabled));
 
   return (
     <div className="min-h-screen text-slate-100 mesh-gradient-bg py-8 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
@@ -499,9 +507,14 @@ export default function Pricing() {
                 {/* Payment Methods */}
                 <div className="space-y-3 mb-6">
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">To'lov usulini tanlang:</span>
+                  {!hasPaymentMethod && (
+                    <p className="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs text-slate-300">
+                      Saytda to'lov hozircha yoqilmagan. Keyinroq qayta kirib ko'ring.
+                    </p>
+                  )}
                   
                   {/* Click */}
-                  <label 
+                  {paymentConfig?.click && <label 
                     onClick={() => setPaymentMethod('click')}
                     className={cn(
                       "p-4 rounded-2xl border flex items-center justify-between cursor-pointer transition-all",
@@ -518,10 +531,10 @@ export default function Pricing() {
                       </div>
                     </div>
                     <input type="radio" checked={paymentMethod === 'click'} onChange={() => {}} className="accent-blue-500" />
-                  </label>
+                  </label>}
 
                   {/* Payme */}
-                  <label 
+                  {paymentConfig?.payme && <label 
                     onClick={() => setPaymentMethod('payme')}
                     className={cn(
                       "p-4 rounded-2xl border flex items-center justify-between cursor-pointer transition-all",
@@ -538,10 +551,10 @@ export default function Pricing() {
                       </div>
                     </div>
                     <input type="radio" checked={paymentMethod === 'payme'} onChange={() => {}} className="accent-teal-500" />
-                  </label>
+                  </label>}
 
                   {/* Karta orqali (Chek bilan) */}
-                  <label 
+                  {paymentConfig?.manual && <label 
                     onClick={() => setPaymentMethod('manual')}
                     className={cn(
                       "p-4 rounded-2xl border flex items-center justify-between cursor-pointer transition-all",
@@ -558,10 +571,10 @@ export default function Pricing() {
                       </div>
                     </div>
                     <input type="radio" checked={paymentMethod === 'manual'} onChange={() => {}} className="accent-purple-500" />
-                  </label>
+                  </label>}
 
                   {/* Karta detallari va chek yuklash formasi */}
-                  {paymentMethod === 'manual' && (
+                  {paymentConfig?.manual && paymentMethod === 'manual' && (
                     <div className="p-4 rounded-2xl bg-white/5 border border-purple-500/30 space-y-3 animate-in fade-in">
                       <div className="flex items-center justify-between">
                         <div>
@@ -570,7 +583,7 @@ export default function Pricing() {
                             {paymentConfig?.manualConfig?.cardNumber || ''}
                           </span>
                           <span className="text-[11px] text-slate-400 block mt-0.5">
-                            {paymentConfig?.manualConfig?.cardHolder || ''} ({paymentConfig?.manualConfig?.bankName || ''})
+                            {[paymentConfig?.manualConfig?.cardHolder, paymentConfig?.manualConfig?.bankName].filter(Boolean).join(', ')}
                           </span>
                         </div>
                         <button
@@ -625,7 +638,7 @@ export default function Pricing() {
                 {/* Submit Action */}
                 <button
                   onClick={handleConfirmPayment}
-                  disabled={paymentLoading}
+                  disabled={paymentLoading || !hasPaymentMethod}
                   className="w-full py-4 px-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all hover:shadow-2xl hover:shadow-blue-500/30 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30 disabled:opacity-50"
                 >
                   {paymentLoading ? (

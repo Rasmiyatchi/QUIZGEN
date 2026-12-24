@@ -16,10 +16,11 @@ export default function Login() {
   const toast = useToast();
   const { t } = useI18n();
   const { user, loginWithTelegramWidget, loginWithTelegramUser, loginDemo } = useAuth();
-  const [botUsername, setBotUsername] = useState('quizgenrobot');
+  const [botUsername, setBotUsername] = useState('');
+  const [botReady, setBotReady] = useState(true);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
-  const [loginToken, setLoginToken] = useState('');
   const [botUrl, setBotUrl] = useState('');
+  const [loginProblem, setLoginProblem] = useState('');
   const [waitingForAuth, setWaitingForAuth] = useState(false);
   const [showDemoModal, setShowDemoModal] = useState(false);
   const [demoName, setDemoName] = useState('');
@@ -30,22 +31,30 @@ export default function Login() {
     fetch('/api/config')
       .then(res => res.json())
       .then(data => {
-        if (data.telegramBotUsername) {
-          setBotUsername(data.telegramBotUsername);
-        }
+        setBotReady(Boolean(data.hasTelegramBot));
+        if (data.hasTelegramBot && data.telegramBotUsername) setBotUsername(data.telegramBotUsername);
       })
       .catch(() => {});
   }, []);
 
-  // Telegram Login Widget yuklash
+  // Vidjet natijasi: Telegram foydalanuvchini /login#tg?id=…&hash=… manziliga qaytaradi.
+  // '#' dan keyingi qism serverga (va uning loglariga) yuborilmaydi; imzoni server tekshiradi.
   useEffect(() => {
     if (user) return;
-
-    window.onTelegramAuth = (telegramUser: any) => {
-      loginWithTelegramWidget(telegramUser).catch(err => {
-        toast.error(`${t('login.error')}: ${err.message}`);
-      });
+    const consume = () => {
+      if (!window.location.hash.startsWith('#tg?')) return;
+      const widgetData = Object.fromEntries(new URLSearchParams(window.location.hash.slice(4)));
+      window.history.replaceState(null, '', window.location.pathname);
+      loginWithTelegramWidget(widgetData).catch(err => toast.error(`${t('login.error')}: ${err.message}`));
     };
+    consume();
+    window.addEventListener('hashchange', consume);
+    return () => window.removeEventListener('hashchange', consume);
+  }, [user]);
+
+  // Telegram Login Widget yuklash. data-onauth ishlatilmaydi: u eval talab qiladi va CSP uni to'sadi.
+  useEffect(() => {
+    if (user || !botUsername) return;
 
     if (widgetContainerRef.current) {
       widgetContainerRef.current.innerHTML = '';
@@ -54,7 +63,7 @@ export default function Login() {
       script.setAttribute('data-telegram-login', botUsername);
       script.setAttribute('data-size', 'large');
       script.setAttribute('data-radius', '16');
-      script.setAttribute('data-onauth', 'onTelegramAuth(user)');
+      script.setAttribute('data-auth-url', `${window.location.origin}/login#tg`);
       script.setAttribute('data-request-access', 'write');
       script.async = true;
       widgetContainerRef.current.appendChild(script);
@@ -62,60 +71,64 @@ export default function Login() {
   }, [botUsername, user]);
 
   // Telegram orqali 1-bosishda kirish tokenini olish
-  const startTelegramDeepLinkAuth = async () => {
-    try {
-      setShowTelegramModal(true);
-      setWaitingForAuth(true);
+  const stopPolling = () => {
+    if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+    pollTimerRef.current = null;
+    setWaitingForAuth(false);
+  };
 
+  const startTelegramDeepLinkAuth = async () => {
+    stopPolling();
+    setLoginProblem('');
+    setBotUrl('');
+    setShowTelegramModal(true);
+    try {
       const res = await fetch('/api/auth/telegram-code', { method: 'POST' });
       const data = await res.json();
+      if (!res.ok || !data.token || !data.botUrl) throw new Error(data.error || "Kirish havolasini olib bo'lmadi.");
+      setBotUrl(data.botUrl);
+      setWaitingForAuth(true);
 
-      if (data.token) {
-        setLoginToken(data.token);
-        const tgLink = `https://t.me/${botUsername}?start=login_${data.token}`;
-        setBotUrl(tgLink);
-
-        // Polling boshlash
-        if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-        pollTimerRef.current = setInterval(async () => {
-          try {
-            // secret faqat shu brauzerda (xotirada) turadi va URL ga qo'yilmaydi
-            const checkRes = await fetch('/api/auth/check-login-code', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: data.token, secret: data.secret })
-            });
-            const checkData = await checkRes.json();
-
-            if (checkData.status === 'rejected' || checkData.status === 'expired' || checkData.status === 'invalid') {
-              clearInterval(pollTimerRef.current);
-              setWaitingForAuth(false);
-              return;
-            }
-
-            if (checkData.authorized && checkData.user) {
-              clearInterval(pollTimerRef.current);
-              setWaitingForAuth(false);
-              // M0: Yangi format — to'liq sessiya ma'lumotlari bilan
-              loginWithTelegramUser(checkData);
-            }
-          } catch (e) {
-            // Polling xatoligi
+      let finishing = false;
+      const timer = setInterval(async () => {
+        if (finishing) return;
+        try {
+          // Kutish paytida faqat holat so'raladi; secret shu brauzerda turadi va bir marta, tasdiqdan keyin yuboriladi
+          const { status } = await (await fetch(`/api/auth/check-login-code?token=${data.token}`)).json();
+          if (pollTimerRef.current !== timer || finishing) return;
+          if (status === 'rejected' || status === 'expired' || status === 'invalid') {
+            stopPolling();
+            setBotUrl('');
+            setLoginProblem(status === 'rejected' ? "Kirish Telegram'da rad etildi." : "So'rov muddati tugadi.");
+            return;
           }
-        }, 1500);
-      }
+          if (status !== 'authorized') return;
+
+          finishing = true;
+          const loginRes = await fetch('/api/auth/check-login-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: data.token, secret: data.secret })
+          });
+          const loginData = await loginRes.json();
+          stopPolling();
+          if (loginData.authorized && loginData.user) loginWithTelegramUser(loginData);
+          else {
+            setBotUrl('');
+            setLoginProblem(loginData.error || "Kirib bo'lmadi. Qaytadan urinib ko'ring.");
+          }
+        } catch {
+          finishing = false; // tarmoq uzildi — keyingi safar yana so'raymiz
+        }
+      }, 1500);
+      pollTimerRef.current = timer;
     } catch (err: any) {
-      console.error("Kirish tokenini olishda xatolik:", err.message);
-      setWaitingForAuth(false);
-      setShowTelegramModal(false);
+      stopPolling();
+      setLoginProblem(err.message);
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
-  }, []);
+  useEffect(() => stopPolling, []);
 
   if (user) return <Navigate to="/" />;
 
@@ -149,7 +162,8 @@ export default function Login() {
            )}
            <button 
              onClick={startTelegramDeepLinkAuth}
-             className="text-xs font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2.5 rounded-full transition-all shadow-lg shadow-blue-500/20 hover:scale-105 active:scale-95 flex items-center gap-2"
+             disabled={!botReady}
+             className="disabled:opacity-50 text-xs font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2.5 rounded-full transition-all shadow-lg shadow-blue-500/20 hover:scale-105 active:scale-95 flex items-center gap-2"
            >
              <Send className="w-3.5 h-3.5" />
              Telegram bilan Kirish
@@ -178,17 +192,24 @@ export default function Login() {
          {/* Strict Telegram Login Block */}
          <div className="flex flex-col items-center justify-center gap-4 w-full max-w-sm px-4">
            
+           {!botReady && (
+             <p role="alert" className="text-xs text-amber-200 text-center">
+               Telegram orqali kirish hozircha yoqilmagan. Birozdan keyin qayta kirib ko'ring.
+             </p>
+           )}
+
            {/* Asosiy Telegram bilan kirish tugmasi */}
            <button 
              onClick={startTelegramDeepLinkAuth}
-             className="w-full py-4 px-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all hover:shadow-2xl hover:shadow-blue-500/40 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2.5 shadow-xl shadow-blue-600/30"
+             disabled={!botReady}
+             className="w-full disabled:opacity-50 py-4 px-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all hover:shadow-2xl hover:shadow-blue-500/40 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2.5 shadow-xl shadow-blue-600/30"
            >
              <Send className="w-4 h-4" />
              Telegram Orqali 1 Bosishda Kirish
            </button>
 
            {/* Rasmiy Telegram Vidjeti (Alternativ) */}
-           <div className="flex flex-col items-center gap-1.5 w-full">
+           <div hidden={!botUsername} className="flex flex-col items-center gap-1.5 w-full">
              <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-2">
                <span className="w-8 h-px bg-white/10"></span>
                yoki vidjet orqali
@@ -250,7 +271,7 @@ export default function Login() {
 
             <h3 className="text-xl font-black text-white mb-2">Telegram orqali Kirish</h3>
             <p className="text-xs text-slate-300 mb-6 font-medium leading-relaxed">
-              Quyidagi tugma orqali Telegram botimizga o'ting va <strong>"Boshlash"</strong> tugmasini bosing:
+              Botni oching, <strong>"Boshlash"</strong> ni, so'ng <strong>"Ha, bu men"</strong> ni bosing. Bu sahifa o'zi davom etadi.
             </p>
 
             {/* Telegram Botga o'tish tugmasi */}
@@ -266,13 +287,14 @@ export default function Login() {
               </a>
             )}
 
-            {/* Token ko'rsatish — foydalanuvchi uni bot ga yuborishi shart emas, havola yetarli */}
-            <div className="p-3 rounded-2xl bg-white/5 border border-white/10 mb-6">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Havola orqali avtomatik kirish</span>
-              <div className="font-mono text-xs font-black text-blue-400 tracking-wide break-all">
-                {loginToken ? '✓ Xavfsiz token yaratildi' : 'YUKLANMOQDA...'}
+            {loginProblem && (
+              <div className="mb-6" role="alert">
+                <p className="text-sm text-slate-200 mb-3">{loginProblem}</p>
+                <button type="button" onClick={startTelegramDeepLinkAuth} className="min-h-11 px-5 rounded-xl bg-blue-600 text-white text-xs font-bold">
+                  Qayta urinish
+                </button>
               </div>
-            </div>
+            )}
 
             {/* Polling Spinner Indicator */}
             {waitingForAuth && (
@@ -285,7 +307,7 @@ export default function Login() {
             <button
               onClick={() => {
                 setShowTelegramModal(false);
-                if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+                stopPolling();
               }}
               className="text-xs font-bold text-slate-400 hover:text-white"
             >

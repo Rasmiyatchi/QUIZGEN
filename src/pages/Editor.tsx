@@ -28,6 +28,7 @@ export default function Editor() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [sourceType, setSourceType] = useState('hemis');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
@@ -45,30 +46,18 @@ export default function Editor() {
     async function loadQuiz() {
       if (!quizId) return;
       try {
-        const res = await fetch(`/api/quizzes/${quizId}`, { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.quiz) {
-            setTitle(data.quiz.title);
-            setSubject(data.quiz.subject || 'Umumiy');
-            setTimeLimit(data.quiz.time_limit_minutes || 0);
-            setSourceType(data.quiz.source_type || 'hemis');
-            skipNextRef.current = true; // yuklangan holat "o'zgarish" emas
-            setQuestions(data.quiz.questions || []);
-            setLoading(false);
-            return;
-          }
-        }
-
-        const local = localStorage.getItem(`quiz_${quizId}`);
-        if (local) {
-          const data = JSON.parse(local);
-          setTitle(data.title || 'Nomsiz test');
-          setQuestions(data.questions || []);
-          setSourceType(data.source || 'hemis');
-        }
-      } catch (err) {
-        console.error(err);
+        const res = await authFetch(`/api/quizzes/${quizId}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.quiz) throw new Error(data.error || "Test yuklanmadi. Qayta urinib ko'ring.");
+        if (data.quiz.user_id !== user?.uid) throw new Error("Bu testni faqat egasi tahrirlay oladi.");
+        setTitle(data.quiz.title);
+        setSubject(data.quiz.subject || 'Umumiy');
+        setTimeLimit(data.quiz.time_limit_minutes || 0);
+        setSourceType(data.quiz.source_type || 'hemis');
+        skipNextRef.current = true; // yuklangan holat "o'zgarish" emas
+        setQuestions(data.quiz.questions || []);
+      } catch (err: any) {
+        setLoadError(err.message);
       } finally {
         setLoading(false);
       }
@@ -215,6 +204,17 @@ export default function Editor() {
             Orqaga qaytish
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center">
+        <p role="alert" className="text-sm text-slate-300 mb-6">{loadError}</p>
+        <button onClick={() => navigate('/library')} className="px-5 py-2.5 rounded-full bg-white/10 border border-white/15 text-white text-xs font-bold">
+          Kutubxonaga qaytish
+        </button>
       </div>
     );
   }
