@@ -4,7 +4,7 @@
  * Holat bazada (bot_polls): poll_answer qaysi urinish va savolga tegishli ekani shu yerdan topiladi.
  */
 import type { Api } from 'grammy';
-import { getDatabase, getQuiz, getAttempt, createAttempt, updateAttemptAnswers } from '../lib/db.ts';
+import { getDatabase, getQuiz, getAttemptQuiz, getAttempt, createAttempt, updateAttemptAnswers } from '../lib/db.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { buildOrder, resolveOrder } from '../lib/question-order.ts';
@@ -29,7 +29,7 @@ export function buildPoll(q: { question: string; options: string[]; correctAnswe
 
 export async function sendQuestionPoll(api: Api, chatId: number | string, userId: string, attemptId: string, index: number) {
   const attempt = getAttempt(attemptId);
-  const quiz = attempt && getQuiz(attempt.quiz_id);
+  const quiz = attempt && getAttemptQuiz(attempt);
   if (!attempt || !quiz) return;
   const asked = resolveOrder(quiz.questions!, attempt.question_order);
   const { question, options, correct } = asked[index] ?? {};

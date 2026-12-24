@@ -5,6 +5,7 @@ import type { QuestionOrder } from './question-order.ts';
 import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
+import { openMistakesByQuiz } from './mistakes.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -103,7 +104,7 @@ export interface QuizRecord {
   is_public?: number; // 1 = public, 0 = private
   slug?: string;
   visibility?: 'public' | 'unlisted' | 'private';
-  status?: 'draft' | 'published' | 'active' | 'hidden_by_admin';
+  status?: 'draft' | 'published' | 'active' | 'hidden_by_admin' | 'deleted';
   category?: string;
   views_count?: number;
   forked_from?: string;
@@ -113,6 +114,8 @@ export interface QuizRecord {
   review_count?: number;
   author_name?: string;
   created_at?: string;
+  /** Chipta raqami: egasining nechanchi testi */
+  ticket_no?: number;
 }
 
 export interface AttemptRecord {
@@ -120,6 +123,8 @@ export interface AttemptRecord {
   user_id: string;
   quiz_id: string;
   mode?: 'study' | 'exam' | 'retry_wrong';
+  /** 'mistakes' — savollar bir nechta testdan olingan (barcha xatolarni birga yechish). quiz_id bunda birinchi savolniki. */
+  scope?: 'quiz' | 'mistakes';
   status?: 'in_progress' | 'completed' | 'expired';
   started_at?: string;
   deadline_at?: string;
@@ -258,10 +263,20 @@ export function countReviewQuestions(quizId: string): number {
   return (dbInstance.prepare('SELECT COUNT(*) AS c FROM questions WHERE quiz_id = ? AND needs_review = 1').get(quizId) as any).c || 0;
 }
 
-/** Javobi hali belgilanmagan savollar. Faqat test egasiga beriladi. */
-export function getReviewQuestions(quizId: string): QuestionRecord[] {
-  const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? AND needs_review = 1 ORDER BY order_num ASC, rowid ASC').all(quizId) as any[];
-  return rows.map((r) => ({ ...mapQuestion(r), needsReview: true, reviewReason: r.review_reason || 'none', sourceText: r.source_text }));
+/**
+ * O'qishda noaniq chiqqan savollar, egasi javobini belgilaganlari ham (needsReview = false). Faqat test egasiga beriladi.
+ * position — savolning fayldagi o'rni (1 dan), total — testdagi hamma savollar.
+ */
+export function getReviewQuestions(quizId: string): (QuestionRecord & { position: number; total: number })[] {
+  const rows = dbInstance.prepare(`
+    SELECT * FROM (
+      SELECT q.*, ROW_NUMBER() OVER (ORDER BY q.order_num, q.rowid) AS position, COUNT(*) OVER () AS total
+      FROM questions q WHERE q.quiz_id = ?
+    ) WHERE review_reason IS NOT NULL OR needs_review = 1 ORDER BY position
+  `).all(quizId) as any[];
+  return rows.map((r) => ({
+    ...mapQuestion(r), needsReview: r.needs_review === 1, reviewReason: r.review_reason || 'none', sourceText: r.source_text, position: r.position, total: r.total,
+  }));
 }
 
 /**
@@ -288,9 +303,10 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
   const insertQuiz = dbInstance.prepare(`
     INSERT INTO quizzes (
       id, user_id, title, subject, source_type, total_questions, time_limit_minutes,
-      is_public, slug, visibility, status, category, views_count, is_featured, forked_from, created_at
+      is_public, slug, visibility, status, category, views_count, is_featured, forked_from, created_at, ticket_no
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'),
+      (SELECT COALESCE(MAX(ticket_no), 0) + 1 FROM quizzes WHERE user_id = ?))
   `);
   insertQuiz.run(
     quizId,
@@ -307,7 +323,8 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
     category,
     quiz.views_count || 0,
     quiz.is_featured || 0,
-    quiz.forked_from || null
+    quiz.forked_from || null,
+    quiz.user_id
   );
 
   const insertQuestion = dbInstance.prepare(`
@@ -334,12 +351,33 @@ export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizR
   return getQuiz(quizId) || quiz;
 }
 
-export function getQuiz(id: string): QuizRecord | null {
+/** Egasi o'chirgan, lekin natijalari saqlanib qolgan test (deleteQuiz) hech qayerda ko'rinmaydi. */
+const NOT_DELETED = "COALESCE(status, '') <> 'deleted'";
+const QUIZ_NOT_DELETED = "COALESCE(q.status, '') <> 'deleted'"; // boshqa jadval bilan birga so'ralganda
 
-  const quiz = dbInstance.prepare('SELECT * FROM quizzes WHERE id = ?').get(id) as QuizRecord;
+export function getQuiz(id: string): QuizRecord | null {
+  const quiz = dbInstance.prepare(`SELECT * FROM quizzes WHERE id = ? AND ${NOT_DELETED}`).get(id) as QuizRecord;
   if (!quiz) return null;
 
   return { ...quiz, questions: answerableQuestions(id), review_count: countReviewQuestions(id) };
+}
+
+export const MISTAKES_TITLE = 'Xatolarim';
+
+/**
+ * Urinishning testi: savollarni ko'rsatish, baholash va natija uchun YAGONA joy.
+ * Aralash urinishda savollar ID bo'yicha turli testlardan yig'iladi. O'chirilgan testning eski natijasi ham ochilaveradi.
+ */
+export function getAttemptQuiz(attempt: Pick<AttemptRecord, 'quiz_id' | 'user_id' | 'scope' | 'question_order'>): QuizRecord | null {
+  if (attempt.scope !== 'mistakes') {
+    const quiz = dbInstance.prepare('SELECT * FROM quizzes WHERE id = ?').get(attempt.quiz_id) as QuizRecord;
+    return quiz ? { ...quiz, questions: answerableQuestions(quiz.id) } : null;
+  }
+  const ids = (attempt.question_order || []).map((o) => (typeof o === 'number' ? '' : o.id));
+  const rows = dbInstance.prepare(`
+    SELECT * FROM questions WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(needs_review, 0) = 0
+  `).all(JSON.stringify(ids)) as any[];
+  return { id: attempt.quiz_id, user_id: attempt.user_id, title: MISTAKES_TITLE, time_limit_minutes: 0, total_questions: rows.length, questions: rows.map(mapQuestion) };
 }
 
 // Testdagi savollarni alohida olish (quiz bilan birgalikda emas)
@@ -351,7 +389,7 @@ export function getUserQuizzes(userId: string): QuizRecord[] {
 
   return dbInstance.prepare(`
     SELECT q.*, (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
-    FROM quizzes q WHERE q.user_id = ? ORDER BY q.created_at DESC
+    FROM quizzes q WHERE q.user_id = ? AND ${NOT_DELETED} ORDER BY q.created_at DESC, q.rowid DESC
   `).all(userId) as QuizRecord[];
 }
 
@@ -364,7 +402,7 @@ export function getPublicQuizzes(limit = 20): QuizRecord[] {
 /** Sahifa sarlavhasi uchun (savollarsiz). Ko'rishlar soni oshmaydi: buni odam emas, havola boti so'raydi. */
 export function getQuizCard(slugOrId: string): QuizRecord | null {
   return (dbInstance.prepare(
-    'SELECT id, user_id, title, category, total_questions, visibility, is_public, status, slug FROM quizzes WHERE slug = ? OR id = ?'
+    `SELECT id, user_id, title, category, total_questions, visibility, is_public, status, slug FROM quizzes WHERE (slug = ? OR id = ?) AND ${NOT_DELETED}`
   ).get(slugOrId, slugOrId) as QuizRecord) || null;
 }
 
@@ -427,11 +465,24 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
   return getQuiz(id);
 }
 
+/**
+ * Testni o'chirish. Hech kim yechmagan bo'lsa bazadan ham o'chadi. Yechilgan bo'lsa yashiriladi: natijalar (balki boshqalarniki ham)
+ * tarixda ochilishi kerak, savollarsiz esa ularni ko'rsatib bo'lmaydi.
+ */
 export function deleteQuiz(id: string, userId: string): boolean {
+  const own = dbInstance.prepare(`SELECT 1 FROM quizzes WHERE id = ? AND user_id = ? AND ${NOT_DELETED}`).get(id, userId);
+  return Boolean(own) && removeQuiz(id);
+}
 
-  const result = dbInstance.prepare('DELETE FROM quizzes WHERE id = ? AND user_id = ?').run(id, userId);
-  dbInstance.prepare('DELETE FROM questions WHERE quiz_id = ?').run(id);
-  return result.changes > 0;
+function removeQuiz(id: string): boolean {
+  return inTransaction(() => {
+    dbInstance.prepare("DELETE FROM attempts WHERE quiz_id = ? AND status = 'in_progress'").run(id);
+    if (!dbInstance.prepare('SELECT 1 FROM attempts WHERE quiz_id = ? LIMIT 1').get(id)) {
+      return dbInstance.prepare('DELETE FROM quizzes WHERE id = ?').run(id).changes > 0;
+    }
+    for (const t of ['library', 'user_mistakes']) dbInstance.prepare(`DELETE FROM ${t} WHERE quiz_id = ?`).run(id);
+    return dbInstance.prepare("UPDATE quizzes SET status = 'deleted', visibility = 'private', is_public = 0, is_featured = 0 WHERE id = ?").run(id).changes > 0;
+  });
 }
 
 // ===================================================
@@ -479,6 +530,10 @@ export function isQuizSavedByUser(userId: string, quizId: string): boolean {
   return Boolean(row);
 }
 
+export function getSavedQuizIds(userId: string): string[] {
+  return (dbInstance.prepare('SELECT quiz_id FROM library WHERE user_id = ?').all(userId) as any[]).map((r) => r.quiz_id);
+}
+
 // 4. Foydalanuvchi saqlagan barcha testlar
 export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
   const rows = dbInstance.prepare(`
@@ -492,7 +547,7 @@ export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
     JOIN quizzes q ON s.quiz_id = q.id
     LEFT JOIN users u ON q.user_id = u.id
     LEFT JOIN library_folders f ON s.folder_id = f.id
-    WHERE s.user_id = ?${folderId ? ' AND s.folder_id = ?' : ''}
+    WHERE s.user_id = ? AND ${QUIZ_NOT_DELETED}${folderId ? ' AND s.folder_id = ?' : ''}
     ORDER BY s.created_at DESC
   `).all(...(folderId ? [userId, folderId] : [userId])) as any[];
 
@@ -500,16 +555,9 @@ export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
 }
 
 // 5. Ommaviy testlarni qidirish va filtrlash
-export function searchPublicQuizzes(params: {
-  q?: string;
-  category?: string;
-  sort?: string;
-  limit?: number;
-  offset?: number;
-}): any[] {
+const CATEGORY = "COALESCE(NULLIF(q.category, ''), NULLIF(q.subject, ''), 'Umumiy')";
 
-  const limit = params.limit || 20;
-  const offset = params.offset || 0;
+function publicQuizFilter(params: { q?: string; category?: string }): { where: string; values: any[] } {
   const conditions: string[] = [
     "q.visibility = 'public'",
     "(q.status IS NULL OR q.status IN ('published', 'active'))",
@@ -524,9 +572,29 @@ export function searchPublicQuizzes(params: {
   }
 
   if (params.category && params.category !== 'all' && params.category !== 'Barchasi') {
-    conditions.push("(q.category = ? OR q.subject = ?)");
-    queryParams.push(params.category, params.category);
+    conditions.push(`${CATEGORY} = ?`);
+    queryParams.push(params.category);
   }
+  return { where: conditions.join(' AND '), values: queryParams };
+}
+
+/** Har bir fandagi ochiq testlar soni (qidiruv yozilgan bo'lsa, topilganlari). Fan filtri hisobga olinmaydi. */
+export function countPublicQuizzes(q?: string): Record<string, number> {
+  const { where, values } = publicQuizFilter({ q });
+  const rows = dbInstance.prepare(`SELECT ${CATEGORY} AS name, COUNT(*) AS c FROM quizzes q WHERE ${where} GROUP BY 1 ORDER BY c DESC, name`).all(...values) as any[];
+  return Object.fromEntries(rows.map((r) => [r.name, Number(r.c)]));
+}
+
+export function searchPublicQuizzes(params: {
+  q?: string;
+  category?: string;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+}): any[] {
+  const limit = params.limit || 20;
+  const offset = params.offset || 0;
+  const { where, values: queryParams } = publicQuizFilter(params);
 
   let orderBy = "q.created_at DESC";
   if (params.sort === 'popular') {
@@ -534,7 +602,9 @@ export function searchPublicQuizzes(params: {
   } else if (params.sort === 'most_played') {
     orderBy = "attempts_count DESC, q.created_at DESC";
   } else if (params.sort === 'questions') {
-    orderBy = "q.total_questions DESC";
+    orderBy = "q.total_questions DESC, q.created_at DESC";
+  } else if (params.sort === 'title') {
+    orderBy = "q.title COLLATE NOCASE ASC, q.created_at DESC";
   }
 
   const sql = `
@@ -544,7 +614,7 @@ export function searchPublicQuizzes(params: {
            (SELECT ROUND(AVG(percentage)) FROM attempts a WHERE a.quiz_id = q.id AND (a.status = 'completed' OR a.status IS NULL)) as avg_score
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
-    WHERE ${conditions.join(' AND ')}
+    WHERE ${where}
     ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
   `;
@@ -576,7 +646,7 @@ export function getQuizBySlug(slugOrId: string): QuizRecord | null {
     SELECT q.*, u.first_name as author_name, u.username as author_username
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
-    WHERE q.slug = ? OR q.id = ?
+    WHERE (q.slug = ? OR q.id = ?) AND ${QUIZ_NOT_DELETED}
   `).get(slugOrId, slugOrId) as QuizRecord;
 
   if (!quiz) return null;
@@ -591,7 +661,7 @@ export function getQuizBySlug(slugOrId: string): QuizRecord | null {
 
 // 8. Testdan nusxa olish (Fork)
 export function countUserQuizzes(userId: string): number {
-  return (dbInstance.prepare('SELECT COUNT(*) AS c FROM quizzes WHERE user_id = ?').get(userId) as any).c || 0;
+  return (dbInstance.prepare(`SELECT COUNT(*) AS c FROM quizzes WHERE user_id = ? AND ${NOT_DELETED}`).get(userId) as any).c || 0;
 }
 
 /** Testdan shaxsiy (yopiq) nusxa olish. Ruxsat (ko'rish huquqi) va tarif limiti chaqiruvchida tekshiriladi. */
@@ -691,7 +761,12 @@ export function deleteLibraryFolder(userId: string, folderId: string): boolean {
 
 /** Foydalanuvchining shu test bo'yicha tugallanmagan urinishlarini o'chiradi (qayta boshlash/aralashtirish). */
 export function abandonActiveAttempts(userId: string, quizId: string): number {
-  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND quiz_id = ? AND status = 'in_progress'").run(userId, quizId).changes);
+  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND quiz_id = ? AND status = 'in_progress' AND scope = 'quiz'").run(userId, quizId).changes);
+}
+
+/** Tugallanmagan aralash ("Xatolarim") urinishlar yangisi boshlanganda bekor bo'ladi. */
+export function abandonMistakeAttempts(userId: string): number {
+  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND status = 'in_progress' AND scope = 'mistakes'").run(userId).changes);
 }
 
 // 3. NATIJALAR / URINISHLAR (Attempts)
@@ -731,6 +806,7 @@ export function createAttempt(data: {
   user_id: string;
   quiz_id: string;
   mode?: 'study' | 'exam' | 'retry_wrong';
+  scope?: 'quiz' | 'mistakes';
   total: number;
   time_limit_minutes?: number;
   question_order?: QuestionOrder;
@@ -752,9 +828,9 @@ export function createAttempt(data: {
   const stmt = dbInstance.prepare(`
     INSERT INTO attempts (
       id, user_id, quiz_id, mode, status, started_at, deadline_at,
-      score, total, percentage, time_spent_seconds, answers_given, question_order
+      score, total, percentage, time_spent_seconds, answers_given, question_order, scope
     )
-    VALUES (?, ?, ?, ?, 'in_progress', datetime('now'), ?, 0, ?, 0, 0, ?, ?)
+    VALUES (?, ?, ?, ?, 'in_progress', datetime('now'), ?, 0, ?, 0, 0, ?, ?, ?)
   `);
 
   stmt.run(
@@ -765,28 +841,26 @@ export function createAttempt(data: {
     deadlineAt,
     data.total,
     JSON.stringify(initialAnswers),
-    data.question_order ? JSON.stringify(data.question_order) : null
+    data.question_order ? JSON.stringify(data.question_order) : null,
+    data.scope || 'quiz'
   );
 
   return getAttempt(attemptId)!;
 }
 
-export function getAttempt(id: string): AttemptRecord | null {
+const ATTEMPT_SELECT = `
+  SELECT a.*, CASE WHEN a.scope = 'mistakes' THEN '${MISTAKES_TITLE}' ELSE q.title END AS quiz_title
+  FROM attempts a
+  LEFT JOIN quizzes q ON a.quiz_id = q.id`;
 
-  const row = dbInstance.prepare(`
-    SELECT a.*, q.title as quiz_title
-    FROM attempts a
-    LEFT JOIN quizzes q ON a.quiz_id = q.id
-    WHERE a.id = ?
-  `).get(id) as any;
-
-  if (!row) return null;
-
+function mapAttempt(row: any): AttemptRecord {
+  const json = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
   return {
     id: row.id,
     user_id: row.user_id,
     quiz_id: row.quiz_id,
     mode: row.mode || 'exam',
+    scope: row.scope || 'quiz',
     status: row.status || 'completed',
     started_at: row.started_at,
     deadline_at: row.deadline_at,
@@ -795,42 +869,25 @@ export function getAttempt(id: string): AttemptRecord | null {
     total: row.total,
     percentage: row.percentage,
     time_spent_seconds: row.time_spent_seconds,
-    answers_given: typeof row.answers_given === 'string' ? JSON.parse(row.answers_given) : row.answers_given,
-    question_order: row.question_order ? (typeof row.question_order === 'string' ? JSON.parse(row.question_order) : row.question_order) : undefined,
-    wrong_questions: row.wrong_questions ? (typeof row.wrong_questions === 'string' ? JSON.parse(row.wrong_questions) : row.wrong_questions) : undefined,
+    answers_given: json(row.answers_given),
+    question_order: json(row.question_order) || undefined,
+    wrong_questions: json(row.wrong_questions) || undefined,
     quiz_title: row.quiz_title
   };
 }
 
-export function getActiveAttempt(userId: string, quizId: string): AttemptRecord | null {
+export function getAttempt(id: string): AttemptRecord | null {
+  const row = dbInstance.prepare(`${ATTEMPT_SELECT} WHERE a.id = ?`).get(id) as any;
+  return row ? mapAttempt(row) : null;
+}
 
-  const row = dbInstance.prepare(`
-    SELECT a.*, q.title as quiz_title
-    FROM attempts a
-    LEFT JOIN quizzes q ON a.quiz_id = q.id
-    WHERE a.user_id = ? AND a.quiz_id = ? AND a.status = 'in_progress'
+/** Shu test bo'yicha tugallanmagan urinish. quizId = null — aralash "Xatolarim" urinishi. */
+export function getActiveAttempt(userId: string, quizId: string | null): AttemptRecord | null {
+  const row = dbInstance.prepare(`${ATTEMPT_SELECT}
+    WHERE a.user_id = ? AND a.status = 'in_progress' AND ${quizId === null ? "a.scope = 'mistakes'" : "a.scope = 'quiz' AND a.quiz_id = ?"}
     ORDER BY a.started_at DESC, a.rowid DESC LIMIT 1
-  `).get(userId, quizId) as any;
-
-  if (!row) return null;
-  return {
-    id: row.id,
-    user_id: row.user_id,
-    quiz_id: row.quiz_id,
-    mode: row.mode || 'exam',
-    status: row.status,
-    started_at: row.started_at,
-    deadline_at: row.deadline_at,
-    completed_at: row.completed_at,
-    score: row.score,
-    total: row.total,
-    percentage: row.percentage,
-    time_spent_seconds: row.time_spent_seconds,
-    answers_given: typeof row.answers_given === 'string' ? JSON.parse(row.answers_given) : row.answers_given,
-    question_order: row.question_order ? (typeof row.question_order === 'string' ? JSON.parse(row.question_order) : row.question_order) : undefined,
-    wrong_questions: row.wrong_questions ? (typeof row.wrong_questions === 'string' ? JSON.parse(row.wrong_questions) : row.wrong_questions) : undefined,
-    quiz_title: row.quiz_title
-  };
+  `).get(...(quizId === null ? [userId] : [userId, quizId])) as any;
+  return row ? mapAttempt(row) : null;
 }
 
 export function updateAttemptAnswers(id: string, answers: (number | null)[], timeSpentSeconds?: number): boolean {
@@ -889,33 +946,72 @@ export function finishAttempt(id: string, updates: {
 }
 
 export function getUserAttempts(userId: string): AttemptRecord[] {
+  return (dbInstance.prepare(`${ATTEMPT_SELECT} WHERE a.user_id = ? ORDER BY COALESCE(a.completed_at, a.started_at) DESC`).all(userId) as any[]).map(mapAttempt);
+}
 
+/** Ketma-ket kunlar. Kecha ham, bugun ham test yechilmagan bo'lsa zanjir uzilgan, bazadagi eski son ko'rsatilmaydi. */
+export function currentStreak(user: Pick<UserRecord, 'streak_days' | 'streak_updated_on'> | null): number {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const last = user?.streak_updated_on;
+  return last === day(Date.now()) || last === day(Date.now() - 86_400_000) ? user?.streak_days || 0 : 0;
+}
+
+/** Kabinet: bitta javobda hammasi. Testlar soni oshsa ham so'rovlar soni o'zgarmaydi. */
+export function getDashboard(userId: string, limit = 20) {
+  const byQuiz = openMistakesByQuiz(dbInstance, userId);
   const rows = dbInstance.prepare(`
-    SELECT a.*, q.title as quiz_title
-    FROM attempts a
-    LEFT JOIN quizzes q ON a.quiz_id = q.id
-    WHERE a.user_id = ?
-    ORDER BY COALESCE(a.completed_at, a.started_at) DESC
-  `).all(userId) as any[];
+    WITH last AS (
+      SELECT quiz_id, percentage, ROW_NUMBER() OVER (PARTITION BY quiz_id ORDER BY completed_at DESC, rowid DESC) AS n
+      FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong'
+    )
+    SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, last.percentage, COUNT(*) OVER () AS all_count,
+           (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
+    FROM quizzes q LEFT JOIN last ON last.quiz_id = q.id AND last.n = 1
+    WHERE q.user_id = ? AND ${QUIZ_NOT_DELETED}
+    ORDER BY q.created_at DESC, q.rowid DESC LIMIT ?
+  `).all(userId, userId, limit) as any[];
 
-  return rows.map(r => ({
-    id: r.id,
-    user_id: r.user_id,
-    quiz_id: r.quiz_id,
-    mode: r.mode || 'exam',
-    status: r.status || 'completed',
-    started_at: r.started_at,
-    deadline_at: r.deadline_at,
-    completed_at: r.completed_at,
-    score: r.score,
-    total: r.total,
-    percentage: r.percentage,
-    time_spent_seconds: r.time_spent_seconds,
-    answers_given: typeof r.answers_given === 'string' ? JSON.parse(r.answers_given) : r.answers_given,
-    question_order: r.question_order ? (typeof r.question_order === 'string' ? JSON.parse(r.question_order) : r.question_order) : undefined,
-    wrong_questions: r.wrong_questions ? (typeof r.wrong_questions === 'string' ? JSON.parse(r.wrong_questions) : r.wrong_questions) : undefined,
-    quiz_title: r.quiz_title
-  }));
+  // Kamida bitta javob berilgan va vaqti tugamagan urinish: "to'xtagan joyidan davom etish"
+  const active = dbInstance.prepare(`
+    SELECT a.id, a.scope, a.mode, a.quiz_id, a.total, a.answers_given, q.title, q.ticket_no, q.user_id AS owner_id
+    FROM attempts a JOIN quizzes q ON q.id = a.quiz_id AND ${QUIZ_NOT_DELETED}
+    WHERE a.user_id = ? AND a.status = 'in_progress' AND (a.deadline_at IS NULL OR a.deadline_at > ?)
+      AND EXISTS (SELECT 1 FROM json_each(a.answers_given) WHERE value >= 0)
+    ORDER BY a.started_at DESC, a.rowid DESC LIMIT 1
+  `).get(userId, new Date().toISOString()) as any;
+  const answers: (number | null)[] = active ? JSON.parse(active.answers_given) : [];
+  const isAnswered = (v: number | null) => typeof v === 'number' && v >= 0;
+  const mixed = active?.scope === 'mistakes';
+
+  return {
+    active: active
+      ? {
+          attemptId: active.id,
+          quizId: mixed ? null : active.quiz_id,
+          title: mixed ? MISTAKES_TITLE : active.title,
+          mode: active.mode,
+          // Birovning testida uning chipta raqami sizniki bilan chalkashadi
+          ticket: !mixed && active.owner_id === userId ? active.ticket_no : null,
+          done: answers.filter(isAnswered).length,
+          total: active.total,
+          next: Math.max(0, answers.findIndex((v) => !isAnswered(v))) + 1,
+        }
+      : null,
+    quizzes: rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      slug: r.slug,
+      visibility: r.visibility,
+      ticket: r.ticket_no,
+      total: r.total_questions,
+      reviewCount: r.review_count,
+      percentage: r.percentage === null ? null : Math.round(r.percentage),
+      mistakes: byQuiz[r.id] || 0,
+    })),
+    quizCount: rows[0]?.all_count || 0,
+    streak: currentStreak(getUser(userId)),
+    mistakes: Object.values(byQuiz).reduce((s, n) => s + n, 0),
+  };
 }
 
 export function updateUserGamification(userId: string, xpEarned: number): {
@@ -974,12 +1070,11 @@ export function getUserStats(userId: string) {
 
   let quizzesCreated = 0;
 {
-    const row = dbInstance.prepare('SELECT COUNT(*) as count FROM quizzes WHERE user_id = ?').get(userId) as any;
-    quizzesCreated = row ? row.count : 0;
+    quizzesCreated = countUserQuizzes(userId);
   }
 
   const xp = user?.xp || 0;
-  const streakDays = user?.streak_days || 0;
+  const streakDays = currentStreak(user);
 
   let rankTitle = 'Yangi talaba';
   let rankLevel = 1;
@@ -1021,15 +1116,20 @@ export function getUserStats(userId: string) {
   };
 }
 
+/** Har bir talabaning eng yaxshi natijasi. "Xatolar ustida ishlash" kirmaydi: u testning bir bo'lagi, 2 savoldan 2 tasi butun testga teng emas. */
 export function getQuizLeaderboard(quizId: string, limit = 10) {
 
   const rows = dbInstance.prepare(`
-    SELECT a.user_id, a.score, a.total, a.percentage, a.time_spent_seconds, a.completed_at,
-           u.first_name, u.username, u.photo_url
-    FROM attempts a
-    LEFT JOIN users u ON a.user_id = u.id
-    WHERE a.quiz_id = ? AND (a.status = 'completed' OR a.status IS NULL)
-    ORDER BY a.percentage DESC, a.time_spent_seconds ASC
+    SELECT b.*, u.first_name, u.username, u.photo_url
+    FROM (
+      SELECT a.user_id, a.score, a.total, a.percentage, a.time_spent_seconds, a.completed_at,
+             ROW_NUMBER() OVER (PARTITION BY a.user_id ORDER BY a.percentage DESC, a.time_spent_seconds ASC) AS n
+      FROM attempts a
+      WHERE a.quiz_id = ? AND (a.status = 'completed' OR a.status IS NULL) AND COALESCE(a.mode, 'exam') <> 'retry_wrong'
+    ) b
+    LEFT JOIN users u ON b.user_id = u.id
+    WHERE b.n = 1
+    ORDER BY b.percentage DESC, b.time_spent_seconds ASC
     LIMIT ?
   `).all(quizId, limit) as any[];
 
@@ -1470,7 +1570,7 @@ export function getAdminStats() {
 
     return {
       totalUsers,
-      totalQuizzes: one('SELECT count(*) AS c FROM quizzes'),
+      totalQuizzes: one(`SELECT count(*) AS c FROM quizzes WHERE ${NOT_DELETED}`),
       totalAttempts: one('SELECT count(*) AS c FROM attempts'),
       totalOrders: one('SELECT count(*) AS c FROM orders'),
       totalRevenue: sumRevenue(),
@@ -1711,7 +1811,7 @@ export function resolveReport(reportId: string, action: 'dismiss' | 'hide' | 'de
       dbInstance.prepare("UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?").run(report.quiz_id);
     } else if (action === 'delete') {
       dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE id = ?").run(reportId);
-      dbInstance.prepare("DELETE FROM quizzes WHERE id = ?").run(report.quiz_id);
+      removeQuiz(report.quiz_id);
     }
 
     addAuditLog(adminId, `resolve_report_${action}`, 'quiz_report', reportId, { quiz_id: report.quiz_id });
@@ -1735,7 +1835,7 @@ export function hideQuiz(quizId: string, isHidden: boolean): boolean {
   if (!dbInstance) return true;
   try {
     const status = isHidden ? 'hidden_by_admin' : 'published';
-    dbInstance.prepare('UPDATE quizzes SET status = ? WHERE id = ?').run(status, quizId);
+    dbInstance.prepare(`UPDATE quizzes SET status = ? WHERE id = ? AND ${NOT_DELETED}`).run(status, quizId);
     return true;
   } catch {
     return false;

@@ -6,6 +6,7 @@
  */
 import crypto from 'crypto';
 import { PLAN_SEEDS, loadPlansFromDb } from './plan-defaults.ts';
+import { backfillMistakes } from './mistakes.ts';
 
 export interface Migration {
   version: number;
@@ -526,6 +527,38 @@ function migrate012AiCost(db: any) {
   `);
 }
 
+/**
+ * 013 — v5 F5: chipta raqami, xatolar daftari, aralash urinish.
+ *  - quizzes.ticket_no: egasi bo'yicha 1, 2, 3… Mavjud testlarga yaratilgan tartibda beriladi.
+ *  - user_mistakes: xato javobda ochiladi, "Xatolarim" mashqida to'g'ri topilsa yopiladi (resolved_at).
+ *    question_id ga tashqi kalit yo'q: muharrir savollarni o'chirib qayta yozadi, yozuv esa saqlanib qolishi kerak.
+ *  - attempts.scope = 'mistakes': savollari bir nechta testdan olingan urinish.
+ */
+function migrate013Screens(db: any) {
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN ticket_no INTEGER');
+  tryExec(db, "ALTER TABLE attempts ADD COLUMN scope TEXT NOT NULL DEFAULT 'quiz'");
+  db.exec(`
+    UPDATE quizzes SET ticket_no = n.no
+    FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, rowid) AS no FROM quizzes) AS n
+    WHERE quizzes.id = n.id AND quizzes.ticket_no IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_quizzes_ticket ON quizzes(user_id, ticket_no);
+    CREATE INDEX IF NOT EXISTS idx_attempts_quiz ON attempts(quiz_id, status);
+    CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id, order_num);
+    CREATE TABLE IF NOT EXISTS user_mistakes (
+      user_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      wrong_count INTEGER NOT NULL DEFAULT 1,
+      last_wrong_at TEXT NOT NULL,
+      resolved_at TEXT,
+      PRIMARY KEY (user_id, quiz_id, question_id),
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_mistakes_open ON user_mistakes(user_id, resolved_at);
+  `);
+  backfillMistakes(db);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -539,6 +572,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 10, name: 'login_start_code', up: migrate010LoginStartCode },
   { version: 11, name: 'question_review_bot_blocked', up: migrate011ReviewAndBlocked },
   { version: 12, name: 'ai_usage_file_cache', up: migrate012AiCost },
+  { version: 13, name: 'tickets_mistakes', up: migrate013Screens },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

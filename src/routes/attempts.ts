@@ -8,6 +8,7 @@
  *  - Ball faqat serverda hisoblanadi. Urinish bir marta yakunlanadi (qayta yakunlash XP bermaydi).
  *  - Taymer tugaganda javoblar yo'qolmaydi: grace davrida kelgan oxirgi javoblar ham hisobga olinadi,
  *    undan keyin esa serverda oraliq saqlangan javoblar bilan baholanadi.
+ *  - Aralash urinish (scope = 'mistakes'): savollar bir nechta testdan. Testni doim getAttemptQuiz() beradi.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -15,18 +16,22 @@ import { requireAuth } from '../middleware/auth.ts';
 import { validateBody } from '../lib/validate.ts';
 import { canViewQuiz, isAdminActor } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
-import { requireFeature } from '../lib/entitlements.ts';
+import { requireFeature, inTransaction } from '../lib/entitlements.ts';
+import { openMistakes, resolveMistakes, listOpenMistakes, MISTAKES_PER_SESSION, type MistakeKey } from '../lib/mistakes.ts';
 import { buildOrder, publicQuestion, resolveOrder, type QuestionOrder } from '../lib/question-order.ts';
 import {
+  getDatabase,
   getQuiz,
+  getAttemptQuiz,
   getAttempt,
-  getUserAttempts,
   createAttempt,
   getActiveAttempt,
   updateAttemptAnswers,
   finishAttempt,
   updateUserGamification,
   abandonActiveAttempts,
+  abandonMistakeAttempts,
+  MISTAKES_TITLE,
   type AttemptRecord,
   type QuizRecord,
 } from '../lib/db.ts';
@@ -94,13 +99,15 @@ function feedbackFor(a: ReturnType<typeof resolveOrder>[number], chosen: number)
 }
 
 const createSchema = z.object({
-  quizId: z.string().min(1).max(100),
+  /** scope = 'mistakes' da kerak emas */
+  quizId: z.string().min(1).max(100).optional(),
+  scope: z.enum(['quiz', 'mistakes']).optional(),
   mode: z.enum(['exam', 'study', 'retry_wrong']).optional(),
   retryWrongFromAttemptId: z.string().max(100).optional(),
   shuffle: z.boolean().optional(),
   /** Tugallanmagan urinish o'rniga yangisini boshlash (rejim almashtirilganda) */
   restart: z.boolean().optional(),
-});
+}).refine((b) => b.scope === 'mistakes' || b.quizId, { message: 'Test tanlanmagan.', path: ['quizId'] });
 
 const answersSchema = z.object({
   answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(2000),
@@ -129,25 +136,24 @@ export function finalizeAttempt(
   status: 'completed' | 'expired',
   notify = true
 ) {
-  const quiz = getQuiz(attempt.quiz_id);
+  const quiz = getAttemptQuiz(attempt);
   if (!quiz) return null;
   const g = gradeAnswers(quiz, attempt.question_order, answers);
-  const completed = finishAttempt(attempt.id, {
-    score: g.score,
-    total: g.total,
-    percentage: g.percentage,
-    time_spent_seconds: timeSpent,
-    answers_given: g.answers,
-    wrong_questions: g.wrong,
-    status,
-  });
-
-  let gamification = null;
   const uid = attempt.user_id;
-  if (!uid.startsWith('demo_')) {
+  const { completed, gamification } = inTransaction(() => {
+    const completed = finishAttempt(attempt.id, {
+      score: g.score,
+      total: g.total,
+      percentage: g.percentage,
+      time_spent_seconds: timeSpent,
+      answers_given: g.answers,
+      wrong_questions: g.wrong,
+      status,
+    });
+    noteMistakes(attempt, quiz, g.answers);
     const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
-    gamification = updateUserGamification(uid, xp);
-  }
+    return { completed, gamification: uid.startsWith('demo_') ? null : updateUserGamification(uid, xp) };
+  });
   if (notify && botToken && !uid.startsWith('demo_')) {
     const mins = Math.floor(timeSpent / 60);
     const secs = timeSpent % 60;
@@ -160,6 +166,18 @@ export function finalizeAttempt(
     ).catch(() => {});
   }
   return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };
+}
+
+/** Yakunlangan urinishdan "Xatolarim" daftarini yangilaydi: xato javoblar ochiladi, xatolar mashqida to'g'ri topilgani yopiladi. */
+function noteMistakes(attempt: AttemptRecord, quiz: QuizRecord, answers: number[]) {
+  const wrong: MistakeKey[] = [];
+  const right: MistakeKey[] = [];
+  resolveOrder(quiz.questions || [], attempt.question_order).forEach(({ question, correct }, i) => {
+    if (!question || answers[i] < 0) return;
+    (answers[i] === correct ? right : wrong).push({ quiz_id: question.quiz_id!, question_id: String(question.id) });
+  });
+  openMistakes(getDatabase(), attempt.user_id, wrong, attempt.mode === 'study' ? attempt.started_at : null);
+  if (attempt.mode === 'retry_wrong') resolveMistakes(getDatabase(), attempt.user_id, right);
 }
 
 export function createAttemptsRouter(opts: { botToken: string }): Router {
@@ -184,13 +202,13 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
   const settle = (attempt: AttemptRecord, answers: (number | null)[], timeSpent: number, status: 'completed' | 'expired') =>
     finalizeAttempt(opts.botToken, attempt, answers, timeSpent, status, true);
 
-  // --- Faol urinish (davom ettirish) — '/:id' dan oldin ---
+  // --- Faol urinish (davom ettirish) — '/:id' dan oldin. quizId o'rnida 'mistakes' — aralash "Xatolarim" urinishi ---
   router.get('/active/:quizId', (req, res) => {
     try {
-      const active = getActiveAttempt(req.user!.uid, req.params.quizId);
+      const active = getActiveAttempt(req.user!.uid, req.params.quizId === 'mistakes' ? null : req.params.quizId);
       if (!active) return res.json({ success: true, hasActive: false });
 
-      const quiz = getQuiz(active.quiz_id);
+      const quiz = getAttemptQuiz(active);
       if (!quiz) return res.json({ success: true, hasActive: false });
 
       // Muddat + grace o'tgan bo'lsa, oraliq javoblar bilan baholab yopamiz (javoblar yo'qolmaydi)
@@ -206,12 +224,39 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
     }
   });
 
+  /** Tarif huquqi: bepul foydalanuvchiga 402 (paywall) javobini requireFeature o'zi yuboradi. */
+  function mayRetryWrong(req: any, res: any): boolean {
+    let entitled = false;
+    requireFeature('wrong_only')(req, res, () => { entitled = true; });
+    return entitled;
+  }
+
+  /** Barcha testlardagi yopilmagan xatolarni birga yechish. */
+  function startMistakes(req: any, res: any) {
+    if (!mayRetryWrong(req, res)) return;
+    const uid = req.user.uid;
+    const open = listOpenMistakes(getDatabase(), uid, { limit: MISTAKES_PER_SESSION });
+    if (!open.length) return res.status(400).json({ error: "Takrorlanadigan xato qolmadi.", code: 'NO_WRONG_QUESTIONS' });
+    const ids = open.map((m) => ({ id: m.question_id, perm: [] }));
+    const all = getAttemptQuiz({ quiz_id: open[0].quiz_id, user_id: uid, scope: 'mistakes', question_order: ids })!.questions!;
+    const byId = new Map(all.map((q) => [String(q.id), q]));
+    const order = buildOrder(open.map((m) => byId.get(m.question_id)!).filter(Boolean), true);
+    abandonMistakeAttempts(uid);
+    const attempt = createAttempt({ user_id: uid, quiz_id: open[0].quiz_id, mode: 'retry_wrong', scope: 'mistakes', total: order.length, question_order: order });
+    res.json({
+      success: true,
+      attempt: { ...publicAttempt(attempt), time_limit_minutes: 0, quiz_title: MISTAKES_TITLE },
+      questions: resolveOrder(all, order).map(publicQuestion),
+    });
+  }
+
   // --- Yaratish ---
   router.post('/', validateBody(createSchema), (req, res) => {
     try {
       const body = req.body as z.infer<typeof createSchema>;
       const uid = req.user!.uid;
-      const quiz = getQuiz(body.quizId);
+      if (body.scope === 'mistakes') return startMistakes(req, res);
+      const quiz = getQuiz(body.quizId!);
       if (!quiz || !canViewQuiz(quiz, req.user)) {
         return res.status(quiz ? 403 : 404).json({ error: quiz ? "Bu test yopiq." : 'Test topilmadi.' });
       }
@@ -223,23 +268,18 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       let title = quiz.title;
 
       if (mode === 'retry_wrong') {
-        const prev = body.retryWrongFromAttemptId
-          ? getAttempt(body.retryWrongFromAttemptId)
-          : getUserAttempts(uid).find((a) => a.quiz_id === quiz.id && a.wrong_questions && a.wrong_questions.length > 0) || null;
+        // Urinish ko'rsatilsa — o'shaning xatolari (javobsizlari bilan), aks holda daftardagi yopilmaganlari
+        const prev = body.retryWrongFromAttemptId ? getAttempt(body.retryWrongFromAttemptId) : null;
         // Faqat o'z urinishi va shu test uchun
         if (prev && (prev.user_id !== uid || prev.quiz_id !== quiz.id)) {
           return res.status(403).json({ error: "Bu urinish sizga tegishli emas.", code: 'FORBIDDEN' });
         }
-        // Tarif huquqi: bepul foydalanuvchiga 402 (paywall) javobini requireFeature o'zi yuboradi
-        let entitled = false;
-        requireFeature('wrong_only')(req, res, () => { entitled = true; });
-        if (!entitled) return;
+        if (!mayRetryWrong(req, res)) return;
 
         // Eski urinishlarda question_id yo'q, faqat testdagi indeks bor
-        const wrong = prev?.wrong_questions || [];
-        selected = wrong
-          .map((w: any) => (w.question_id ? all.find((q) => q.id === w.question_id) : all[w.index]))
-          .filter((q): q is (typeof all)[number] => Boolean(q));
+        const wrong: any[] = prev ? prev.wrong_questions || [] : listOpenMistakes(getDatabase(), uid, { quizId: quiz.id });
+        const chosen = new Set(wrong.map((w) => (w.question_id ? all.find((q) => q.id === w.question_id) : all[w.index])));
+        selected = prev ? [...chosen].filter((q): q is (typeof all)[number] => Boolean(q)) : all.filter((q) => chosen.has(q));
         if (selected.length === 0) {
           return res.status(400).json({ error: "Bu test bo'yicha xato javobingiz yo'q.", code: 'NO_WRONG_QUESTIONS' });
         }
@@ -308,7 +348,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       }
       if (attempt.status !== 'in_progress') return res.status(409).json({ error: 'Urinish allaqachon yakunlangan.', code: 'ALREADY_FINISHED' });
 
-      const quiz = getQuiz(attempt.quiz_id);
+      const quiz = getAttemptQuiz(attempt);
       const { questionIndex, chosenOption } = req.body as z.infer<typeof answerSchema>;
       const asked = resolveOrder(quiz?.questions || [], attempt.question_order)[questionIndex];
       if (!asked?.question || chosenOption >= asked.options.length) return res.status(404).json({ error: 'Savol topilmadi.' });
@@ -316,6 +356,9 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       const updated = [...attempt.answers_given];
       updated[questionIndex] = chosenOption;
       updateAttemptAnswers(attempt.id, updated);
+      if (chosenOption !== asked.correct) {
+        openMistakes(getDatabase(), attempt.user_id, [{ quiz_id: asked.question.quiz_id!, question_id: String(asked.question.id) }], attempt.started_at);
+      }
 
       res.json({ success: true, ...feedbackFor(asked, chosenOption) });
     } catch (err: any) {
@@ -354,8 +397,9 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
     try {
       const attempt = loadOwn(req, res, true);
       if (!attempt) return;
-      const quiz = getQuiz(attempt.quiz_id);
-      if (!quiz) return res.json({ success: true, attempt: publicAttempt(attempt), quiz: null });
+      const found = getAttemptQuiz(attempt);
+      if (!found) return res.json({ success: true, attempt: publicAttempt(attempt), quiz: null });
+      const { user_id: _author, ...quiz } = found;
       const asked = resolveOrder(quiz.questions || [], attempt.question_order);
 
       // Tugamagan urinishda to'g'ri javob ko'rsatilmaydi (S10)
@@ -364,7 +408,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           success: true,
           attempt: publicAttempt(attempt),
           quiz: { ...quiz, questions: asked.map(publicQuestion) },
-          feedback: studyFeedback(attempt, quiz),
+          feedback: studyFeedback(attempt, found),
         });
       }
       // Tugagan urinish: savol va variantlar talaba ko'rgan tartibda. Keyin o'chirilgan savol javobi bilan birga tushib qoladi.

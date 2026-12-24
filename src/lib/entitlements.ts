@@ -38,6 +38,25 @@ export interface EffectiveEntitlements {
   ai_remaining: number;
 }
 
+/**
+ * Tariflar sahifasi uchun haqiqiy cheklovlar (server aynan shularni tekshiradi). share_links va priority kiritilmagan:
+ * ular hali hech narsani cheklamaydi, sahifada va'daga aylanib qolmasin.
+ */
+export function publicPlanLimits() {
+  return Object.fromEntries(
+    Object.entries(PLAN_ENTITLEMENTS).map(([id, e]) => [id, {
+      aiPerDay: e.ai_daily_limit,
+      maxQuizzes: e.max_quizzes,
+      maxQuestions: e.max_questions,
+      librarySaves: e.library_saves,
+      wrongOnly: e.wrong_only,
+      flashcards: e.flashcards,
+      editor: e.editor,
+      exportFormats: e.export_formats,
+    }]),
+  );
+}
+
 /** Moslik: eski kod kesh tozalashni chaqiradi. Kesh yo'q (har so'rovda bazadan) — shuning uchun hech narsa qilmaydi. */
 export function clearEntitlementsCache(_userId?: string) {}
 

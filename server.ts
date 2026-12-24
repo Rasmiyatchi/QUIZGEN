@@ -71,6 +71,9 @@ import {
   isQuizSavedByUser,
   getUserSavedQuizzes,
   searchPublicQuizzes,
+  countPublicQuizzes,
+  getSavedQuizIds,
+  getDashboard,
   getFeaturedQuizzes,
   getQuizBySlug,
   forkQuiz,
@@ -121,6 +124,7 @@ import {
 } from './src/lib/security.ts';
 import {
   getEffectiveEntitlements,
+  publicPlanLimits,
   requireFeature,
   requireExportFormat,
   requireAiQuota,
@@ -670,7 +674,16 @@ async function startServer() {
 
   // Tariflar ro'yxati (ochiq)
   app.get('/api/pricing/plans', (req, res) => {
-    res.json({ success: true, plans: PRICING_PLANS });
+    res.json({ success: true, plans: PRICING_PLANS, limits: publicPlanLimits() });
+  });
+
+  // Kabinet: davom etayotgan urinish, testlar, ketma-ket kunlar, xatolar
+  app.get('/api/me/dashboard', requireAuth, (req, res) => {
+    try {
+      res.json({ success: true, ...getDashboard(req.user!.uid) });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // M1: Foydalanuvchining to'liq huquq va limitlari (entitlements)
@@ -1172,12 +1185,17 @@ async function startServer() {
   app.get('/api/quizzes/:id/review', requireAuth, (req, res) => {
     const quiz = loadOwnQuiz(req, res);
     if (!quiz) return;
+    const read = getReviewQuestions(quiz.id);
+    const card = (q: (typeof read)[number]) => ({
+      id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText, position: q.position,
+    });
     res.json({
       success: true,
       quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions },
-      questions: getReviewQuestions(quiz.id).map((q) => ({
-        id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText,
-      })),
+      totalInFile: (quiz.total_questions || 0) + (quiz.review_count || 0),
+      questions: read.filter((q) => q.needsReview).map(card),
+      // Egasi belgilab bo'lganlari: sahifa qayta ochilganda ham ko'rinadi va o'zgartirsa bo'ladi
+      answered: read.filter((q) => !q.needsReview).map((q) => ({ ...card(q), correctAnswer: q.correctAnswer })),
     });
   });
   const reviewAnswerSchema = z.object({ correctAnswer: z.number().int().min(0).max(5) });
@@ -1214,8 +1232,7 @@ async function startServer() {
         const quizzes = getUserQuizzes(req.user.uid);
         return res.json({ success: true, quizzes });
       }
-      const publicQuizzes = getPublicQuizzes();
-      res.json({ success: true, quizzes: publicQuizzes });
+      res.json({ success: true, quizzes: getPublicQuizzes().map((quiz) => libraryCard(quiz)) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1341,6 +1358,12 @@ async function startServer() {
   // 5.1. KUTUBXONA ENDPOINTLARI (M6 — Library Moduli)
   // ===================================================
 
+  /** Ro'yxatdagi begona test. Muallifning ID si (Telegram ID) va ichki ustunlar chiqarilmaydi. */
+  const libraryCard = (quiz: any, uid?: string, saved?: Set<string>) => {
+    const { user_id, ticket_no: _t, forked_from: _f, is_public: _p, author_username: _u, ...rest } = quiz;
+    return { ...rest, isOwn: Boolean(uid) && user_id === uid, isSaved: saved?.has(quiz.id) || false };
+  };
+
   // 1. Mening testlarim
   app.get('/api/library/mine', requireAuth, (req, res) => {
     try {
@@ -1364,16 +1387,26 @@ async function startServer() {
   });
 
   // 3. Ommaviy kutubxona (Qidiruv, saralash, kategoriyalar)
-  app.get('/api/library/public', (req, res) => {
+  app.get('/api/library/public', optionalAuth, (req, res) => {
     try {
-      const q = req.query.q as string;
-      const category = req.query.category as string;
-      const sort = req.query.sort as string;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const offset = parseInt(req.query.offset as string) || 0;
+      const text = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
+      const int = (v: unknown, min: number, max: number, fallback: number) => {
+        const n = parseInt(String(v), 10);
+        return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
+      };
+      const q = text(req.query.q);
+      const category = text(req.query.category);
+      const limit = int(req.query.limit, 1, 100, 20);
+      const page = int(req.query.page, 1, 100_000, 1);
+      const offset = req.query.offset === undefined ? (page - 1) * limit : int(req.query.offset, 0, 10_000_000, 0);
 
-      const quizzes = searchPublicQuizzes({ q, category, sort, limit, offset });
-      res.json({ success: true, quizzes });
+      const counts = countPublicQuizzes(q);
+      const filtered = category && category !== 'all' && category !== 'Barchasi';
+      const total = filtered ? counts[category] || 0 : Object.values(counts).reduce((s, n) => s + n, 0);
+      const saved = new Set(req.user ? getSavedQuizIds(req.user.uid) : []);
+      const quizzes = searchPublicQuizzes({ q, category, sort: text(req.query.sort), limit, offset })
+        .map((quiz) => libraryCard(quiz, req.user?.uid, saved));
+      res.json({ success: true, quizzes, counts, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1382,9 +1415,8 @@ async function startServer() {
   // 4. Tanlangan (Featured) testlar
   app.get('/api/library/featured', (req, res) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 6;
-      const featured = getFeaturedQuizzes(limit);
-      res.json({ success: true, featured });
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 6, 1), 50);
+      res.json({ success: true, featured: getFeaturedQuizzes(limit).map((quiz) => libraryCard(quiz)) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1583,7 +1615,7 @@ async function startServer() {
         return res.status(404).json({ error: "Test topilmadi." });
       }
       const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 10, 1), 100);
-      const leaderboard = getQuizLeaderboard(req.params.id, limit);
+      const leaderboard = getQuizLeaderboard(req.params.id, limit).map(({ user_id, ...row }) => ({ ...row, isMe: user_id === req.user?.uid }));
       res.json({ success: true, leaderboard });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

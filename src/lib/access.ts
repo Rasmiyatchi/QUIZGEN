@@ -35,11 +35,12 @@ export function canSeeAnswers(quiz: Pick<QuizRecord, 'user_id'>, user?: Actor | 
   return isQuizOwner(quiz, user);
 }
 
-/** Klientga yuboriladigan savollar: to'g'ri javob faqat ruxsat berilsa qo'shiladi. */
+/** Klientga yuboriladigan savollar: to'g'ri javob faqat ruxsat berilsa qo'shiladi. Begonaga muallifning ID si (Telegram ID) chiqmaydi. */
 export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean): QuizRecord {
-  const { review_count, ...rest } = quiz;
+  const { review_count, user_id, ...rest } = quiz;
   return {
     ...rest,
+    ...(includeAnswers ? { user_id } : {}),
     ...(includeAnswers && review_count ? { review_count } : {}),
     questions: quiz.questions?.map((q) => ({
       id: q.id,
@@ -49,5 +50,5 @@ export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean)
       order_num: q.order_num,
       ...(includeAnswers ? { correctAnswer: q.correctAnswer, explanation: q.explanation } : {}),
     })) as any,
-  };
+  } as QuizRecord;
 }
