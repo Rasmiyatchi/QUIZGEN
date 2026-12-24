@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Pencil, Upload } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useAppConfig } from '../lib/app-config';
+import Footer from '../components/Footer';
 import { periodNote, som, usePlans } from '../lib/plans';
 import Logo from '../components/Logo';
 import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
@@ -37,17 +38,7 @@ export default function Landing() {
           <Button to="/create" variant="dark" size="lg" className="min-h-16 rounded-2xl px-8.5 text-[19px]">Fayl yuklash</Button>
         </div>
       </section>
-      <footer className="bg-block text-on-block-2">
-        <div className={cn(WRAP, 'flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-8 text-[15px]')}>
-          <span>© {new Date().getFullYear()} QUIZGEN</span>
-          <nav aria-label="Huquqiy" className="flex flex-wrap gap-x-6.5">
-            {[['/oferta', 'Oferta'], ['/privacy', 'Maxfiylik'], ['/refund', 'Pulni qaytarish'], ['/contacts', 'Aloqa']].map(([to, label]) => (
-              <Link key={to} to={to} className="flex min-h-11 min-w-11 items-center text-on-block hover:underline">{label}</Link>
-            ))}
-          </nav>
-        </div>
-        <div className="pb-safe" />
-      </footer>
+      <Footer />
     </div>
   );
 }

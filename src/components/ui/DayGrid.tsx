@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 
 interface DayGridProps {
@@ -10,28 +10,33 @@ interface DayGridProps {
   total?: number;
   /** Berilsa, ustida surgich chiqadi: kunni sichqoncha, barmoq yoki strelka bilan tanlash uchun */
   onChange?: (days: number) => void;
+  /** Surgichning chap tomonidagi yozuv, masalan "18 kun" */
+  lead?: ReactNode;
   legend?: boolean;
   className?: string;
 }
 
 /** Kunlar katagi: katak = kun. Tayyorgarlik ko'k, imtihon kuni sariq, obunada qoladigan kunlar och ko'k. */
-export function DayGrid({ days, planDays, total = 90, onChange, legend = true, className }: DayGridProps) {
+export function DayGrid({ days, planDays, total = 90, onChange, lead, legend = true, className }: DayGridProps) {
   const id = useId();
   return (
     <div className={cn('@container', className)}>
       {onChange && (
-        <div>
-          <label htmlFor={id} className="font-semibold text-ink-2">Surib tanlang, har katak bir kun</label>
-          <input
-            id={id}
-            type="range"
-            min={1}
-            max={total}
-            value={days}
-            aria-valuetext={`${days} kun`}
-            onChange={(e) => onChange(Number(e.target.value))}
-            className="m-0 block h-11 w-full accent-pen"
-          />
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          {lead}
+          <div className="flex-[1_1_280px]">
+            <label htmlFor={id} className="font-semibold text-ink-2">Surib tanlang, har katak bir kun</label>
+            <input
+              id={id}
+              type="range"
+              min={1}
+              max={total}
+              value={days}
+              aria-valuetext={`${days} kun`}
+              onChange={(e) => onChange(Number(e.target.value))}
+              className="m-0 block h-11 w-full accent-pen"
+            />
+          </div>
         </div>
       )}
       <div role="img" aria-label={`${total} kunlik katak: imtihongacha ${days} kun, tarif ${planDays} kunni qoplaydi`} className="mt-3 grid grid-cols-10 gap-1.5 @min-[560px]:grid-cols-15 @min-[1000px]:grid-cols-30">

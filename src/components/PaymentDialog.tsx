@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from 'react';
+import { Copy } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useApi } from '../lib/api';
+import { som, type PlanInfo } from '../lib/plans';
+import { cn } from '../lib/utils';
+import { useToast } from './Toast';
+import { Button, buttonClass } from './ui/Button';
+import { Dialog } from './ui/Dialog';
+
+export interface PaymentConfig {
+  click: boolean;
+  payme: boolean;
+  manual: boolean;
+  demoEnabled: boolean;
+  manualConfig: { cardNumber: string; cardHolder: string; bankName: string } | null;
+}
+
+type Method = 'click' | 'payme' | 'manual' | 'demo';
+const METHODS: [Method, string, string][] = [
+  ['click', 'Click', 'Click ilovasi, Uzcard yoki Humo kartasi'],
+  ['payme', 'Payme', 'Payme ilovasi orqali'],
+  ['manual', "Karta raqamiga o'tkazish", "Pulni o'tkazib, chek rasmini yuklaysiz"],
+  ['demo', "Sinov to'lovi", 'Pul yechilmaydi, faqat ishlab chiqish muhitida'],
+];
+
+/** Serverda sozlangan to'lov usullari */
+export const paymentMethods = (config: PaymentConfig | null) => METHODS.filter(([m]) => config && (m === 'demo' ? config.demoEnabled : config[m]));
+
+/**
+ * To'lov oynasi. Buyurtma "To'lash" bosilganda ochiladi. Tarifni server yoqadi:
+ * Click va Payme'da to'lov tizimi xabari bilan, kartada administrator chekni tasdiqlagach.
+ */
+export default function PaymentDialog({ plan, config, onClose, onPaid }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void }) {
+  const api = useApi();
+  const toast = useToast();
+  const { refreshSubscription } = useAuth();
+  const methods = paymentMethods(config);
+  const [method, setMethod] = useState<Method | undefined>(methods[0]?.[0]);
+  const [proof, setProof] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<'paid' | 'review' | null>(null);
+  /** Chek yuklanmay qolsa, keyingi urinish yangi buyurtma ochmaydi */
+  const order = useRef<{ id: string; method: Method } | null>(null);
+  useEffect(() => setError(''), [method, proof]);
+
+  const copy = async (number: string) => {
+    try { await navigator.clipboard.writeText(number.replace(/\s/g, '')); toast.success('Karta raqami nusxalandi.'); } catch { toast.info(number); }
+  };
+
+  const pay = async () => {
+    if (!method) return;
+    if (method === 'manual' && !proof) { setError("Chek rasmini tanlang."); return; }
+    setBusy(true);
+    setError('');
+    try {
+      if (order.current?.method !== method) {
+        const d = await api('POST', '/api/subscriptions/order', { plan: plan.id, paymentMethod: method });
+        order.current = { id: d.order.id, method };
+      }
+      const id = order.current.id;
+      if (method === 'manual') {
+        const form = new FormData();
+        form.append('proof', proof!);
+        await api('POST', `/api/orders/${id}/proof`, form);
+        setDone('review');
+        onPaid();
+      } else if (method === 'demo') {
+        await api('POST', '/api/subscriptions/pay-demo', { orderId: id });
+        await refreshSubscription();
+        setDone('paid');
+      } else {
+        const d = await api('POST', `/api/payments/checkout/${method}`, { orderId: id });
+        window.location.href = d.redirectUrl;
+        return; // sahifa almashguncha tugma band turadi
+      }
+    } catch (e: any) {
+      setError(e.message);
+    }
+    setBusy(false);
+  };
+
+  if (done) {
+    return (
+      <Dialog title={done === 'paid' ? "To'lov qabul qilindi" : 'Chek yuborildi'} onClose={onClose} actions={done === 'paid' ? <Button size="sm" to="/">Kabinetga o'tish</Button> : <Button size="sm" onClick={onClose}>Yopish</Button>}>
+        {done === 'paid'
+          ? `${plan.name} tarifi ochildi.`
+          : "Administrator chekni tekshirgach, tarif ochiladi. Bot sizga Telegram'da yozadi."}
+      </Dialog>
+    );
+  }
+
+  const card = config.manualConfig;
+  return (
+    <Dialog
+      title={`${plan.name}, ${plan.durationDays} kun`}
+      onClose={busy ? undefined : onClose}
+      actions={<>
+        <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>{method ? 'Bekor qilish' : 'Yopish'}</Button>
+        {method && <Button size="sm" loading={busy} onClick={pay}>{method === 'manual' ? 'Chekni yuborish' : "To'lash"}</Button>}
+      </>}
+    >
+      <p className="font-mono text-[26px] font-bold text-ink [word-spacing:-0.28em]">{som(plan.price)}</p>
+      {!method ? <p className="mt-3">Saytda to'lov hozircha yoqilmagan. Keyinroq qayta kirib ko'ring.</p> : (
+        <fieldset className="mt-4 flex flex-col gap-2.5" disabled={busy}>
+          <legend className="mb-2 font-semibold text-ink">To'lov usuli</legend>
+          {methods.map(([id, name, note]) => (
+            <label key={id} className={cn('flex min-h-15 cursor-pointer items-center gap-3.5 rounded-xl border-[1.5px] px-4 py-2.5', method === id ? 'border-pen bg-pen-soft' : 'border-line hover:border-ink')}>
+              <input type="radio" name="payment" checked={method === id} onChange={() => setMethod(id)} className="size-5 shrink-0 accent-pen" />
+              <span className="min-w-0"><span className="block font-bold text-ink">{name}</span><span className="block text-[15px] leading-snug">{note}</span></span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {method === 'manual' && card && (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="font-semibold text-ink">1. Shu kartaga {som(plan.price)} o'tkazing</p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3">
+            <span className="font-mono text-lg font-bold text-ink">{card.cardNumber}</span>
+            <button type="button" onClick={() => copy(card.cardNumber)} className="inline-flex min-h-11 items-center gap-2 font-bold text-link"><Copy className="size-5" aria-hidden="true" />Nusxalash</button>
+          </div>
+          <p>{[card.cardHolder, card.bankName].filter(Boolean).join(', ')}</p>
+          <p className="mt-4 font-semibold text-ink">2. Chek rasmini tanlang</p>
+          <label className={buttonClass('outline', 'sm', 'mt-2 max-w-full cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-pen')}>
+            <span className="truncate">{proof ? proof.name : 'Rasmni tanlash'}</span>
+            <input type="file" accept=".jpg,.jpeg,.png,.webp" disabled={busy} onChange={(e) => setProof(e.target.files?.[0] || null)} className="sr-only" />
+          </label>
+        </div>
+      )}
+      <p role="alert" className={cn('font-semibold text-red', error && 'mt-4')}>{error}</p>
+    </Dialog>
+  );
+}
