@@ -1,0 +1,40 @@
+# QUIZGEN serveri. O'rnatadi: deploy/setup.sh
+[Unit]
+Description=QUIZGEN (sayt, API, Telegram bot)
+After=network-online.target
+Wants=network-online.target
+# Birinchi chiqarishgacha kod yo'q: xato bermasdan kutadi
+ConditionPathExists=/opt/quizgen/current/dist/server.js
+
+[Service]
+Type=simple
+User=quizgen
+Group=quizgen
+WorkingDirectory=/opt/quizgen/current
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/var/lib/quizgen
+Environment=DOTENV_CONFIG_PATH=/etc/quizgen/.env
+Environment=DOTENV_CONFIG_QUIET=true
+Environment=NODE_OPTIONS=--max-old-space-size=384
+ExecStart=/usr/bin/node dist/server.js
+Restart=always
+RestartSec=3
+# Server 10 soniyada tartibli to'xtaydi (src/lib/shutdown.ts)
+TimeoutStopSec=15
+MemoryMax=600M
+
+# Jarayon faqat o'z ma'lumot papkasiga yoza oladi
+UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/quizgen
+
+[Install]
+WantedBy=multi-user.target

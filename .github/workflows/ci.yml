@@ -1,0 +1,36 @@
+name: Tekshiruv
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # deploy.yml chiqarishdan oldin shuni yuritadi
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      # Testlardan oldin: m10 production qismi dist/ bo'lsagina ishlaydi
+      - run: npm run build
+      - name: Bundle hajmi
+        run: npm run size
+      - name: Testlar
+        run: mkdir -p data && npx tsx --test --test-concurrency=1 tests/*.test.ts
+        env:
+          NODE_ENV: test
+          DATA_DIR: ${{ github.workspace }}/data
+      - name: Server skriptlari
+        run: shellcheck deploy/*.sh

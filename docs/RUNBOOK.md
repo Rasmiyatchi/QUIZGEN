@@ -1,0 +1,165 @@
+# QUIZGEN serverini yuritish
+
+Bu yerda serverni tayyorlash, yangi versiya chiqarish, orqaga qaytish, zaxiradan tiklash va disk to'lganda nima qilish yozilgan. Buyruqlar serverda, SSH orqali bajariladi (birinchi bo'limda alohida aytilganlaridan tashqari).
+
+| Nima | Qayerda |
+|---|---|
+| Sozlamalar va maxfiy kalitlar | `/etc/quizgen/.env` |
+| Baza, cheklar, zaxiralar | `/var/lib/quizgen` (`quizgen.db`, `proofs/`, `backups/`) |
+| Versiyalar | `/opt/quizgen/releases`, ishlab turgani `/opt/quizgen/current` |
+| Sayt loglari | `sudo journalctl -u quizgen` |
+| nginx loglari | `/var/log/nginx/` |
+
+## 1. Serverni birinchi marta tayyorlash
+
+Kerak: Ubuntu 24.04 server (1 vCPU, 1 GB RAM), domen va unga SSH kalit bilan kirish.
+
+1. Domenning DNS A yozuvini server IP manziliga qarating.
+2. **O'z kompyuteringizda**, loyiha papkasida fayllarni serverga ko'chiring:
+   ```
+   ssh root@SERVER_IP mkdir -p quizgen-setup
+   scp -r deploy .env.example root@SERVER_IP:quizgen-setup/
+   ```
+3. **Serverda** skriptni ishga tushiring:
+   ```
+   sudo bash quizgen-setup/deploy/setup.sh DOMEN POCHTA
+   ```
+   U Node 22, nginx, HTTPS sertifikat, himoya devori, fail2ban, 2 GB swap va tungi zaxirani sozlaydi. JWT va webhook kalitlarini o'zi yaratadi. Xato chiqsa, sababini tuzatib, qayta ishga tushiring: bor narsaga tegmaydi.
+4. Sozlamalarni to'ldiring: `sudo nano /etc/quizgen/.env`. Kamida `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `ADMIN_TELEGRAM_IDS`, `GEMINI_API_KEY`, `BACKUP_CHAT_ID`. Har birining izohi faylning o'zida.
+
+**Zaxira kanali.** Telegram'da yopiq kanal oching, botni unga admin qiling. Kanalni kompyuterda https://web.telegram.org/a/ orqali oching: manzil oxiridagi `-100` bilan boshlanadigan raqam `BACKUP_CHAT_ID` bo'ladi. Kanalda sizdan boshqa odam bo'lmasin: zaxirada hamma foydalanuvchi va to'lov ma'lumoti bor.
+
+### GitHub'ni ulash
+
+1. **O'z kompyuteringizda** alohida kalit yarating: `ssh-keygen -t ed25519 -f quizgen-deploy -N ""`.
+2. `quizgen-deploy.pub` ichidagi qatorni serverdagi `/home/deploy/.ssh/authorized_keys` fayliga qo'shing, boshiga `restrict ` so'zini yozing:
+   ```
+   restrict ssh-ed25519 AAAA... quizgen-deploy
+   ```
+3. GitHub'da repozitoriy, Settings, Secrets and variables, Actions bo'limiga kiriting:
+
+   | Nom | Qiymat |
+   |---|---|
+   | `SSH_HOST` | server IP manzili |
+   | `SSH_KEY` | `quizgen-deploy` faylining to'liq matni |
+   | `SSH_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 SERVER_IP` chiqargan qator (port 22 bo'lmasa, `-p PORT` qo'shing) |
+   | `SSH_PORT` | faqat SSH porti 22 bo'lmasa |
+
+4. `quizgen-deploy` faylini kompyuteringizdan o'chiring.
+
+## 2. Yangi versiya chiqarish
+
+GitHub, Actions, **Serverga chiqarish**, Run workflow, `main`.
+
+Avval lint, build va testlar yuradi. Keyin server bazaning zaxirasini oladi, yangi versiyani yoqadi va `/api/health` ni tekshiradi. 40 soniyada javob bo'lmasa, oldingi versiya o'zi qaytadi va GitHub'da xato ko'rinadi. Almashish paytida sayt bir necha soniya "Server yangilanmoqda" deb javob beradi.
+
+`.env` o'zgargan bo'lsa, qayta yoqing: `sudo systemctl restart quizgen`.
+
+`deploy/` papkasidagi fayl o'zgargan bo'lsa yoki `MAX_UPLOAD_MB` almashtirilsa, 1-bo'limdagi 2 va 3-qadamni takrorlang (`setup.sh` ga domen yozish shart emas).
+
+### GitHub ishlamasa
+
+O'z kompyuteringizda, Git Bash'da:
+
+```
+npm ci && npm run build && npm run size
+tar -czf qolda-1.tar.gz dist package.json package-lock.json
+scp qolda-1.tar.gz root@SERVER_IP:/opt/quizgen/incoming/
+ssh root@SERVER_IP "chown deploy: /opt/quizgen/incoming/qolda-1.tar.gz && quizgen-release deploy qolda-1"
+```
+
+## 3. Oldingi versiyaga qaytish
+
+```
+sudo quizgen-release list        # qaysi versiyalar bor
+sudo quizgen-release rollback    # oldingisiga
+sudo quizgen-release rollback NOM
+```
+
+Baza orqaga qaytarilmaydi va bunga hojat yo'q: yangi versiya bazaga faqat ustun va jadval qo'shadi, eski kod ular bilan ishlayveradi. Serverda ishlab turgani, oldingisi va eng yangi uchta versiya saqlanadi.
+
+## 4. Zaxira
+
+Har kecha 03:30 da (Toshkent) bazadan nusxa olinadi, siqiladi, tekshiriladi va kanalga yuboriladi. Serverda 14 kunlik nusxa turadi. Muammo bo'lsa, `ADMIN_TELEGRAM_IDS` dagi odamlarga bot yozadi.
+
+```
+sudo systemctl start quizgen-backup              # hozir zaxira olish
+sudo journalctl -u quizgen-backup -n 20          # natijasi
+systemctl list-timers quizgen-backup.timer       # keyingisi qachon
+```
+
+To'lov cheklari rasmlari (`/var/lib/quizgen/proofs`) bu zaxiraga kirmaydi. Ularni ham saqlash uchun hosting panelida serverning haftalik nusxasini (snapshot) yoqing.
+
+### Zaxiradan tiklash
+
+Tiklangandan keyin zaxiradan so'ng yozilgan hamma narsa (yangi testlar, natijalar, to'lovlar) yo'qoladi. Avval haqiqatan kerakligiga ishonch hosil qiling.
+
+Hamma buyruq root nomidan: avval `sudo -i`.
+
+1. Nusxani tanlang: `ls -lh /var/lib/quizgen/backups/`. Server yangi bo'lsa, faylni Telegram kanalidan yuklab, serverdagi `/root` ga ko'chiring. Bo'laklab kelgan bo'lsa (`.01`, `.02`), birlashtiring: `cat NOM.db.gz.* > NOM.db.gz`.
+2. Tiklang (`NUSXA` o'rniga fayl yo'li):
+   ```
+   systemctl stop quizgen
+   gunzip -c NUSXA > /root/tiklash.db
+   mkdir -p /var/lib/quizgen/eski
+   mv /var/lib/quizgen/quizgen.db* /var/lib/quizgen/eski/
+   install -o quizgen -g quizgen -m 640 /root/tiklash.db /var/lib/quizgen/quizgen.db
+   systemctl start quizgen
+   sleep 5; curl -s http://127.0.0.1:3000/api/health
+   ```
+3. Javobda `"ok":true` bo'lsin. Saytga kirib, testlar va obunalarni ko'ring.
+4. Hammasi joyida bo'lsa, `/root/tiklash.db` ni o'chiring. `eski` papkasini bir hafta saqlang.
+
+Yilda bir necha marta tiklashni boshqa kompyuterda sinab ko'ring: sinalmagan zaxiraga ishonib bo'lmaydi.
+
+## 5. Disk to'lganda
+
+Belgisi: bot "joy qoldi" deb yozadi, fayl yuklash yoki saqlash xato beradi, logda `SQLITE_FULL` yoki `ENOSPC` chiqadi.
+
+```
+df -h /                                                            # qancha joy qoldi
+sudo du -xh / --max-depth=3 2>/dev/null | sort -rh | head -20      # nima egallagan
+```
+
+Xavfsiz tozalash, shu tartibda:
+
+1. Loglar: `sudo journalctl --vacuum-size=50M`
+2. O'rnatuvchi keshi: `sudo apt-get clean`
+3. Siqilgan eski nginx loglari: `sudo rm /var/log/nginx/*.gz`
+4. Eski zaxiralar: kanalga yetib borganini tekshirib, eng eskilarini `/var/lib/quizgen/backups` dan o'chiring. Oxirgi uchtasi qolsin.
+
+`quizgen.db`, `quizgen.db-wal`, `quizgen.db-shm` va `proofs/` ga tegmang: bular ma'lumotning o'zi. Joy bo'shagach: `sudo systemctl restart quizgen`. Baribir yetmasa, hosting panelida diskni kattalashtiring.
+
+## 6. Sayt ishlamayapti
+
+```
+curl -s http://127.0.0.1:3000/api/health      # sayt o'zi ishlayaptimi
+systemctl status quizgen nginx                # xizmatlar
+sudo journalctl -u quizgen -n 50              # oxirgi loglar
+```
+
+| Holat | Nima qilish |
+|---|---|
+| Logda ".env tekshiruvidan o'tmadi" | Pastida qaysi qator xatoligi yozilgan. Tuzatib, `sudo systemctl restart quizgen` |
+| Yangi versiyadan keyin buzildi | `sudo quizgen-release rollback` |
+| Health yaxshi, sayt ochilmaydi | `sudo nginx -t`, `sudo systemctl restart nginx`, DNS yozuvini tekshiring |
+| Sertifikat muddati o'tgan | `sudo certbot renew`, sababi `/var/log/letsencrypt/` da |
+| Bot javob bermaydi | Logda `Bot` so'zini qidiring. Token almashgan bo'lsa, `.env` ga yangisini yozing |
+| Sayt o'zi qayta yonaveradi | `journalctl` da `oom` yoki `Failed with result` ni qidiring: xotira 600 MB dan oshgan |
+
+## 7. Kalit oshkor bo'lsa
+
+| Kalit | Nima qilish |
+|---|---|
+| Bot tokeni | BotFather, `/revoke`, yangisi `.env` ga |
+| Gemini | aistudio.google.com da eskisini o'chirib, yangisini yarating |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | `openssl rand -hex 32` bilan yangisini yozing. Hamma foydalanuvchi qayta kiradi |
+| GitHub SSH kaliti | `/home/deploy/.ssh/authorized_keys` dan qatorni o'chirib, yangi kalit yarating |
+
+Keyin `sudo systemctl restart quizgen`.
+
+## 8. Har oyda
+
+- `sudo apt update && sudo apt upgrade`, keyin `sudo reboot`. Sayt o'zi yonadi.
+- Zaxira kanaliga nusxa kelayotganini va `df -h /` ni ko'ring.
+- SSH'ga parol bilan kirishni o'chirib qo'ying (kalit bilan kira olayotganingizni boshqa oynada tekshirib): `/etc/ssh/sshd_config.d/99-quizgen.conf` ga `PasswordAuthentication no` yozib, `sudo systemctl restart ssh`.

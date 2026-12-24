@@ -1,0 +1,10 @@
+[Unit]
+Description=QUIZGEN zaxirasi har kecha 03:30 da (Toshkent)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Tashkent
+# Server o'sha paytda o'chiq bo'lsa, yoqilganda bajariladi
+Persistent=true
+
+[Install]
+WantedBy=timers.target

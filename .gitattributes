@@ -1,0 +1,4 @@
+# Serverda (Linux) ishlaydigan fayllar: Windows'da ham LF bo'lib tursin, CRLF bilan bash va systemd xato beradi
+*.sh text eol=lf
+/deploy/** text eol=lf
+/.github/** text eol=lf

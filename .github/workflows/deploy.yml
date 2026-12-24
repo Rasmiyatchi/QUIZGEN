@@ -1,0 +1,53 @@
+# Qo'lda ishga tushiriladi: GitHub -> Actions -> "Serverga chiqarish" -> Run workflow (main).
+# Kerakli sirlar va qadamlar: docs/RUNBOOK.md
+name: Serverga chiqarish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Faqat main chiqariladi
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::main branchni tanlang"; exit 1; }'
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Serverga yuborish va ishga tushirish
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          for v in SSH_HOST SSH_KEY SSH_KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::$v kiritilmagan (Settings -> Secrets -> Actions)"; exit 1; }
+          done
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/quizgen; printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts)
+          opts=(-i ~/.ssh/quizgen -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15)
+          port="${SSH_PORT:-22}"
+          name="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          tar -czf "$name.tar.gz" dist package.json package-lock.json
+          scp "${opts[@]}" -P "$port" "$name.tar.gz" "deploy@$SSH_HOST:/opt/quizgen/incoming/"
+          ssh "${opts[@]}" -p "$port" "deploy@$SSH_HOST" sudo /usr/local/sbin/quizgen-release deploy "$name"

@@ -1,0 +1,30 @@
+# Tungi zaxira: bir marta ishlab tugaydi, quizgen-backup.timer chaqiradi
+[Unit]
+Description=QUIZGEN bazasining zaxirasi
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/quizgen/current/dist/nightly-backup.js
+
+[Service]
+Type=oneshot
+User=quizgen
+Group=quizgen
+WorkingDirectory=/opt/quizgen/current
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/var/lib/quizgen
+Environment=DOTENV_CONFIG_PATH=/etc/quizgen/.env
+Environment=DOTENV_CONFIG_QUIET=true
+ExecStart=/usr/bin/node dist/nightly-backup.js
+TimeoutStartSec=30min
+# Sayt ishiga xalaqit bermasin
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=300M
+
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/quizgen

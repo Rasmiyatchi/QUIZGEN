@@ -108,6 +108,9 @@ npm run build
 npm start
 ```
 
+### 6. Serverga chiqarish
+Ubuntu 24.04 serverini `deploy/setup.sh` tayyorlaydi, versiyalarni GitHub Actions'dagi **Serverga chiqarish** chiqaradi. Tartib, orqaga qaytish va zaxiradan tiklash: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ---
 
 ## 🐳 Docker orqali Ishga Tushirish
@@ -144,6 +147,7 @@ npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
 | `m7-export-srs`, `m7-client`, `m7-web-tma` | eksport paywall va qayta import, flashcards oraliq takrorlash, Editor, i18n uz/ru, Mini App |
 | `m8-admin-v2`, `m9-release` | admin v2, E2E to'liq tsikl, zaxira |
 | `m12-ai-cost` | Gemini so'rovi, `ai_usage`, kunlik budjet (parallel ham), fayl keshi, admin xarajat hisoboti |
+| `m13-deploy` | tungi zaxira (tiklash bilan), kanalga yuborish, server kodi tashqariga chiqmasligi, `deploy/` sozlamalari |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |
@@ -165,6 +169,8 @@ SQLite bazasining xavfsiz va yaxlit nusxasini yaratish uchun:
 npx tsx scripts/backup.ts
 ```
 Zaxira nusxalari `./data/backups/` katalogida vaqt tamg'asi bilan saqlanadi va eski nusxalar (14 kundan oshgan) avtomatik tozalanadi.
+
+Serverda har kecha `scripts/nightly-backup.ts` ishlaydi: nusxani siqadi, tekshiradi va `BACKUP_CHAT_ID` yopiq kanaliga yuboradi ([docs/RUNBOOK.md](docs/RUNBOOK.md), 4-bo'lim).
 
 ---
 
