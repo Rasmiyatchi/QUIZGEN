@@ -8,6 +8,7 @@ import {
   Copy, ExternalLink, Filter, TrendingUp, Clock, Compass
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { FOLDER_COLORS } from '../lib/folder-colors';
 import { loginPath } from '../lib/return-to';
 
 export interface LibraryQuiz {
@@ -118,7 +119,7 @@ export default function Library() {
   // Folder creation modal
   const [showFolderModal, setShowFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-  const [newFolderColor, setNewFolderColor] = useState('#3b82f6');
+  const [newFolderColor, setNewFolderColor] = useState(FOLDER_COLORS[0].value);
   const [creatingFolder, setCreatingFolder] = useState(false);
 
   function showToast(text: string, type: 'success' | 'error' | 'info' = 'success') {
@@ -265,7 +266,7 @@ export default function Library() {
         const data = await res.json();
         if (res.ok && data.success) {
           setSavedQuizIds(prev => new Set(prev).add(quiz.id));
-          showToast("Kutubxonaga muvaffaqiyatli saqlandi! 📚", 'success');
+          showToast("Kutubxonaga saqlandi", 'success');
         } else {
           showToast(data.error || "Saqlashda xatolik yuz berdi", 'error');
         }
@@ -282,7 +283,7 @@ export default function Library() {
       const res = await authFetch(`/api/quizzes/${quiz.id}/fork`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
-        showToast(`"${quiz.title}" nusxasi shaxsiy bazangizga saqlandi! ✨`, 'success');
+        showToast(`"${quiz.title}" nusxasi shaxsiy bazangizga saqlandi`, 'success');
         if (data.quiz?.id) {
           setTimeout(() => {
             navigate(`/editor/${data.quiz.id}`);
@@ -356,7 +357,7 @@ export default function Library() {
         setFolders(prev => [data.folder, ...prev]);
         setShowFolderModal(false);
         setNewFolderName('');
-        showToast("Yangi jild yaratildi! 📁", 'success');
+        showToast("Yangi jild yaratildi", 'success');
       } else {
         showToast(data.error || "Jild yaratib bo'lmadi", 'error');
       }
@@ -372,13 +373,13 @@ export default function Library() {
     const slug = quiz.slug || quiz.id;
     const url = `${window.location.origin}/q/${slug}`;
     navigator.clipboard.writeText(url);
-    showToast("Havola buferga nusxalandi! 📋", 'success');
+    showToast("Havola nusxalandi", 'success');
   }
 
   function getTelegramShareUrl(quiz: LibraryQuiz) {
     const slug = quiz.slug || quiz.id;
     const url = `${window.location.origin}/q/${slug}`;
-    const text = `🎯 QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.total_questions || 0} ta\nBu yerda yeching:`;
+    const text = `QUIZGEN test: "${quiz.title}"\nSavollar: ${quiz.total_questions || 0} ta\nBu yerda yeching:`;
     return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -387,14 +388,14 @@ export default function Library() {
       {/* Toast Bildirishnoma */}
       {toastMessage && (
         <div className={cn(
-          "fixed top-20 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl shadow-2xl backdrop-blur-xl border text-sm font-bold transition-all animate-in slide-in-from-top-4",
-          toastMessage.type === 'success' && "bg-emerald-950/85 border-emerald-500/40 text-emerald-200",
-          toastMessage.type === 'error' && "bg-red-950/85 border-red-500/40 text-red-200",
-          toastMessage.type === 'info' && "bg-blue-950/85 border-blue-500/40 text-blue-200"
+          "fixed top-20 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-btn border text-sm font-bold transition-colors",
+          toastMessage.type === 'success' && "bg-green-soft border-green-line/40 text-green",
+          toastMessage.type === 'error' && "bg-red-soft border-red-line/40 text-red",
+          toastMessage.type === 'info' && "bg-pen-soft border-pen/30 text-link"
         )}>
-          {toastMessage.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-          {toastMessage.type === 'error' && <AlertTriangle className="w-4 h-4 text-red-400" />}
-          {toastMessage.type === 'info' && <Sparkles className="w-4 h-4 text-blue-400" />}
+          {toastMessage.type === 'success' && <CheckCircle2 className="w-4 h-4 text-green" />}
+          {toastMessage.type === 'error' && <AlertTriangle className="w-4 h-4 text-red" />}
+          {toastMessage.type === 'info' && <Sparkles className="w-4 h-4 text-link" />}
           <span>{toastMessage.text}</span>
           <button onClick={() => setToastMessage(null)} className="ml-2 hover:opacity-75">
             <X className="w-3.5 h-3.5" />
@@ -406,17 +407,14 @@ export default function Library() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-2 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white shadow-lg shadow-blue-500/20">
+            <div className="p-2 rounded-btn bg-pen text-on-pen">
               <Compass className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
+              <h1 className="text-2xl font-extrabold text-ink tracking-tight flex items-center gap-2">
                 Test Kutubxonasi
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-500/30 text-blue-400 font-extrabold">
-                  v3
-                </span>
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400">
+              <p className="text-sm sm:text-base text-ink-3">
                 Talabalar qo'shgan testlar. Fan yoki mavzu bo'yicha qidiring.
               </p>
             </div>
@@ -424,14 +422,14 @@ export default function Library() {
         </div>
 
         {/* Tablar */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/60 border border-white/10 backdrop-blur-xl">
+        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-btn bg-paper border border-line">
           <button
             onClick={() => { setActiveTab('public'); setSelectedFolderId(null); }}
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all",
+              "flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-xl text-sm font-bold transition-colors min-h-11",
               activeTab === 'public' 
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" 
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-pen text-on-pen" 
+                : "text-ink-3 hover:text-ink"
             )}
           >
             <Compass className="w-3.5 h-3.5" />
@@ -440,10 +438,10 @@ export default function Library() {
           <button
             onClick={() => { setActiveTab('saved'); setSelectedFolderId(null); }}
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all",
+              "flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-xl text-sm font-bold transition-colors min-h-11",
               activeTab === 'saved' 
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" 
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-pen text-on-pen" 
+                : "text-ink-3 hover:text-ink"
             )}
           >
             <Bookmark className="w-3.5 h-3.5" />
@@ -452,10 +450,10 @@ export default function Library() {
           <button
             onClick={() => { setActiveTab('mine'); setSelectedFolderId(null); }}
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all",
+              "flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-xl text-sm font-bold transition-colors min-h-11",
               activeTab === 'mine' 
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" 
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-pen text-on-pen" 
+                : "text-ink-3 hover:text-ink"
             )}
           >
             <BookOpen className="w-3.5 h-3.5" />
@@ -464,10 +462,10 @@ export default function Library() {
           <button
             onClick={() => { setActiveTab('recent'); setSelectedFolderId(null); }}
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all",
+              "flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-xl text-sm font-bold transition-colors min-h-11",
               activeTab === 'recent' 
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" 
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-pen text-on-pen" 
+                : "text-ink-3 hover:text-ink"
             )}
           >
             <Clock className="w-3.5 h-3.5" />
@@ -478,12 +476,12 @@ export default function Library() {
 
       {/* Featured Banner (faqat Ommaviy bo'limda va birinchi ochilishda) */}
       {activeTab === 'public' && featuredQuizzes.length > 0 && !searchQuery && (
-        <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-blue-900/40 via-purple-900/30 to-slate-900/40 border border-blue-500/20 backdrop-blur-xl relative overflow-hidden">
+        <div className="p-4 sm:p-5 rounded-card bg-pen-soft border border-pen/30 relative overflow-hidden">
           <div className="flex items-center gap-2 mb-3">
-            <span className="p-1 rounded-lg bg-amber-500/20 text-amber-300">
+            <span className="p-1 rounded-lg bg-marker-soft text-ink">
               <Sparkles className="w-4 h-4 fill-current" />
             </span>
-            <span className="text-xs uppercase tracking-wider font-black text-amber-300">
+            <span className="text-sm font-bold text-ink">
               Tavsiya etilgan testlar (Featured)
             </span>
           </div>
@@ -491,28 +489,28 @@ export default function Library() {
             {featuredQuizzes.map(quiz => (
               <div 
                 key={quiz.id}
-                className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-blue-500/40 transition-all flex flex-col justify-between"
+                className="p-3.5 rounded-btn bg-paper border border-line hover:border-pen transition-colors flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                    <span className="text-sm font-bold px-2 py-0.5 rounded-full bg-pen-soft text-link border border-pen/30">
                       {quiz.category || 'Umumiy'}
                     </span>
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                    <span className="text-sm text-ink-3 flex items-center gap-1">
                       <Eye className="w-3 h-3" /> {quiz.views_count || 0}
                     </span>
                   </div>
-                  <h3 className="font-extrabold text-sm text-white line-clamp-1">
+                  <h3 className="font-extrabold text-sm text-ink line-clamp-1">
                     {quiz.title}
                   </h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-sm text-ink-3 mt-0.5">
                     {quiz.total_questions || 0} ta savol • {quiz.author_name || 'HEMIS'}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 mt-3 pt-2 border-t border-white/5">
+                <div className="flex items-center gap-2 mt-3 pt-2 border-t border-line">
                   <button
                     onClick={() => navigate(`/quiz/${quiz.id}`)}
-                    className="flex-1 py-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
+                    className="flex-1 py-1.5 px-3 rounded-xl bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center justify-center gap-1.5 transition-colors min-h-11"
                   >
                     <PlayCircle className="w-3.5 h-3.5" />
                     <span>Boshlash</span>
@@ -520,10 +518,10 @@ export default function Library() {
                   <button
                     onClick={() => toggleSaveQuiz(quiz)}
                     className={cn(
-                      "p-1.5 rounded-xl border transition-all",
+                      "p-1.5 rounded-xl border transition-colors",
                       savedQuizIds.has(quiz.id)
-                        ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
-                        : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                        ? "bg-marker-soft border-marker text-ink"
+                        : "bg-paper border-line text-ink-3 hover:text-ink"
                     )}
                     title="Saqlash"
                   >
@@ -543,13 +541,13 @@ export default function Library() {
       {/* Filter va Qidiruv Qatori */}
       <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Test nomi yoki fan bo'yicha qidiruv..."
-            className="w-full bg-slate-900/60 border border-white/10 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500/50 backdrop-blur-xl"
+            className="w-full bg-paper border border-line rounded-btn pl-10 pr-4 py-2.5 text-sm text-ink placeholder:text-ink-3 focus:border-pen"
           />
         </div>
 
@@ -559,18 +557,18 @@ export default function Library() {
             <select
               value={sortBy}
               onChange={(e: any) => setSortBy(e.target.value)}
-              className="bg-slate-900/60 border border-white/10 rounded-2xl px-3 py-2.5 text-xs font-bold text-slate-200 focus:outline-none focus:border-blue-500/50 backdrop-blur-xl"
+              className="bg-paper border border-line rounded-btn px-3 py-2.5 text-sm font-bold text-ink-2 focus:border-pen"
             >
-              <option value="popular">🔥 Ko'p ko'rilgan</option>
-              <option value="newest">✨ Yangi qo'shilgan</option>
-              <option value="questions">❓ Ko'p savolli</option>
+              <option value="popular">Ko'p ko'rilgan</option>
+              <option value="newest">Yangi qo'shilgan</option>
+              <option value="questions">Ko'p savolli</option>
             </select>
           )}
 
           {activeTab === 'saved' && (
             <button
               onClick={() => setShowFolderModal(true)}
-              className="flex items-center gap-1.5 px-3 py-2.5 rounded-2xl bg-blue-600/20 border border-blue-500/40 text-blue-300 hover:bg-blue-600/30 text-xs font-bold whitespace-nowrap transition-all"
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-btn bg-pen-soft border border-pen/30 text-link hover:bg-pen-soft text-sm font-bold whitespace-nowrap transition-colors min-h-11"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>Yangi Jild</span>
@@ -585,10 +583,10 @@ export default function Library() {
           <button
             onClick={() => setSelectedFolderId(null)}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap min-h-11",
               selectedFolderId === null
-                ? "bg-blue-600/30 border-blue-500 text-blue-300"
-                : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                ? "bg-pen-soft border-pen text-link"
+                : "bg-paper border-line text-ink-3 hover:text-ink"
             )}
           >
             <Folder className="w-3.5 h-3.5" />
@@ -599,13 +597,13 @@ export default function Library() {
               key={f.id}
               onClick={() => setSelectedFolderId(f.id)}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap",
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap min-h-11",
                 selectedFolderId === f.id
-                  ? "bg-blue-600/30 border-blue-500 text-blue-300"
-                  : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                  ? "bg-pen-soft border-pen text-link"
+                  : "bg-paper border-line text-ink-3 hover:text-ink"
               )}
             >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: f.color || '#3b82f6' }}></span>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: f.color || FOLDER_COLORS[0].value }}></span>
               <span>{f.name}</span>
             </button>
           ))}
@@ -620,10 +618,10 @@ export default function Library() {
               key={cat}
               onClick={() => setSelectedCategory(cat)}
               className={cn(
-                "px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap border transition-all",
+                "px-3 py-1 rounded-xl text-sm font-bold whitespace-nowrap border transition-colors min-h-11",
                 selectedCategory === cat
-                  ? "bg-blue-600 text-white border-blue-500 shadow-sm shadow-blue-500/30"
-                  : "bg-white/5 border-white/10 text-slate-400 hover:text-slate-200"
+                  ? "bg-pen text-on-pen border-pen"
+                  : "bg-paper border-line text-ink-3 hover:text-ink"
               )}
             >
               {cat}
@@ -634,19 +632,19 @@ export default function Library() {
 
       {/* Ro'yxat / Grid */}
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
-          <div className="w-8 h-8 rounded-full border-2 border-blue-500 border-t-transparent animate-spin"></div>
-          <span className="text-xs uppercase tracking-widest font-bold">Kutubxona yuklanmoqda...</span>
+        <div className="py-20 flex flex-col items-center justify-center gap-3 text-ink-3">
+          <div className="w-8 h-8 rounded-full border-2 border-pen border-t-transparent animate-spin"></div>
+          <span className="text-sm font-bold">Kutubxona yuklanmoqda...</span>
         </div>
       ) : quizzes.length === 0 ? (
-        <div className="py-20 flex flex-col items-center justify-center text-center p-6 rounded-3xl bg-white/[0.02] border border-white/5">
-          <div className="p-4 rounded-3xl bg-blue-600/10 text-blue-400 mb-3">
+        <div className="py-20 flex flex-col items-center justify-center text-center p-6 rounded-card bg-paper border border-line">
+          <div className="p-4 rounded-card bg-pen-soft text-link mb-3">
             <BookOpen className="w-8 h-8" />
           </div>
-          <h3 className="text-base font-extrabold text-white mb-1">
+          <h3 className="text-base font-extrabold text-ink mb-1">
             {activeTab === 'saved' ? "Hech qanday test saqlanmagan" : "Mos testlar topilmadi"}
           </h3>
-          <p className="text-xs text-slate-400 max-w-sm mb-4">
+          <p className="text-sm text-ink-3 max-w-sm mb-4">
             {activeTab === 'saved'
               ? "Ommaviy kutubxonadan o'zingizga ma'qul testlarni belgilab, shu yerda saqlang."
               : "Qidiruv so'zini o'zgartirib ko'ring yoki boshqa kategoriyani tanlang."}
@@ -654,7 +652,7 @@ export default function Library() {
           {activeTab === 'saved' && (
             <button
               onClick={() => setActiveTab('public')}
-              className="px-4 py-2 rounded-2xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-500 transition-all shadow-md shadow-blue-500/20"
+              className="px-4 py-2 rounded-btn bg-pen text-on-pen font-bold text-sm hover:opacity-90 transition-colors min-h-11"
             >
               Ommaviy Kutubxonaga o'tish
             </button>
@@ -669,15 +667,15 @@ export default function Library() {
             return (
               <div
                 key={quiz.id}
-                className="p-4 rounded-3xl bg-slate-900/60 border border-white/10 hover:border-blue-500/40 transition-all flex flex-col justify-between backdrop-blur-xl group relative overflow-hidden shadow-lg shadow-black/20"
+                className="p-4 rounded-card bg-paper border border-line hover:border-pen transition-colors flex flex-col justify-between group relative overflow-hidden"
               >
                 <div>
                   {/* Badge & Info */}
                   <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                    <span className="text-sm font-bold px-2.5 py-0.5 rounded-full bg-pen-soft text-link border border-pen/30">
                       {quiz.category || 'Umumiy'}
                     </span>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-2 text-sm text-ink-3">
                       <span className="flex items-center gap-1">
                         <Eye className="w-3 h-3" /> {quiz.views_count || 0}
                       </span>
@@ -685,37 +683,37 @@ export default function Library() {
                   </div>
 
                   {/* Title */}
-                  <h3 className="font-extrabold text-white text-base leading-snug line-clamp-2 group-hover:text-blue-300 transition-colors">
+                  <h3 className="font-extrabold text-ink text-base leading-snug line-clamp-2 group-hover:text-link transition-colors">
                     {quiz.title}
                   </h3>
 
                   {/* Author & Stats */}
-                  <div className="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                  <div className="mt-2 text-sm text-ink-3 flex items-center justify-between">
                     <span>
                       {quiz.total_questions || 0} ta savol
                     </span>
-                    <span className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                    <span className="text-sm text-ink-3 truncate max-w-[140px]">
                       {quiz.author_name ? `Muallif: ${quiz.author_name}` : 'HEMIS'}
                     </span>
                   </div>
 
                   {activeTab === 'mine' && Boolean(quiz.review_count) && (
-                    <Link to={`/create?review=${quiz.id}`} className="mt-2.5 block p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-300 hover:text-amber-200">
+                    <Link to={`/create?review=${quiz.id}`} className="mt-2.5 block p-2 rounded-xl bg-marker-soft border border-marker text-sm font-bold text-ink hover:text-ink">
                       {quiz.review_count} ta savolning javobini belgilang
                     </Link>
                   )}
                   {activeTab === 'mine' && Boolean(quiz.total_questions) && (
-                    <button onClick={() => toggleInLibrary(quiz)} className="mt-2.5 w-full p-2 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-300 hover:text-white">
+                    <button onClick={() => toggleInLibrary(quiz)} className="mt-2.5 w-full p-2 rounded-xl bg-paper border border-line text-sm font-bold text-ink-2 hover:text-ink">
                       {quiz.visibility === 'public' ? 'Kutubxonadan olish' : "Kutubxonaga qo'shish"}
                     </button>
                   )}
 
                   {/* Agar recent bo'lsa oxirgi ball */}
                   {quiz.percentage !== undefined && (
-                    <div className="mt-2.5 p-2 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between text-xs font-bold">
-                      <span className="text-slate-400">Oxirgi natija:</span>
+                    <div className="mt-2.5 p-2 rounded-xl bg-paper border border-line flex items-center justify-between text-sm font-bold">
+                      <span className="text-ink-3">Oxirgi natija:</span>
                       <span className={cn(
-                        quiz.percentage >= 70 ? "text-emerald-400" : "text-amber-400"
+                        quiz.percentage >= 70 ? "text-green" : "text-ink"
                       )}>
                         {quiz.percentage}% ({quiz.score}/{quiz.total_questions})
                       </span>
@@ -724,10 +722,10 @@ export default function Library() {
                 </div>
 
                 {/* Tugmalar paneli */}
-                <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5">
+                <div className="mt-4 pt-3 border-t border-line flex items-center gap-1.5">
                   <button
                     onClick={() => navigate(`/quiz/${quiz.id}`)}
-                    className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md shadow-blue-600/30"
+                    className="flex-1 py-2 px-3 rounded-xl bg-pen hover:opacity-90 text-on-pen font-extrabold text-sm flex items-center justify-center gap-1.5 transition-colors min-h-11"
                   >
                     <PlayCircle className="w-4 h-4" />
                     <span>Yechish</span>
@@ -735,7 +733,7 @@ export default function Library() {
 
                   <button
                     onClick={() => navigate(`/flashcards/${quiz.id}`)}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 text-slate-300 hover:text-white transition-all"
+                    className="p-2 rounded-xl bg-paper border border-line hover:border-pen text-ink-2 hover:text-ink transition-colors"
                     title="Flashcardlar"
                   >
                     <Layers className="w-4 h-4" />
@@ -744,10 +742,10 @@ export default function Library() {
                   <button
                     onClick={() => toggleSaveQuiz(quiz)}
                     className={cn(
-                      "p-2 rounded-xl border transition-all",
+                      "p-2 rounded-xl border transition-colors",
                       isSaved
-                        ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
-                        : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                        ? "bg-marker-soft border-marker text-ink"
+                        : "bg-paper border-line text-ink-3 hover:text-ink"
                     )}
                     title={isSaved ? "Saqlanganlardan o'chirish" : "Kutubxonaga saqlash"}
                   >
@@ -760,7 +758,7 @@ export default function Library() {
 
                   <button
                     onClick={() => handleForkQuiz(quiz)}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 text-slate-400 hover:text-white transition-all"
+                    className="p-2 rounded-xl bg-paper border border-line hover:border-pen text-ink-3 hover:text-ink transition-colors"
                     title="Shaxsiy nusxa olish (Fork)"
                   >
                     <GitFork className="w-4 h-4" />
@@ -768,7 +766,7 @@ export default function Library() {
 
                   <button
                     onClick={() => setShareModalQuiz(quiz)}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 text-slate-400 hover:text-white transition-all"
+                    className="p-2 rounded-xl bg-paper border border-line hover:border-pen text-ink-3 hover:text-ink transition-colors"
                     title="Ulashish"
                   >
                     <Share2 className="w-4 h-4" />
@@ -776,7 +774,7 @@ export default function Library() {
 
                   <button
                     onClick={() => { if (!needLogin()) setReportModalQuiz(quiz); }}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-red-500/30 text-slate-500 hover:text-red-400 transition-all"
+                    className="p-2 rounded-xl bg-paper border border-line hover:border-red-line text-ink-3 hover:text-red transition-colors"
                     title="Shikoyat qilish"
                   >
                     <Flag className="w-4 h-4" />
@@ -790,37 +788,37 @@ export default function Library() {
 
       {/* Ulashish Modali */}
       {shareModalQuiz && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
-          <div className="w-full max-w-md p-6 rounded-3xl bg-slate-900 border border-white/10 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="w-full max-w-md p-6 rounded-card bg-paper border border-line relative">
             <button
               onClick={() => setShareModalQuiz(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 text-ink-3 hover:text-ink"
             >
               <X className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 rounded-2xl bg-blue-600/20 text-blue-400 border border-blue-500/30">
+              <div className="p-3 rounded-btn bg-pen-soft text-link border border-pen/30">
                 <Share2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-white">Testni ulashish</h3>
-                <p className="text-xs text-slate-400 line-clamp-1">{shareModalQuiz.title}</p>
+                <h3 className="text-lg font-extrabold text-ink">Testni ulashish</h3>
+                <p className="text-sm text-ink-3 line-clamp-1">{shareModalQuiz.title}</p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1">To'g'ridan-to'g'ri havola:</label>
-                <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-black/40 border border-white/10">
+                <label className="text-sm font-bold text-ink-3 block mb-1">To'g'ridan-to'g'ri havola:</label>
+                <div className="flex items-center gap-2 p-2.5 rounded-btn bg-paper border border-line">
                   <input
                     type="text"
                     readOnly
                     value={`${window.location.origin}/q/${shareModalQuiz.slug || shareModalQuiz.id}`}
-                    className="bg-transparent text-xs text-slate-200 flex-1 focus:outline-none"
+                    className="bg-transparent text-sm text-ink-2 flex-1"
                   />
                   <button
                     onClick={() => copyShareLink(shareModalQuiz)}
-                    className="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1 transition-all"
+                    className="px-3 py-1 rounded-xl bg-pen hover:opacity-90 text-on-pen text-sm font-bold flex items-center gap-1 transition-colors min-h-11"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Nusxa</span>
@@ -833,7 +831,7 @@ export default function Library() {
                   href={getTelegramShareUrl(shareModalQuiz)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full py-2.5 px-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-sky-600/30"
+                  className="w-full py-2.5 px-4 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center justify-center gap-2 transition-colors min-h-11"
                 >
                   <ExternalLink className="w-4 h-4" />
                   <span>Telegram orqali do'stlarga yuborish</span>
@@ -846,48 +844,48 @@ export default function Library() {
 
       {/* Shikoyat qilish Modali */}
       {reportModalQuiz && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
-          <div className="w-full max-w-md p-6 rounded-3xl bg-slate-900 border border-white/10 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="w-full max-w-md p-6 rounded-card bg-paper border border-line relative">
             <button
               onClick={() => setReportModalQuiz(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 text-ink-3 hover:text-ink"
             >
               <X className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 rounded-2xl bg-red-600/20 text-red-400 border border-red-500/30">
+              <div className="p-3 rounded-btn bg-red-soft text-red border border-red-line/40">
                 <Flag className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-white">Test ustidan shikoyat</h3>
-                <p className="text-xs text-slate-400 line-clamp-1">{reportModalQuiz.title}</p>
+                <h3 className="text-lg font-extrabold text-ink">Test ustidan shikoyat</h3>
+                <p className="text-sm text-ink-3 line-clamp-1">{reportModalQuiz.title}</p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1.5">Sababni tanlang:</label>
+                <label className="text-sm font-bold text-ink-3 block mb-1.5">Sababni tanlang:</label>
                 <select
                   value={reportReason}
                   onChange={(e) => setReportReason(e.target.value)}
-                  className="w-full bg-black/40 border border-white/10 rounded-2xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-red-500/50"
+                  className="w-full bg-paper border border-line rounded-btn px-3 py-2.5 text-sm font-bold text-ink focus:border-pen"
                 >
-                  <option value="incorrect_answers">❌ Noto'g'ri kalitlar yoki javoblar</option>
-                  <option value="offensive_content">🚫 Nomaqbul yoki haqoratomuz mazmun</option>
-                  <option value="copyright">©️ Mualliflik huquqining buzilishi</option>
-                  <option value="spam">⚠️ Spam yoki keraksiz fayl</option>
-                  <option value="other">📝 Boshqa sabab</option>
+                  <option value="incorrect_answers">Noto'g'ri kalitlar yoki javoblar</option>
+                  <option value="offensive_content">Nomaqbul yoki haqoratomuz mazmun</option>
+                  <option value="copyright">Mualliflik huquqining buzilishi</option>
+                  <option value="spam">Spam yoki keraksiz fayl</option>
+                  <option value="other">Boshqa sabab</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1.5">Izoh (ixtiyoriy):</label>
+                <label className="text-sm font-bold text-ink-3 block mb-1.5">Izoh (ixtiyoriy):</label>
                 <textarea
                   value={reportDetails}
                   onChange={(e) => setReportDetails(e.target.value)}
                   placeholder="Qaysi savolda xatolik borligini batafsil yozishingiz mumkin..."
                   rows={3}
-                  className="w-full bg-black/40 border border-white/10 rounded-2xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500/50"
+                  className="w-full bg-paper border border-line rounded-btn p-3 text-sm text-ink placeholder:text-ink-3 focus:border-pen"
                 />
               </div>
 
@@ -895,7 +893,7 @@ export default function Library() {
                 <button
                   type="button"
                   onClick={() => setReportModalQuiz(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
+                  className="px-4 py-2 rounded-xl text-sm font-bold text-ink-3 hover:text-ink min-h-11"
                 >
                   Bekor qilish
                 </button>
@@ -903,7 +901,7 @@ export default function Library() {
                   type="button"
                   disabled={submittingReport}
                   onClick={submitReport}
-                  className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow-md shadow-red-600/30 transition-all disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-red-solid hover:opacity-90 text-on-pen font-bold text-sm transition-colors disabled:opacity-50 min-h-11"
                 >
                   {submittingReport ? "Yuborilmoqda..." : "Shikoyatni yuborish"}
                 </button>
@@ -915,47 +913,49 @@ export default function Library() {
 
       {/* Yangi Jild Modali */}
       {showFolderModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
-          <div className="w-full max-w-sm p-6 rounded-3xl bg-slate-900 border border-white/10 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="w-full max-w-sm p-6 rounded-card bg-paper border border-line relative">
             <button
               onClick={() => setShowFolderModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 text-ink-3 hover:text-ink"
             >
               <X className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 rounded-2xl bg-blue-600/20 text-blue-400 border border-blue-500/30">
+              <div className="p-3 rounded-btn bg-pen-soft text-link border border-pen/30">
                 <FolderPlus className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-white">Yangi Jild Yaratish</h3>
-                <p className="text-xs text-slate-400">Testlarni saralab saqlash uchun</p>
+                <h3 className="text-lg font-extrabold text-ink">Yangi Jild Yaratish</h3>
+                <p className="text-sm text-ink-3">Testlarni saralab saqlash uchun</p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1">Jild nomi:</label>
+                <label className="text-sm font-bold text-ink-3 block mb-1">Jild nomi:</label>
                 <input
                   type="text"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder="Masalan: Anatomiya yakuniy"
-                  className="w-full bg-black/40 border border-white/10 rounded-2xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500/50"
+                  className="w-full bg-paper border border-line rounded-btn px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-3 focus:border-pen"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1">Rang tanlang:</label>
+                <label className="text-sm font-bold text-ink-3 block mb-1">Rang tanlang:</label>
                 <div className="flex items-center gap-2">
-                  {['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'].map(color => (
+                  {FOLDER_COLORS.map(({ value: color, name }) => (
                     <button
                       key={color}
                       type="button"
                       onClick={() => setNewFolderColor(color)}
+                      aria-label={name}
+                      aria-pressed={newFolderColor === color}
                       className={cn(
-                        "w-7 h-7 rounded-full transition-transform",
-                        newFolderColor === color && "scale-125 ring-2 ring-white"
+                        "w-11 h-11 rounded-full border-4 border-paper",
+                        newFolderColor === color && "ring-2 ring-ink"
                       )}
                       style={{ backgroundColor: color }}
                     />
@@ -967,7 +967,7 @@ export default function Library() {
                 <button
                   type="button"
                   onClick={() => setShowFolderModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
+                  className="px-4 py-2 rounded-xl text-sm font-bold text-ink-3 hover:text-ink min-h-11"
                 >
                   Bekor qilish
                 </button>
@@ -975,7 +975,7 @@ export default function Library() {
                   type="button"
                   disabled={creatingFolder || !newFolderName.trim()}
                   onClick={handleCreateFolder}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md shadow-blue-600/30 transition-all disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-pen hover:opacity-90 text-on-pen font-bold text-sm transition-colors disabled:opacity-50 min-h-11"
                 >
                   {creatingFolder ? "Yaratilmoqda..." : "Yaratish"}
                 </button>

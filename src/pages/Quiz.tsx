@@ -284,19 +284,19 @@ export default function Quiz() {
   if (loading) {
     return (
       <div className="flex justify-center items-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-link" />
       </div>
     );
   }
 
   if (error || !quiz) {
     return (
-      <div className="text-center mt-12 glass-card p-8 rounded-3xl max-w-md mx-auto border border-white/10">
-        <h2 className="text-xl font-bold text-red-400 mb-2">{error || "Test topilmadi"}</h2>
+      <div className="text-center mt-12 bg-paper border p-8 rounded-card max-w-md mx-auto border-line">
+        <h2 className="text-xl font-bold text-red mb-2">{error || "Test topilmadi"}</h2>
         {paywall && (
-          <button onClick={() => navigate('/pricing')} className="block mx-auto mb-3 min-h-11 px-5 rounded-xl bg-blue-600 text-white text-xs font-bold">Tariflarni ko'rish</button>
+          <button onClick={() => navigate('/pricing')} className="block mx-auto mb-3 min-h-11 px-5 rounded-xl bg-pen text-on-pen text-sm font-bold">Tariflarni ko'rish</button>
         )}
-        <button onClick={() => navigate('/')} className="text-blue-400 font-bold hover:underline">Bosh sahifaga qaytish</button>
+        <button onClick={() => navigate('/')} className="text-link font-bold hover:underline">Bosh sahifaga qaytish</button>
       </div>
     );
   }
@@ -320,7 +320,7 @@ export default function Quiz() {
       <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
         <button 
           onClick={() => navigate('/')}
-          className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors bg-white/5 hover:bg-white/10 px-3.5 py-1.5 rounded-full text-xs font-bold border border-white/10"
+          className="flex items-center gap-1.5 text-ink-3 hover:text-ink transition-colors bg-paper hover:bg-pen-soft px-3.5 py-1.5 rounded-full text-sm font-bold border border-line min-h-11"
         >
           <X className="w-3.5 h-3.5" /> Chiqish
         </button>
@@ -328,10 +328,10 @@ export default function Quiz() {
         <div className="flex items-center gap-2">
           {timeLeft !== null && (
             <div className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border",
               timeLeft <= 120 
-                ? "bg-red-500/15 text-red-400 border-red-500/40 animate-pulse" 
-                : "bg-blue-500/15 text-blue-400 border-blue-500/30 shadow-sm"
+                ? "bg-red-soft text-red border-red-line/40 animate-pulse" 
+                : "bg-pen-soft text-link border-pen/30"
             )}>
               <Clock className="w-3.5 h-3.5" />
               <span>{formatTimer(timeLeft)}</span>
@@ -339,16 +339,16 @@ export default function Quiz() {
           )}
 
           {/* Rejim */}
-          <div className="bg-white/5 border border-white/10 p-0.5 rounded-full flex text-[10px] font-black">
+          <div className="bg-paper border border-line p-0.5 rounded-full flex text-sm font-bold">
             <button 
               onClick={() => mode !== 'study' && requestStart({ mode: 'study' })}
-              className={cn("px-2.5 py-1 rounded-full transition-all", mode === 'study' ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400")}
+              className={cn("px-2.5 py-1 rounded-full transition-colors min-h-11", mode === 'study' ? "bg-pen text-on-pen" : "text-ink-3")}
             >
               O'rganish
             </button>
             <button 
               onClick={() => mode !== 'exam' && requestStart({ mode: 'exam' })}
-              className={cn("px-2.5 py-1 rounded-full transition-all", mode === 'exam' ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400")}
+              className={cn("px-2.5 py-1 rounded-full transition-colors min-h-11", mode === 'exam' ? "bg-pen text-on-pen" : "text-ink-3")}
             >
               Imtihon
             </button>
@@ -356,16 +356,16 @@ export default function Quiz() {
 
           <button 
             onClick={() => setShowGridModal(true)}
-            className="flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 rounded-full text-xs font-bold text-slate-200"
+            className="flex items-center gap-1.5 bg-paper hover:bg-pen-soft border border-line px-3 py-1.5 rounded-full text-sm font-bold text-ink-2 min-h-11"
             title="Savollar xaritasi"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-blue-400" />
+            <LayoutGrid className="w-3.5 h-3.5 text-link" />
             <span className="hidden sm:inline">Xarita</span>
           </button>
 
           <button 
             onClick={() => requestStart({ mode, shuffle: true })}
-            className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white"
+            className="p-1.5 rounded-full bg-paper hover:bg-pen-soft border border-line text-ink-3 hover:text-ink"
             title="Savollarni aralashtirish"
           >
             <Shuffle className="w-3.5 h-3.5" />
@@ -375,43 +375,43 @@ export default function Quiz() {
 
       {/* Progress Bar */}
       <div className="mb-3">
-        <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+        <div className="h-1.5 w-full bg-line rounded-full overflow-hidden">
           <div 
-            className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full transition-all duration-300 relative" 
+            className="h-full bg-pen rounded-full transition-[width] relative" 
             style={{ width: `${progressPercent}%` }}
           ></div>
         </div>
       </div>
 
       {/* 2. Asosiy Test Kartasi */}
-      <div className="glass-card rounded-[2.5rem] flex flex-col flex-1 overflow-hidden shadow-2xl mb-4 min-h-[460px] relative border border-white/10">
+      <div className="bg-paper border rounded-card flex flex-col flex-1 overflow-hidden mb-4 min-h-[460px] relative border-line">
         
         {/* Header */}
-        <div className="p-5 md:p-6 border-b border-white/[0.07] flex items-center justify-between gap-4">
+        <div className="p-5 md:p-6 border-b border-line flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <span className="text-[10px] font-black text-blue-400 uppercase tracking-widest block mb-1">
+            <span className="text-sm font-bold text-link block mb-1">
               SAVOL {currentIndex + 1} / {quiz.questions.length}
             </span>
-            <h3 className="text-sm md:text-base font-bold text-white truncate">{quiz.title}</h3>
+            <h3 className="text-sm md:text-base font-bold text-ink truncate">{quiz.title}</h3>
           </div>
 
           <button
             onClick={toggleFlagCurrent}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all shrink-0 border",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-colors shrink-0 border min-h-11",
               flagged[currentIndex]
-                ? "bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm shadow-amber-500/20"
-                : "bg-white/5 text-slate-400 border-white/10 hover:text-white"
+                ? "bg-marker-soft text-ink border-marker"
+                : "bg-paper text-ink-3 border-line hover:text-ink"
             )}
           >
-            <Flag className={cn("w-3.5 h-3.5", flagged[currentIndex] && "fill-current text-amber-400")} />
+            <Flag className={cn("w-3.5 h-3.5", flagged[currentIndex] && "fill-marker text-ink")} />
             <span className="hidden sm:inline">{flagged[currentIndex] ? "Belgilandi" : "Belgilash"}</span>
           </button>
         </div>
         
         {/* Savol va Variantlar */}
         <div className="flex-1 overflow-y-auto p-5 md:p-8 no-scrollbar">
-          <h2 className="text-base md:text-xl font-bold mb-6 text-white leading-relaxed">
+          <h2 className="text-base md:text-xl font-bold mb-6 text-ink leading-relaxed">
             {currentQuestion.question}
           </h2>
           
@@ -422,28 +422,28 @@ export default function Quiz() {
               const revealed = mode === 'study' && Boolean(feedback);
               const isCorrect = revealed && feedback.correctAnswer === idx;
 
-              let cardStyle = "border-white/10 bg-white/[0.03] hover:border-blue-500/40 hover:bg-white/[0.06]";
-              let letterStyle = "bg-white/5 text-slate-300 border-white/10 group-hover:border-blue-500/40 group-hover:text-blue-400";
-              let textStyle = "text-slate-200 group-hover:text-white";
+              let cardStyle = "border-line bg-paper hover:border-pen hover:bg-pen-soft";
+              let letterStyle = "bg-paper text-ink-2 border-line group-hover:border-pen group-hover:text-link";
+              let textStyle = "text-ink-2 group-hover:text-ink";
 
               if (revealed) {
                   if (isCorrect) {
-                    cardStyle = "border-emerald-500 bg-emerald-500/15 text-emerald-200 shadow-lg shadow-emerald-500/10";
-                    letterStyle = "bg-emerald-500 text-white border-emerald-500";
-                    textStyle = "text-emerald-100 font-extrabold";
+                    cardStyle = "border-green-line bg-green-soft text-green";
+                    letterStyle = "bg-green-solid text-on-pen border-green-line";
+                    textStyle = "text-green font-extrabold";
                   } else if (isSelected) {
-                    cardStyle = "border-red-500 bg-red-500/15 text-red-200 shadow-lg shadow-red-500/10";
-                    letterStyle = "bg-red-500 text-white border-red-500";
-                    textStyle = "text-red-100 font-extrabold";
+                    cardStyle = "border-red-line bg-red-soft text-red";
+                    letterStyle = "bg-red-solid text-on-pen border-red-line";
+                    textStyle = "text-red font-extrabold";
                   } else {
-                    cardStyle = "border-white/5 bg-white/[0.01] opacity-40";
-                    letterStyle = "bg-white/5 text-slate-500 border-white/5";
-                    textStyle = "text-slate-500";
+                    cardStyle = "border-line bg-paper";
+                    letterStyle = "bg-paper text-ink-3 border-line";
+                    textStyle = "text-ink-3";
                   }
               } else if (isSelected) {
-                cardStyle = "border-blue-500 bg-blue-500/20 text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-500";
-                letterStyle = "bg-blue-600 text-white border-blue-500";
-                textStyle = "text-white font-extrabold";
+                cardStyle = "border-pen bg-pen-soft text-ink ring-1 ring-pen";
+                letterStyle = "bg-pen text-on-pen border-pen";
+                textStyle = "text-ink font-extrabold";
               }
 
               return (
@@ -451,13 +451,13 @@ export default function Quiz() {
                   key={idx}
                   onClick={() => handleSelectOption(idx)}
                   className={cn(
-                    "w-full text-left p-4 text-xs md:text-sm rounded-2xl border-2 transition-all duration-200 flex items-center justify-between group active:scale-[0.99]",
+                    "w-full text-left p-4 text-sm md:text-base rounded-btn border-2 transition-colors flex items-center justify-between group",
                     cardStyle
                   )}
                 >
                   <div className="flex items-center gap-3">
                      <span className={cn(
-                       "w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black transition-colors border shrink-0",
+                       "w-8 h-8 rounded-xl flex items-center justify-center text-sm font-bold transition-colors border shrink-0",
                        letterStyle
                      )}>
                        {String.fromCharCode(65 + idx)}
@@ -468,13 +468,13 @@ export default function Quiz() {
                   </div>
                   
                   {isCorrect && (
-                     <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 ml-2" />
+                     <CheckCircle2 className="w-5 h-5 text-green shrink-0 ml-2" />
                   )}
                   {revealed && isSelected && !isCorrect && (
-                     <XCircle className="w-5 h-5 text-red-400 shrink-0 ml-2" />
+                     <XCircle className="w-5 h-5 text-red shrink-0 ml-2" />
                   )}
                   {!revealed && isSelected && (
-                     <Check className="w-5 h-5 text-blue-400 shrink-0 ml-2" />
+                     <Check className="w-5 h-5 text-link shrink-0 ml-2" />
                   )}
                 </button>
               );
@@ -483,32 +483,32 @@ export default function Quiz() {
 
           {/* O'rganish rejimida tushuntirish va izoh (Section 8.5) */}
           {mode === 'study' && answers[currentIndex] !== -1 && studyFeedback[currentIndex]?.explanation && (
-            <div className="mt-5 p-4 rounded-2xl bg-blue-500/10 border border-blue-500/25 text-xs text-blue-200 leading-relaxed animate-in fade-in duration-200">
-              <strong className="text-blue-300 font-bold block mb-1">💡 Tushuntirish:</strong>
+            <div className="mt-5 p-4 rounded-btn bg-pen-soft border border-pen/30 text-sm text-link leading-relaxed">
+              <strong className="text-link font-bold block mb-1">Tushuntirish</strong>
               {studyFeedback[currentIndex].explanation}
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="p-4 md:p-5 border-t border-white/[0.07] bg-[#0c121e]/80 backdrop-blur-xl flex justify-between items-center gap-2">
+        <div className="p-4 md:p-5 border-t border-line bg-paper flex justify-between items-center gap-2">
           <button
             onClick={handlePrev}
             disabled={currentIndex === 0}
-            className="flex items-center justify-center gap-1.5 px-4 md:px-5 py-3 border border-white/10 rounded-xl text-xs font-bold text-slate-300 bg-white/5 hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none uppercase tracking-wider"
+            className="flex items-center justify-center gap-1.5 px-4 md:px-5 py-3 border border-line rounded-xl text-sm font-bold text-ink-2 bg-paper hover:bg-pen-soft disabled:opacity-30 disabled:pointer-events-none min-h-11"
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">Oldingisi</span>
           </button>
 
-          <span className="text-xs font-bold text-slate-400">
+          <span className="text-sm font-bold text-ink-3">
             {answeredCount} / {quiz.questions.length} javob berildi
           </span>
           
           {!isLastQuestion ? (
             <button
               onClick={handleNext}
-              className="flex items-center justify-center gap-1.5 px-5 md:px-6 py-3 bg-white text-slate-900 rounded-xl font-black text-xs hover:bg-slate-100 transition-all uppercase tracking-wider shadow-lg shadow-white/10"
+              className="flex items-center justify-center gap-1.5 px-5 md:px-6 py-3 bg-pen text-on-pen rounded-xl font-bold text-sm hover:bg-pen/90 transition-colors min-h-11"
             >
               Keyingisi <ArrowRight className="w-4 h-4" />
             </button>
@@ -516,7 +516,7 @@ export default function Quiz() {
             <button
               onClick={handleSubmitClick}
               disabled={submitting}
-              className="flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-black text-xs transition-all uppercase tracking-wider shadow-xl shadow-blue-500/30"
+              className="flex items-center justify-center gap-2 px-6 py-3 bg-pen text-on-pen rounded-xl font-bold text-sm transition-colors min-h-11"
             >
               {submitting ? 'Yakunlanmoqda...' : 'Yakunlash'}
             </button>
@@ -526,30 +526,30 @@ export default function Quiz() {
 
       {/* Savollar Xaritasi Modali */}
       {showGridModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
-          <div className="glass-card rounded-[2.5rem] p-6 max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl border border-white/15 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-6 max-w-lg w-full max-h-[85vh] flex flex-col border-line">
+            <div className="flex items-center justify-between pb-4 border-b border-line mb-4">
               <div>
-                <h3 className="font-black text-white text-base">Savollar xaritasi</h3>
-                <p className="text-xs text-slate-400">Istalgan savolga bitta bosishda sakrang</p>
+                <h3 className="font-extrabold text-ink text-base">Savollar xaritasi</h3>
+                <p className="text-sm text-ink-3">Istalgan savolga bitta bosishda sakrang</p>
               </div>
               <button 
                 onClick={() => setShowGridModal(false)}
-                className="p-2 rounded-full hover:bg-white/10 text-slate-400"
+                className="p-2 rounded-full hover:bg-pen-soft text-ink-3"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] font-bold text-slate-400 mb-4 flex-wrap">
+            <div className="flex items-center gap-3 text-sm font-bold text-ink-3 mb-4 flex-wrap">
               <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-blue-500"></span> Javob berilgan ({answeredCount})
+                <span className="w-3 h-3 rounded-full bg-pen"></span> Javob berilgan ({answeredCount})
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-amber-400"></span> Belgilangan ({flaggedCount})
+                <span className="w-3 h-3 rounded-full bg-marker"></span> Belgilangan ({flaggedCount})
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-white/20"></span> Qoldirilgan ({quiz.questions.length - answeredCount})
+                <span className="w-3 h-3 rounded-full bg-line"></span> Qoldirilgan ({quiz.questions.length - answeredCount})
               </span>
             </div>
 
@@ -559,10 +559,10 @@ export default function Quiz() {
                 const isFlg = flagged[idx];
                 const isCurr = currentIndex === idx;
 
-                let bg = "bg-white/5 text-slate-400 hover:bg-white/10 border-white/10";
-                if (isAns) bg = "bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/30";
-                if (isFlg) bg = "bg-amber-400 text-slate-950 border-amber-400 font-black";
-                if (isCurr) bg += " ring-2 ring-white ring-offset-2 ring-offset-[#0b0f19]";
+                let bg = "bg-paper text-ink-3 hover:bg-pen-soft border-line";
+                if (isAns) bg = "bg-pen text-on-pen border-pen";
+                if (isFlg) bg = "bg-marker text-on-marker border-marker font-extrabold";
+                if (isCurr) bg += " ring-2 ring-ink ring-offset-2 ring-offset-paper";
 
                 return (
                   <button
@@ -572,7 +572,7 @@ export default function Quiz() {
                       setShowGridModal(false);
                     }}
                     className={cn(
-                      "h-11 rounded-xl text-xs font-bold flex items-center justify-center border transition-all",
+                      "h-11 rounded-xl text-sm font-bold flex items-center justify-center border transition-colors",
                       bg
                     )}
                   >
@@ -582,13 +582,13 @@ export default function Quiz() {
               })}
             </div>
 
-            <div className="pt-4 border-t border-white/10 mt-4">
+            <div className="pt-4 border-t border-line mt-4">
               <button
                 onClick={() => {
                   setShowGridModal(false);
                   handleSubmitClick();
                 }}
-                className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg shadow-blue-500/25"
+                className="w-full py-3.5 bg-pen hover:opacity-90 text-on-pen rounded-xl text-sm font-bold"
               >
                 Testni Yakunlash
               </button>
@@ -599,17 +599,17 @@ export default function Quiz() {
 
       {/* Yangi urinish tasdig'i: aralashtirish yoki rejim almashtirish */}
       {pendingStart && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true">
-          <div className="rounded-3xl bg-slate-900 p-6 max-w-sm w-full border border-white/15 text-center">
-            <h3 className="font-black text-white text-lg mb-1">Yangi urinish boshlaysizmi?</h3>
-            <p className="text-xs text-slate-400 leading-relaxed mb-6">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4" role="dialog" aria-modal="true">
+          <div className="rounded-card bg-paper p-6 max-w-sm w-full border border-line text-center">
+            <h3 className="font-extrabold text-ink text-lg mb-1">Yangi urinish boshlaysizmi?</h3>
+            <p className="text-sm text-ink-3 leading-relaxed mb-6">
               {pendingStart.shuffle ? 'Savol va variantlar aralashadi.' : `Rejim "${pendingStart.mode === 'study' ? "O'rganish" : 'Imtihon'}"ga o'tadi.`} Bu urinishdagi javoblaringiz o'chadi.
             </p>
             <div className="flex gap-2.5">
-              <button onClick={() => setPendingStart(null)} className="flex-1 min-h-11 bg-white/5 border border-white/10 rounded-xl text-xs font-bold text-slate-300">
+              <button onClick={() => setPendingStart(null)} className="flex-1 min-h-11 bg-paper border border-line rounded-xl text-sm font-bold text-ink-2">
                 Bekor qilish
               </button>
-              <button onClick={() => startNew(pendingStart)} className="flex-1 min-h-11 bg-blue-600 text-white rounded-xl text-xs font-black">
+              <button onClick={() => startNew(pendingStart)} className="flex-1 min-h-11 bg-pen text-on-pen rounded-xl text-sm font-bold">
                 Yangi urinish
               </button>
             </div>
@@ -619,13 +619,13 @@ export default function Quiz() {
 
       {/* Vaqt Tugadi Modali (Rule 8: No alert) */}
       {showTimeUpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="glass-card rounded-[2.5rem] p-7 max-w-sm w-full shadow-2xl border border-red-500/40 text-center animate-in zoom-in-95 duration-200">
-            <div className="w-16 h-16 rounded-3xl bg-red-500/20 border-2 border-red-500/50 text-red-400 flex items-center justify-center mx-auto mb-4 animate-pulse">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-7 max-w-sm w-full border-red-line/40 text-center">
+            <div className="w-16 h-16 rounded-card bg-red-soft border-2 border-red-line/40 text-red flex items-center justify-center mx-auto mb-4 animate-pulse">
               <Clock className="w-8 h-8" />
             </div>
-            <h3 className="font-black text-white text-xl mb-2">Vaqt tugadi!</h3>
-            <p className="text-xs text-slate-300 leading-relaxed mb-6">
+            <h3 className="font-extrabold text-ink text-xl mb-2">Vaqt tugadi!</h3>
+            <p className="text-sm text-ink-2 leading-relaxed mb-6">
               Imtihon vaqti yakunlandi. Javoblaringiz hisoblanmoqda va test avtomatik ravishda yakunlanadi.
             </p>
             <button 
@@ -633,7 +633,7 @@ export default function Quiz() {
                 setShowTimeUpModal(false);
                 submitQuizInternal();
               }}
-              className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg shadow-blue-500/30"
+              className="w-full py-3.5 bg-pen text-on-pen rounded-xl text-sm font-bold"
             >
               Natijani ko'rish
             </button>
@@ -643,19 +643,19 @@ export default function Quiz() {
 
       {/* Yakunlash tasdig'i */}
       {showConfirmFinish && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="glass-card rounded-[2.5rem] p-6 max-w-sm w-full shadow-2xl border border-white/15 text-center animate-in zoom-in-95 duration-200">
-            <div className="w-14 h-14 rounded-3xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto mb-4">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-6 max-w-sm w-full border-line text-center">
+            <div className="w-14 h-14 rounded-card bg-marker-soft border border-marker text-ink flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-7 h-7" />
             </div>
-            <h3 className="font-black text-white text-lg mb-1">Testni yakunlaysizmi?</h3>
-            <p className="text-xs text-slate-400 leading-relaxed mb-6">
-              Siz hali <strong className="text-amber-400 font-bold">{quiz.questions.length - answeredCount} ta</strong> savolga javob bermadingiz. Shunda ham yakunlamoqchimisiz?
+            <h3 className="font-extrabold text-ink text-lg mb-1">Testni yakunlaysizmi?</h3>
+            <p className="text-sm text-ink-3 leading-relaxed mb-6">
+              Siz hali <strong className="text-ink font-bold">{quiz.questions.length - answeredCount} ta</strong> savolga javob bermadingiz. Shunda ham yakunlamoqchimisiz?
             </p>
             <div className="flex gap-2.5">
               <button 
                 onClick={() => setShowConfirmFinish(false)}
-                className="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-slate-300"
+                className="flex-1 py-3 bg-paper hover:bg-pen-soft border border-line rounded-xl text-sm font-bold text-ink-2"
               >
                 Davom etish
               </button>
@@ -664,7 +664,7 @@ export default function Quiz() {
                   setShowConfirmFinish(false);
                   submitQuizInternal();
                 }}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-blue-500/25"
+                className="flex-1 py-3 bg-pen hover:opacity-90 text-on-pen rounded-xl text-sm font-bold"
               >
                 Ha, yakunlash
               </button>

@@ -2,13 +2,15 @@ import { useToast } from '../components/Toast';
 import { useI18n } from '../lib/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { 
   Sparkles, Send, CheckCircle2, ShieldCheck, 
   ArrowRight, RefreshCw, Smartphone, KeyRound, ExternalLink, Zap
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { resolveNext } from '../lib/return-to';
+import Logo from '../components/Logo';
+import { Marked } from '../components/ui/Marked';
 
 // S3: Demo faqat dev muhitida ko'rsatiladi (import.meta.env.DEV — Vite)
 const IS_DEV = import.meta.env.DEV;
@@ -136,29 +138,18 @@ export default function Login() {
   if (user) return <Navigate to={next} replace />;
 
   return (
-    <div className="flex flex-col min-h-screen text-slate-100 mesh-gradient-bg relative overflow-hidden">
-      
-      {/* Ambient Lighting Orbs */}
-      <div className="absolute top-[-100px] left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-gradient-to-b from-blue-600/25 to-purple-600/15 rounded-full blur-[120px] pointer-events-none"></div>
+    <div className="flex flex-col min-h-app text-ink relative overflow-hidden">
 
       {/* Landing Navbar */}
-      <header className="h-[76px] flex items-center justify-between px-6 md:px-12 z-30 sticky top-0 bg-[#0c121e]/60 backdrop-blur-2xl border-b border-white/[0.08]">
-         <div className="flex items-center gap-3 cursor-pointer">
-            <div className="w-10 h-10 bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-400 rounded-2xl flex items-center justify-center text-white font-black text-xl shadow-lg shadow-blue-500/30">
-              Q
-            </div>
-            <div>
-              <h1 className="font-black text-sm tracking-widest text-white leading-none">QUIZGEN</h1>
-              <span className="text-[10px] text-blue-400 font-extrabold uppercase tracking-widest">HEMIS & TMA</span>
-            </div>
-         </div>
+      <header className="h-[76px] flex items-center justify-between px-6 md:px-12 z-30 sticky top-0 bg-paper border-b border-line">
+         <Link to="/" className="rounded-xl"><Logo /></Link>
 
          <div className="flex items-center gap-3">
            {/* S3: Demo tugmasi faqat development muhitida */}
            {import.meta.env.DEV && (
              <button 
                onClick={() => setShowDemoModal(true)}
-               className="text-xs font-bold text-slate-400 hover:text-white px-3 py-1.5 rounded-full transition-all"
+               className="text-sm font-bold text-ink-3 hover:text-ink px-3 py-1.5 rounded-full transition-colors min-h-11"
              >
                Sinov hisobi
              </button>
@@ -166,10 +157,10 @@ export default function Login() {
            <button 
              onClick={startTelegramDeepLinkAuth}
              disabled={!botReady}
-             className="disabled:opacity-50 text-xs font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2.5 rounded-full transition-all shadow-lg shadow-blue-500/20 hover:scale-105 active:scale-95 flex items-center gap-2"
+             className="disabled:opacity-50 text-sm font-bold bg-pen text-on-pen px-5 py-2.5 rounded-full transition-colors flex items-center gap-2 min-h-11"
            >
              <Send className="w-3.5 h-3.5" />
-             Telegram bilan Kirish
+             Kirish
            </button>
          </div>
       </header>
@@ -177,18 +168,16 @@ export default function Login() {
       {/* Hero Section */}
       <section className="pt-12 pb-16 md:pt-20 md:pb-24 px-4 flex flex-col items-center text-center max-w-4xl mx-auto relative z-10">
          
-         <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-black tracking-widest uppercase mb-8 shadow-inner animate-float">
-           <Sparkles className="w-4 h-4 text-sky-400" /> Rasmiy Telegram Tizimi & HEMIS Model
+         <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-pen-soft border border-pen/30 text-link text-sm font-bold mb-8">
+           <Sparkles className="w-4 h-4 text-link" /> Rasmiy Telegram Tizimi & HEMIS Model
          </div>
          
-         <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight text-white mb-6 leading-[1.1] max-w-3xl">
+         <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-ink mb-6 leading-[1.1] max-w-3xl">
            HEMIS Testlarini <br />
-           <span className="animated-gradient-text">
-             imtihon ko'rinishida
-           </span> yeching
+           <Marked>imtihon</Marked> ko'rinishida yeching
          </h1>
          
-         <p className="text-sm sm:text-base md:text-lg text-slate-300 mb-10 max-w-xl mx-auto font-medium leading-relaxed">
+         <p className="text-base sm:text-base md:text-lg text-ink-2 mb-10 max-w-xl mx-auto font-medium leading-relaxed">
            O'qituvchi bergan HEMIS faylini yuklang (.docx, .txt, .pdf). Fayl yuklash va test yechish bepul.
          </p>
 
@@ -196,7 +185,7 @@ export default function Login() {
          <div className="flex flex-col items-center justify-center gap-4 w-full max-w-sm px-4">
            
            {!botReady && (
-             <p role="alert" className="text-xs text-amber-200 text-center">
+             <p role="alert" className="text-sm text-ink text-center">
                Telegram orqali kirish hozircha yoqilmagan. Birozdan keyin qayta kirib ko'ring.
              </p>
            )}
@@ -205,7 +194,7 @@ export default function Login() {
            <button 
              onClick={startTelegramDeepLinkAuth}
              disabled={!botReady}
-             className="w-full disabled:opacity-50 py-4 px-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all hover:shadow-2xl hover:shadow-blue-500/40 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2.5 shadow-xl shadow-blue-600/30"
+             className="w-full disabled:opacity-50 py-4 px-6 bg-pen text-on-pen rounded-btn font-bold text-sm transition-colors flex items-center justify-center gap-2.5 min-h-11"
            >
              <Send className="w-4 h-4" />
              Telegram Orqali 1 Bosishda Kirish
@@ -213,48 +202,48 @@ export default function Login() {
 
            {/* Rasmiy Telegram Vidjeti (Alternativ) */}
            <div hidden={!botUsername} className="flex flex-col items-center gap-1.5 w-full">
-             <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-2">
-               <span className="w-8 h-px bg-white/10"></span>
+             <div className="text-sm text-ink-3 font-bold flex items-center gap-2">
+               <span className="w-8 h-px bg-line"></span>
                yoki vidjet orqali
-               <span className="w-8 h-px bg-white/10"></span>
+               <span className="w-8 h-px bg-line"></span>
              </div>
              <div ref={widgetContainerRef} className="flex justify-center min-h-[46px] my-1"></div>
            </div>
 
-           <p className="text-[11px] text-slate-400 font-semibold flex items-center gap-1.5">
-             <ShieldCheck className="w-4 h-4 text-emerald-400" />
+           <p className="text-sm text-ink-3 font-semibold flex items-center gap-1.5">
+             <ShieldCheck className="w-4 h-4 text-green" />
              Parol kerak emas: kirishni Telegram'da o'zingiz tasdiqlaysiz
            </p>
          </div>
 
          {/* Mockup Preview Card */}
-         <div className="w-full max-w-xl mt-12 glass-card rounded-[2.5rem] p-6 border border-white/10 shadow-2xl relative overflow-hidden text-left">
-           <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
+         <div className="w-full max-w-xl mt-12 bg-paper border rounded-card p-6 border-line relative overflow-hidden text-left">
+           <div className="flex items-center justify-between pb-4 border-b border-line mb-4">
              <div className="flex items-center gap-2">
-               <span className="w-3 h-3 rounded-full bg-red-500/80"></span>
-               <span className="w-3 h-3 rounded-full bg-amber-500/80"></span>
-               <span className="w-3 h-3 rounded-full bg-emerald-500/80"></span>
-               <span className="text-xs font-bold text-slate-400 ml-2">Falsafa_HEMIS_Test.docx</span>
+               <span className="w-3 h-3 rounded-full bg-red-line"></span>
+               <span className="w-3 h-3 rounded-full bg-marker"></span>
+               <span className="w-3 h-3 rounded-full bg-green-solid"></span>
+               <span className="text-sm font-bold text-ink-3 ml-2">Falsafa_HEMIS_Test.docx</span>
              </div>
-             <span className="text-[10px] font-black uppercase text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/25">
+             <span className="text-sm font-bold text-green bg-green-soft px-2.5 py-1 rounded-full border border-green-line/40">
                150 ta savol
              </span>
            </div>
 
-           <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-2">SAVOL 1 / 150</p>
-           <h4 className="text-sm font-bold text-white mb-4">Algoritmning qadam-baqadam bajarilishi uning qaysi xossasi?</h4>
+           <p className="text-sm text-ink-3 font-bold mb-2"><span className="font-mono">1 / 150</span></p>
+           <h4 className="text-sm font-bold text-ink mb-4">Algoritmning qadam-baqadam bajarilishi uning qaysi xossasi?</h4>
 
            <div className="space-y-2">
-             <div className="p-3 bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 flex items-center gap-3">
-               <span className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center text-[11px] font-bold">A</span>
+             <div className="p-3 bg-paper border border-line rounded-xl text-sm text-ink-2 flex items-center gap-3">
+               <span className="w-6 h-6 rounded-lg bg-desk flex items-center justify-center text-sm font-bold">A</span>
                Ommaviylik
              </div>
-             <div className="p-3 bg-emerald-500/15 border-2 border-emerald-500 rounded-xl text-xs text-emerald-200 font-bold flex items-center justify-between shadow-lg shadow-emerald-500/10">
+             <div className="p-3 bg-green-soft border-2 border-green-line rounded-xl text-sm text-green font-bold flex items-center justify-between">
                <div className="flex items-center gap-3">
-                 <span className="w-6 h-6 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-[11px] font-bold">B</span>
+                 <span className="w-6 h-6 rounded-lg bg-green-solid text-on-pen flex items-center justify-center text-sm font-bold">B</span>
                  Diskretlik
                </div>
-               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+               <CheckCircle2 className="w-4 h-4 text-green" />
              </div>
            </div>
          </div>
@@ -262,18 +251,15 @@ export default function Login() {
 
       {/* Telegram Deep-Link Auth Modal */}
       {showTelegramModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="glass-card rounded-[2.5rem] p-7 md:p-8 max-w-sm w-full shadow-2xl border border-blue-500/30 text-center animate-in zoom-in-95 duration-200 relative overflow-hidden">
-            
-            {/* Modal Ambient Glow */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-20 bg-blue-500/20 rounded-full blur-2xl pointer-events-none"></div>
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-7 md:p-8 max-w-sm w-full border-pen/30 text-center relative overflow-hidden">
 
-            <div className="w-16 h-16 rounded-3xl bg-blue-500/20 border-2 border-blue-500/50 text-blue-400 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-blue-500/30">
+            <div className="w-16 h-16 rounded-card bg-pen-soft border-2 border-pen/30 text-link flex items-center justify-center mx-auto mb-4">
               <Send className="w-8 h-8" />
             </div>
 
-            <h3 className="text-xl font-black text-white mb-2">Telegram orqali Kirish</h3>
-            <p className="text-xs text-slate-300 mb-6 font-medium leading-relaxed">
+            <h3 className="text-xl font-extrabold text-ink mb-2">Telegram orqali Kirish</h3>
+            <p className="text-sm text-ink-2 mb-6 font-medium leading-relaxed">
               Botni oching, <strong>"Boshlash"</strong> ni, so'ng <strong>"Ha, bu men"</strong> ni bosing. Bu sahifa o'zi davom etadi.
             </p>
 
@@ -283,7 +269,7 @@ export default function Login() {
                 href={botUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="w-full py-4 px-6 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all hover:shadow-xl hover:shadow-blue-500/40 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 mb-4"
+                className="w-full py-4 px-6 bg-pen text-on-pen rounded-btn font-bold text-sm transition-colors flex items-center justify-center gap-2 mb-4 min-h-11"
               >
                 <ExternalLink className="w-4 h-4" />
                 Telegramda Botni Ochish
@@ -292,8 +278,8 @@ export default function Login() {
 
             {loginProblem && (
               <div className="mb-6" role="alert">
-                <p className="text-sm text-slate-200 mb-3">{loginProblem}</p>
-                <button type="button" onClick={startTelegramDeepLinkAuth} className="min-h-11 px-5 rounded-xl bg-blue-600 text-white text-xs font-bold">
+                <p className="text-base text-ink-2 mb-3">{loginProblem}</p>
+                <button type="button" onClick={startTelegramDeepLinkAuth} className="min-h-11 px-5 rounded-xl bg-pen text-on-pen text-sm font-bold">
                   Qayta urinish
                 </button>
               </div>
@@ -301,8 +287,8 @@ export default function Login() {
 
             {/* Polling Spinner Indicator */}
             {waitingForAuth && (
-              <div className="flex items-center justify-center gap-2 text-xs text-slate-400 mb-6">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
+              <div className="flex items-center justify-center gap-2 text-sm text-ink-3 mb-6">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-link" />
                 <span>Telegramdan tasdiqlash kutilmoqda...</span>
               </div>
             )}
@@ -312,7 +298,7 @@ export default function Login() {
                 setShowTelegramModal(false);
                 stopPolling();
               }}
-              className="text-xs font-bold text-slate-400 hover:text-white"
+              className="text-sm font-bold text-ink-3 hover:text-ink"
             >
               Bekor qilish
             </button>
@@ -323,13 +309,13 @@ export default function Login() {
 
       {/* Demo Tester Modal */}
       {showDemoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="glass-card rounded-[2.5rem] p-7 md:p-8 max-w-sm w-full shadow-2xl border border-white/15 animate-in zoom-in-95 duration-200 text-center">
-             <div className="w-14 h-14 rounded-2xl bg-blue-500/20 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto mb-4">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-7 md:p-8 max-w-sm w-full border-line text-center">
+             <div className="w-14 h-14 rounded-btn bg-pen-soft border border-pen/30 text-link flex items-center justify-center mx-auto mb-4">
                <Zap className="w-7 h-7" />
              </div>
-             <h3 className="text-xl font-black text-white mb-2">Sinov Hisobi Bilan Kirish</h3>
-             <p className="text-xs text-slate-400 mb-6 font-medium">
+             <h3 className="text-xl font-extrabold text-ink mb-2">Sinov Hisobi Bilan Kirish</h3>
+             <p className="text-sm text-ink-3 mb-6 font-medium">
                Dastur imkoniyatlarini tekshirish uchun ismingizni kiriting va darhol tizimga o'ting:
              </p>
 
@@ -338,7 +324,7 @@ export default function Login() {
                placeholder="Ismingiz (masalan: Alisher)"
                value={demoName}
                onChange={(e) => setDemoName(e.target.value)}
-               className="w-full bg-slate-900/80 border border-white/10 rounded-2xl px-4 py-3 text-sm text-white focus:outline-none focus:border-blue-500 mb-4"
+               className="w-full bg-paper border border-line rounded-btn px-4 py-3 text-sm text-ink focus:border-pen mb-4"
              />
 
              <button
@@ -346,14 +332,14 @@ export default function Login() {
                  loginDemo(demoName.trim() || 'Talaba (Sinov)');
                  setShowDemoModal(false);
                }}
-               className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black text-xs uppercase tracking-wider rounded-2xl shadow-lg shadow-blue-600/30 mb-3"
+               className="w-full py-4 bg-pen text-on-pen font-bold text-sm rounded-btn mb-3"
              >
                Kirish
              </button>
 
              <button
                onClick={() => setShowDemoModal(false)}
-               className="text-xs font-bold text-slate-400 hover:text-white"
+               className="text-sm font-bold text-ink-3 hover:text-ink"
              >
                Orqaga
              </button>

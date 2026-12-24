@@ -171,27 +171,27 @@ export default function Editor() {
   // Paywall ko'rsatish
   if (!isProOrMaster) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center animate-in fade-in duration-300">
-        <div className="glass-card rounded-[2.5rem] p-8 md:p-10 border border-amber-500/40 shadow-2xl relative overflow-hidden">
-          <div className="w-20 h-20 rounded-3xl bg-amber-500/20 border-2 border-amber-500/50 text-amber-400 flex items-center justify-center mx-auto mb-6 shadow-lg shadow-amber-500/30">
+      <div className="max-w-xl mx-auto px-4 py-16 text-center">
+        <div className="bg-paper border rounded-card p-8 md:p-10 border-marker relative overflow-hidden">
+          <div className="w-20 h-20 rounded-card bg-marker-soft border-2 border-marker text-ink flex items-center justify-center mx-auto mb-6">
             <Crown className="w-10 h-10" />
           </div>
 
-          <span className="text-[11px] font-black uppercase text-amber-400 bg-amber-500/10 px-4 py-1.5 rounded-full border border-amber-500/30 mb-4 inline-block">
+          <span className="text-sm font-bold text-ink bg-marker-soft px-4 py-1.5 rounded-full border border-marker mb-4 inline-block">
             PRO TARIF IMKONIYATI
           </span>
 
-          <h2 className="text-2xl sm:text-3xl font-black text-white mb-3">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-ink mb-3">
             Test Muharriri (Editor)
           </h2>
 
-          <p className="text-sm text-slate-300 leading-relaxed mb-8 max-w-md mx-auto font-medium">
+          <p className="text-base text-ink-2 leading-relaxed mb-8 max-w-md mx-auto font-medium">
             Test savollarini tahrirlash, yangi savol qo'shish va qayta HEMIS shablonida yuklab olish imkoniyati <strong>Sessiya Pro</strong> va <strong>Grand Master</strong> tariflarida ochiq.
           </p>
 
           <button
             onClick={() => navigate('/pricing')}
-            className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/25 flex items-center justify-center gap-2 mb-4 transition-all hover:scale-[1.02] active:scale-95"
+            className="w-full py-4 bg-marker text-on-marker font-bold text-sm rounded-btn flex items-center justify-center gap-2 mb-4 transition-colors"
           >
             <span>Tariflarni ko'rish</span>
             <ArrowRight className="w-4 h-4" />
@@ -199,7 +199,7 @@ export default function Editor() {
 
           <button 
             onClick={() => navigate(-1)}
-            className="text-xs font-bold text-slate-400 hover:text-white"
+            className="text-sm font-bold text-ink-3 hover:text-ink"
           >
             Orqaga qaytish
           </button>
@@ -211,8 +211,8 @@ export default function Editor() {
   if (loadError) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <p role="alert" className="text-sm text-slate-300 mb-6">{loadError}</p>
-        <button onClick={() => navigate('/library')} className="px-5 py-2.5 rounded-full bg-white/10 border border-white/15 text-white text-xs font-bold">
+        <p role="alert" className="text-base text-ink-2 mb-6">{loadError}</p>
+        <button onClick={() => navigate('/library')} className="px-5 py-2.5 rounded-full bg-paper border border-line text-ink text-sm font-bold min-h-11">
           Kutubxonaga qaytish
         </button>
       </div>
@@ -226,16 +226,16 @@ export default function Editor() {
       <div className="flex items-center justify-between gap-3 mb-6 flex-wrap">
         <button 
           onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-slate-400 hover:text-white font-bold text-xs bg-white/5 border border-white/10 px-4 py-2 rounded-full transition-all"
+          className="flex items-center gap-2 text-ink-3 hover:text-ink font-bold text-sm bg-paper border border-line px-4 py-2 rounded-full transition-colors min-h-11"
         >
           <ArrowLeft className="w-4 h-4" /> Orqaga
         </button>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-full p-1" role="group" aria-label={t('export.title')}>
-            <Download className="w-3.5 h-3.5 text-blue-400 ml-2" aria-hidden="true" />
+          <div className="flex items-center gap-1 bg-paper border border-line rounded-full p-1" role="group" aria-label={t('export.title')}>
+            <Download className="w-3.5 h-3.5 text-link ml-2" aria-hidden="true" />
             {(['txt', 'docx', 'xlsx'] as ExportFormat[]).map((f) => (
-              <button key={f} onClick={() => doExport(f)} className="px-2.5 py-1 rounded-full text-[11px] font-black uppercase text-slate-200 hover:bg-white/10 transition-colors" title={`${t('export.title')} .${f}`}>
+              <button key={f} onClick={() => doExport(f)} className="px-2.5 py-1 rounded-full text-sm font-bold text-ink-2 hover:bg-pen-soft transition-colors min-h-11" title={`${t('export.title')} .${f}`}>
                 {f}
               </button>
             ))}
@@ -244,7 +244,7 @@ export default function Editor() {
           <span
             role="status"
             aria-live="polite"
-            className={cn('hidden sm:inline text-[11px] font-bold px-2', status === 'error' ? 'text-red-400' : status === 'saved' ? 'text-emerald-400' : 'text-slate-400')}
+            className={cn('hidden sm:inline text-sm font-bold px-2', status === 'error' ? 'text-red' : status === 'saved' ? 'text-green' : 'text-ink-3')}
           >
             {status === 'saving' ? t('editor.saving') : status === 'dirty' ? t('editor.unsaved') : status === 'error' ? t('editor.error') : status === 'saved' && lastSavedAt ? `${t('editor.saved')} ${lastSavedAt.toLocaleTimeString()}` : ''}
           </span>
@@ -252,7 +252,7 @@ export default function Editor() {
           <button
             onClick={() => persist(true)}
             disabled={status === 'saving'}
-            className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-full font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25 transition-all"
+            className="flex items-center gap-2 px-5 py-2.5 bg-pen text-on-pen rounded-full font-bold text-sm transition-colors min-h-11"
           >
             <Save className="w-4 h-4" />
             <span>{status === 'saving' ? t('editor.saving') : t('common.save')}</span>
@@ -261,8 +261,8 @@ export default function Editor() {
       </div>
 
       {/* Test sarlavhasi kartasi */}
-      <div className="glass-card rounded-[2.5rem] p-6 sm:p-8 mb-6 border border-white/10">
-        <label className="text-[10px] font-black uppercase text-blue-400 tracking-widest block mb-2">
+      <div className="bg-paper border rounded-card p-6 sm:p-8 mb-6 border-line">
+        <label className="text-sm font-bold text-link block mb-2">
           Test Nomi
         </label>
         <input 
@@ -270,27 +270,27 @@ export default function Editor() {
           value={title} 
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Test nomini kiriting..."
-          className="w-full text-xl sm:text-2xl font-black bg-transparent border-b border-white/10 focus:border-blue-500 focus:outline-none pb-2 text-white placeholder-slate-500 mb-6"
+          className="w-full text-xl sm:text-2xl font-extrabold bg-transparent border-b border-line focus:border-pen pb-2 text-ink placeholder:text-ink-3 mb-6"
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1.5">Fan / Kategoriya</label>
+            <label className="text-sm font-bold text-ink-3 block mb-1.5">Fan / Kategoriya</label>
             <input 
               type="text" 
               value={subject} 
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+              className="w-full bg-paper border border-line rounded-xl px-3.5 py-2 text-sm text-ink focus:border-pen"
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1.5">Vaqt chegarasi (daqiqa, 0 = cheklanmagan)</label>
+            <label className="text-sm font-bold text-ink-3 block mb-1.5">Vaqt chegarasi (daqiqa, 0 = cheklanmagan)</label>
             <input 
               type="number" 
               min={0}
               value={timeLimit} 
               onChange={(e) => setTimeLimit(parseInt(e.target.value) || 0)}
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+              className="w-full bg-paper border border-line rounded-xl px-3.5 py-2 text-sm text-ink focus:border-pen"
             />
           </div>
         </div>
@@ -299,15 +299,15 @@ export default function Editor() {
       {/* Savollar ro'yxati */}
       <div className="space-y-4 mb-8">
         {questions.map((q, qIdx) => (
-          <div key={qIdx} className="glass-card rounded-[2rem] p-6 border border-white/10 hover:border-white/20 transition-all">
+          <div key={qIdx} className="bg-paper border rounded-card p-6 border-line hover:border-pen transition-colors">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[10px] font-black uppercase text-blue-400 tracking-wider">
+              <span className="text-sm font-bold text-link">
                 Savol {qIdx + 1} / {questions.length}
               </span>
               {questions.length > 1 && (
                 <button 
                   onClick={() => removeQuestion(qIdx)}
-                  className="text-red-400 hover:text-red-300 p-1.5 rounded-lg hover:bg-white/5 transition-colors"
+                  className="text-red hover:text-red p-1.5 rounded-lg hover:bg-pen-soft transition-colors"
                   title="Savolni o'chirish"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -319,27 +319,27 @@ export default function Editor() {
               value={q.question}
               onChange={(e) => handleQuestionChange(qIdx, e.target.value)}
               rows={2}
-              className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-xs sm:text-sm text-white focus:outline-none focus:border-blue-500 mb-4 resize-none leading-relaxed"
+              className="w-full bg-paper border border-line rounded-xl p-3 text-sm sm:text-base text-ink focus:border-pen mb-4 resize-none leading-relaxed"
               placeholder="Savol matnini kiriting..."
             />
 
             <div className="space-y-2">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Variantlar (to'g'ri javobni tanlang):</span>
+              <span className="text-sm font-bold text-ink-3 block">Variantlar (to'g'ri javobni tanlang):</span>
               {q.options.map((opt, oIdx) => {
                 const isCorrect = q.correctAnswer === oIdx;
                 return (
                   <div 
                     key={oIdx} 
                     className={cn(
-                      "flex items-center gap-2.5 p-2 rounded-xl border transition-all",
-                      isCorrect ? "bg-emerald-500/10 border-emerald-500/40" : "bg-white/[0.02] border-white/10"
+                      "flex items-center gap-2.5 p-2 rounded-xl border transition-colors",
+                      isCorrect ? "bg-green-soft border-green-line/40" : "bg-paper border-line"
                     )}
                   >
                     <button 
                       onClick={() => handleCorrectAnswerChange(qIdx, oIdx)}
                       className={cn(
-                        "w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black shrink-0 transition-all",
-                        isCorrect ? "bg-emerald-500 text-white" : "bg-white/10 text-slate-400 hover:bg-white/20"
+                        "w-6 h-6 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 transition-colors",
+                        isCorrect ? "bg-green-solid text-on-pen" : "bg-desk text-ink-3 hover:bg-pen-soft"
                       )}
                       title="To'g'ri javob sifatida belgilash"
                     >
@@ -349,10 +349,10 @@ export default function Editor() {
                       type="text" 
                       value={opt}
                       onChange={(e) => handleOptionChange(qIdx, oIdx, e.target.value)}
-                      className="flex-1 bg-transparent border-none text-xs text-slate-200 focus:outline-none"
+                      className="flex-1 bg-transparent border-none text-sm text-ink-2"
                     />
                     {isCorrect && (
-                      <Check className="w-4 h-4 text-emerald-400 shrink-0 mr-1" />
+                      <Check className="w-4 h-4 text-green shrink-0 mr-1" />
                     )}
                   </div>
                 );
@@ -365,7 +365,7 @@ export default function Editor() {
       {/* Savol qo'shish tugmasi */}
       <button 
         onClick={addQuestion}
-        className="w-full py-4 border-2 border-dashed border-white/20 hover:border-blue-500/50 rounded-2xl text-xs font-black text-slate-300 hover:text-white hover:bg-white/5 flex items-center justify-center gap-2 transition-all uppercase tracking-wider mb-8"
+        className="w-full py-4 border-2 border-dashed border-line hover:border-pen rounded-btn text-sm font-bold text-ink-2 hover:text-ink hover:bg-pen-soft flex items-center justify-center gap-2 transition-colors mb-8"
       >
         <Plus className="w-4 h-4" /> Yangi Savol Qo'shish
       </button>

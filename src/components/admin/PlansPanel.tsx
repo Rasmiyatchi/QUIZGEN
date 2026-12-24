@@ -112,25 +112,25 @@ export default function PlansPanel({ authFetch, notify }: Props) {
     else notify('error', data.error || 'Xatolik');
   };
 
-  const card = 'p-5 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl';
-  const input = 'w-full bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500/50';
+  const card = 'p-5 rounded-card bg-paper border border-line';
+  const input = 'w-full bg-paper border border-line rounded-xl px-3 py-2 text-xs text-ink focus:border-pen';
 
   return (
     <div className="space-y-6">
       {/* AI o'chirgich */}
       <div className={cn(card, 'flex items-center justify-between gap-4 flex-wrap')}>
         <div className="flex items-center gap-3">
-          <Cpu className={cn('w-5 h-5', aiEnabled ? 'text-emerald-400' : 'text-red-400')} />
+          <Cpu className={cn('w-5 h-5', aiEnabled ? 'text-green' : 'text-red')} />
           <div>
-            <div className="text-sm font-black text-white">AI generatsiya (o'chirgich)</div>
-            <div className="text-[11px] text-slate-400">O'chirilsa web va botda AI test yaratish to'xtaydi; HEMIS fayl va qo'lda yaratish ishlayveradi.</div>
+            <div className="text-sm font-bold text-ink">AI generatsiya (o'chirgich)</div>
+            <div className="text-xs text-ink-3">O'chirilsa web va botda AI test yaratish to'xtaydi; HEMIS fayl va qo'lda yaratish ishlayveradi.</div>
           </div>
         </div>
         <button
           onClick={toggleAi}
           className={cn(
-            'px-4 py-2 rounded-2xl text-xs font-black flex items-center gap-2',
-            aiEnabled ? 'bg-red-600/80 hover:bg-red-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+            'px-4 py-2 rounded-btn text-xs font-bold flex items-center gap-2',
+            aiEnabled ? 'bg-red-solid hover:opacity-90 text-on-pen' : 'bg-green-solid hover:opacity-90 text-on-pen'
           )}
         >
           <Power className="w-3.5 h-3.5" /> {aiEnabled ? "AI ni o'chirish" : 'AI ni yoqish'}
@@ -144,27 +144,27 @@ export default function PlansPanel({ authFetch, notify }: Props) {
         {plans.map((p) => (
           <div key={p.id} className={card}>
             <div className="flex items-center justify-between mb-4 gap-3">
-              <input className={cn(input, 'font-black max-w-[220px]')} value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} aria-label="Tarif nomi" />
-              <span className="text-[10px] uppercase font-black text-slate-500">{p.id}</span>
+              <input className={cn(input, 'font-extrabold max-w-[220px]')} value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} aria-label="Tarif nomi" />
+              <span className="text-xs font-bold text-ink-3">{p.id}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 mb-3">
-              <label className="text-[11px] text-slate-400 font-bold">
+              <label className="text-xs text-ink-3 font-bold">
                 Narx (so'm)
                 <input type="number" min={1000} disabled={p.id === 'free'} className={input} value={p.priceSom}
                   onChange={(e) => patch(p.id, { priceSom: Number(e.target.value) })} />
               </label>
-              <label className="text-[11px] text-slate-400 font-bold">
+              <label className="text-xs text-ink-3 font-bold">
                 Muddat (kun)
                 <input type="number" min={1} disabled={p.id === 'free'} className={input} value={p.durationDays}
                   onChange={(e) => patch(p.id, { durationDays: Number(e.target.value) })} />
               </label>
-              <label className="text-[11px] text-slate-400 font-bold">
+              <label className="text-xs text-ink-3 font-bold">
                 AI / kun
                 <input type="number" min={0} className={input} value={p.entitlements.ai_daily_limit}
                   onChange={(e) => patch(p.id, { entitlements: { ai_daily_limit: Number(e.target.value) } })} />
               </label>
-              <label className="text-[11px] text-slate-400 font-bold">
+              <label className="text-xs text-ink-3 font-bold">
                 Maks. savol / test
                 <input type="number" min={1} className={input} value={p.entitlements.max_questions}
                   onChange={(e) => patch(p.id, { entitlements: { max_questions: Number(e.target.value) } })} />
@@ -173,14 +173,14 @@ export default function PlansPanel({ authFetch, notify }: Props) {
 
             <div className="flex flex-wrap gap-3 mb-3">
               {BOOL_FEATURES.map((f) => (
-                <label key={f.key} className="flex items-center gap-1.5 text-[11px] text-slate-300 font-bold cursor-pointer">
+                <label key={f.key} className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
                   <input type="checkbox" checked={Boolean(p.entitlements[f.key])}
                     onChange={(e) => patch(p.id, { entitlements: { [f.key]: e.target.checked } })} />
                   {f.label}
                 </label>
               ))}
               {(['txt', 'docx', 'xlsx', 'json'] as const).map((fmt) => (
-                <label key={fmt} className="flex items-center gap-1.5 text-[11px] text-slate-300 font-bold cursor-pointer">
+                <label key={fmt} className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
                   <input type="checkbox" checked={(p.entitlements.export_formats || []).includes(fmt)}
                     onChange={(e) => {
                       const cur: string[] = p.entitlements.export_formats || [];
@@ -193,17 +193,17 @@ export default function PlansPanel({ authFetch, notify }: Props) {
 
             <div className="flex items-center justify-between gap-2">
               {p.id !== 'free' ? (
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-300 font-bold cursor-pointer">
+                <label className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
                   <input type="checkbox" checked={p.isActive} onChange={(e) => patch(p.id, { isActive: e.target.checked })} />
                   Sotuvda
                 </label>
               ) : <span />}
               <div className="flex gap-2">
-                <button onClick={() => reset(p.id)} className="px-3 py-2 rounded-xl text-[11px] font-bold bg-white/5 hover:bg-white/10 text-slate-300 flex items-center gap-1.5">
+                <button onClick={() => reset(p.id)} className="px-3 py-2 rounded-xl text-xs font-bold bg-desk hover:bg-pen-soft text-ink-2 flex items-center gap-1.5">
                   <RotateCcw className="w-3 h-3" /> Tiklash
                 </button>
                 <button onClick={() => save(p)} disabled={saving === p.id}
-                  className="px-4 py-2 rounded-xl text-[11px] font-black bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 disabled:opacity-50">
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-pen hover:opacity-90 text-on-pen flex items-center gap-1.5 disabled:opacity-50">
                   <Save className="w-3 h-3" /> Saqlash
                 </button>
               </div>
@@ -215,14 +215,14 @@ export default function PlansPanel({ authFetch, notify }: Props) {
       {/* Shaxsiy AI limiti */}
       <div className={card}>
         <div className="flex items-center gap-2 mb-3">
-          <UserCog className="w-4 h-4 text-blue-400" />
-          <h3 className="text-sm font-black text-white">Foydalanuvchining shaxsiy AI limiti</h3>
+          <UserCog className="w-4 h-4 text-link" />
+          <h3 className="text-sm font-bold text-ink">Foydalanuvchining shaxsiy AI limiti</h3>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
           <input className={input} placeholder="Telegram ID" value={limitUserId} onChange={(e) => setLimitUserId(e.target.value)} />
           <input className={input} type="number" min={0} placeholder="Kunlik limit (0 = bloklash)" value={limitValue} onChange={(e) => setLimitValue(e.target.value)} />
-          <button onClick={() => applyLimit(false)} className="px-4 py-2 rounded-xl text-xs font-black bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap">O'rnatish</button>
-          <button onClick={() => applyLimit(true)} className="px-4 py-2 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 text-slate-300 whitespace-nowrap">Tarifga qaytarish + bugungini nolga</button>
+          <button onClick={() => applyLimit(false)} className="px-4 py-2 rounded-xl text-xs font-bold bg-pen hover:opacity-90 text-on-pen whitespace-nowrap">O'rnatish</button>
+          <button onClick={() => applyLimit(true)} className="px-4 py-2 rounded-xl text-xs font-bold bg-desk hover:bg-pen-soft text-ink-2 whitespace-nowrap">Tarifga qaytarish + bugungini nolga</button>
         </div>
       </div>
     </div>

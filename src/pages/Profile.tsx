@@ -51,40 +51,40 @@ export default function Profile() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       {/* Profil Header Kartochkasi */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/70 border border-white/10 backdrop-blur-2xl relative overflow-hidden shadow-2xl flex flex-col sm:flex-row items-center sm:items-start justify-between gap-6 text-center sm:text-left">
+      <div className="p-6 sm:p-8 rounded-card bg-paper border border-line relative overflow-hidden flex flex-col sm:flex-row items-center sm:items-start justify-between gap-6 text-center sm:text-left">
         <div className="flex flex-col sm:flex-row items-center gap-4">
           <div className="relative">
             {user.photoURL ? (
               <img
                 src={user.photoURL}
                 alt="Avatar"
-                className="w-20 h-20 rounded-3xl border-2 border-blue-500/40 shadow-xl shadow-blue-500/20 object-cover"
+                className="w-20 h-20 rounded-card border-2 border-pen/30 object-cover"
               />
             ) : (
-              <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-black text-2xl text-white shadow-xl shadow-blue-500/20">
+              <div className="w-20 h-20 rounded-card bg-pen flex items-center justify-center font-extrabold text-2xl text-on-pen">
                 {user.displayName ? user.displayName[0].toUpperCase() : 'Q'}
               </div>
             )}
-            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center border-2 border-[#090d16] shadow-sm">
-              <Send className="w-3 h-3 text-white fill-current" />
+            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-pen flex items-center justify-center border-2 border-paper">
+              <Send className="w-3 h-3 text-on-pen fill-current" />
             </span>
           </div>
 
           <div className="space-y-1">
             <div className="flex items-center justify-center sm:justify-start gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-white">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-ink">
                 {user.displayName || 'Foydalanuvchi'}
               </h1>
               {isPro && (
-                <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black uppercase tracking-wider border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-md bg-marker-soft text-ink text-sm font-bold border border-marker">
                   PRO
                 </span>
               )}
             </div>
-            <p className="text-xs text-blue-400 font-bold flex items-center justify-center sm:justify-start gap-1">
+            <p className="text-sm text-link font-bold flex items-center justify-center sm:justify-start gap-1">
               {user.username ? `@${user.username}` : `ID: ${user.uid}`}
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-sm text-ink-3">
               Telegram orqali avtorizatsiya qilingan
             </p>
           </div>
@@ -93,7 +93,7 @@ export default function Profile() {
         {/* Chiqish tugmasi */}
         <button
           onClick={logout}
-          className="px-4 py-2 rounded-2xl bg-white/5 hover:bg-red-500/10 hover:text-red-400 border border-white/10 text-slate-400 text-xs font-bold flex items-center gap-1.5 transition-all"
+          className="px-4 py-2 rounded-btn bg-paper hover:bg-red-soft hover:text-red border border-line text-ink-3 text-sm font-bold flex items-center gap-1.5 transition-colors min-h-11"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span>Chiqish</span>
@@ -101,22 +101,22 @@ export default function Profile() {
       </div>
 
       {/* Gamifikatsiya & Daraja */}
-      <div className="p-6 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl space-y-4">
+      <div className="p-6 rounded-card bg-paper border border-line space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-amber-400" />
+            <Award className="w-5 h-5 text-ink" />
             <div>
-              <span className="text-xs text-slate-400 font-bold">Daraja va Natijalar</span>
-              <h3 className="text-base font-black text-white">{rankTitle} (Lv. {rankLevel})</h3>
+              <span className="text-sm text-ink-3 font-bold">Daraja va Natijalar</span>
+              <h3 className="text-base font-extrabold text-ink">{rankTitle} (Lv. {rankLevel})</h3>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-extrabold">
-              <Flame className="w-4 h-4 fill-current animate-bounce" />
+            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-marker-soft border border-marker text-ink text-sm font-extrabold">
+              <Flame className="w-4 h-4 fill-current" />
               <span>{streak} kun streak</span>
             </div>
-            <div className="px-3 py-1.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-extrabold">
+            <div className="px-3 py-1.5 rounded-full bg-pen-soft border border-pen/30 text-link text-sm font-extrabold">
               <span>{xp} XP</span>
             </div>
           </div>
@@ -124,13 +124,13 @@ export default function Profile() {
 
         {/* Progress bar */}
         <div className="space-y-1">
-          <div className="flex justify-between text-[11px] font-bold text-slate-400">
+          <div className="flex justify-between text-sm font-bold text-ink-3">
             <span>Keyingi darajagacha:</span>
             <span>{xp} / {nextLevelXp} XP ({xpPercent}%)</span>
           </div>
-          <div className="w-full h-2.5 rounded-full bg-black/40 overflow-hidden border border-white/5">
+          <div className="w-full h-2.5 rounded-full bg-line overflow-hidden border border-line">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 transition-all duration-500"
+              className="h-full rounded-full bg-pen transition-[width]"
               style={{ width: `${xpPercent}%` }}
             />
           </div>
@@ -138,39 +138,39 @@ export default function Profile() {
 
         {/* Statistika raqamlari */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 text-center">
-            <span className="text-xs text-slate-500 block">Topshirilgan</span>
-            <span className="text-lg font-black text-white">{stats?.total_attempts || 0} ta</span>
+          <div className="p-3 rounded-btn bg-paper border border-line text-center">
+            <span className="text-sm text-ink-3 block">Topshirilgan</span>
+            <span className="text-lg font-extrabold text-ink">{stats?.total_attempts || 0} ta</span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 text-center">
-            <span className="text-xs text-slate-500 block">O'rtacha ball</span>
-            <span className="text-lg font-black text-emerald-400">{stats?.avg_percentage || 0}%</span>
+          <div className="p-3 rounded-btn bg-paper border border-line text-center">
+            <span className="text-sm text-ink-3 block">O'rtacha ball</span>
+            <span className="text-lg font-extrabold text-green">{stats?.avg_percentage || 0}%</span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 text-center">
-            <span className="text-xs text-slate-500 block">Eng yuqori ball</span>
-            <span className="text-lg font-black text-amber-400">{stats?.best_score || 0}%</span>
+          <div className="p-3 rounded-btn bg-paper border border-line text-center">
+            <span className="text-sm text-ink-3 block">Eng yuqori ball</span>
+            <span className="text-lg font-extrabold text-ink">{stats?.best_score || 0}%</span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 text-center">
-            <span className="text-xs text-slate-500 block">Yaratilgan</span>
-            <span className="text-lg font-black text-blue-400">{stats?.total_quizzes_created || 0} ta</span>
+          <div className="p-3 rounded-btn bg-paper border border-line text-center">
+            <span className="text-sm text-ink-3 block">Yaratilgan</span>
+            <span className="text-lg font-extrabold text-link">{stats?.total_quizzes_created || 0} ta</span>
           </div>
         </div>
       </div>
 
       {/* Obuna Kartochkasi */}
-      <div className="p-6 rounded-3xl bg-slate-900/60 border border-white/10 backdrop-blur-xl space-y-4">
+      <div className="p-6 rounded-card bg-paper border border-line space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className={cn(
-              "p-3 rounded-2xl border",
-              isPro ? "bg-amber-500/20 text-amber-400 border-amber-500/30" : "bg-white/5 text-slate-400 border-white/10"
+              "p-3 rounded-btn border",
+              isPro ? "bg-marker-soft text-ink border-marker" : "bg-paper text-ink-3 border-line"
             )}>
               <Crown className="w-6 h-6 fill-current" />
             </div>
             <div>
-              <span className="text-xs text-slate-400 font-bold">Obuna Holati</span>
-              <h3 className="text-lg font-black text-white">{planName}</h3>
-              <p className="text-xs text-slate-400">
+              <span className="text-sm text-ink-3 font-bold">Obuna Holati</span>
+              <h3 className="text-lg font-extrabold text-ink">{planName}</h3>
+              <p className="text-sm text-ink-3">
                 {isPro ? `Amal qilish muddati: ${daysLeft} kun qoldi` : "Bepul cheklangan rejim"}
               </p>
             </div>
@@ -179,10 +179,10 @@ export default function Profile() {
           <Link
             to="/pricing"
             className={cn(
-              "py-2.5 px-5 rounded-2xl font-black text-xs flex items-center justify-center gap-2 transition-all shadow-lg",
+              "py-2.5 px-5 rounded-btn font-bold text-sm flex items-center justify-center gap-2 transition-colors min-h-11",
               isPro
-                ? "bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30"
-                : "bg-blue-600 hover:bg-blue-500 text-white shadow-blue-600/30"
+                ? "bg-marker-soft border border-marker text-ink hover:bg-marker-soft"
+                : "bg-pen hover:opacity-90 text-on-pen"
             )}
           >
             <Crown className="w-3.5 h-3.5" />
@@ -191,26 +191,26 @@ export default function Profile() {
         </div>
 
         {/* Imkoniyatlar ro'yxati */}
-        <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
-            <span className="text-slate-400">HEMIS Word/TXT yuklash:</span>
-            <span className="font-bold text-emerald-400">Bepul</span>
+        <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
+            <span className="text-ink-3">HEMIS Word/TXT yuklash:</span>
+            <span className="font-bold text-green">Bepul</span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
-            <span className="text-slate-400">Kunlik AI test kvotasi:</span>
-            <span className="font-bold text-blue-400">
+          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
+            <span className="text-ink-3">Kunlik AI test kvotasi:</span>
+            <span className="font-bold text-link">
               {subscription?.ai_tests_today || 0} ta ishlatildi
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
-            <span className="text-slate-400">3D Flip Flashcardlar:</span>
-            <span className={cn("font-bold", hasStudyTools ? "text-emerald-400" : "text-slate-500")}>
+          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
+            <span className="text-ink-3">Kartochkalar:</span>
+            <span className={cn("font-bold", hasStudyTools ? "text-green" : "text-ink-3")}>
               {hasStudyTools ? "Ochiq" : "Pro tarifda"}
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center justify-between">
-            <span className="text-slate-400">Test Muharriri (Editor):</span>
-            <span className={cn("font-bold", hasStudyTools ? "text-emerald-400" : "text-slate-500")}>
+          <div className="p-3 rounded-btn bg-paper border border-line flex items-center justify-between">
+            <span className="text-ink-3">Test Muharriri (Editor):</span>
+            <span className={cn("font-bold", hasStudyTools ? "text-green" : "text-ink-3")}>
               {hasStudyTools ? "Ochiq" : "Pro tarifda"}
             </span>
           </div>
@@ -221,38 +221,38 @@ export default function Profile() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Link
           to="/library"
-          className="p-4 rounded-2xl bg-slate-900/60 border border-white/10 hover:border-blue-500/40 transition-all flex items-center justify-between group"
+          className="p-4 rounded-btn bg-paper border border-line hover:border-pen transition-colors flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-600/20 text-blue-400">
+            <div className="p-2.5 rounded-xl bg-pen-soft text-link">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-extrabold text-sm text-white group-hover:text-blue-300 transition-colors">
+              <h4 className="font-extrabold text-sm text-ink group-hover:text-link transition-colors">
                 Kutubxonam
               </h4>
-              <p className="text-xs text-slate-500">Mening va saqlangan testlarim</p>
+              <p className="text-sm text-ink-3">Mening va saqlangan testlarim</p>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white transition-colors" />
+          <ChevronRight className="w-4 h-4 text-ink-3 group-hover:text-ink transition-colors" />
         </Link>
 
         <Link
           to="/history"
-          className="p-4 rounded-2xl bg-slate-900/60 border border-white/10 hover:border-blue-500/40 transition-all flex items-center justify-between group"
+          className="p-4 rounded-btn bg-paper border border-line hover:border-pen transition-colors flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-purple-600/20 text-purple-400">
+            <div className="p-2.5 rounded-xl bg-pen-soft text-link">
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-extrabold text-sm text-white group-hover:text-purple-300 transition-colors">
+              <h4 className="font-extrabold text-sm text-ink group-hover:text-link transition-colors">
                 Urinishlar Tarixi
               </h4>
-              <p className="text-xs text-slate-500">Barcha topshirilgan testlar tahlili</p>
+              <p className="text-sm text-ink-3">Barcha topshirilgan testlar tahlili</p>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white transition-colors" />
+          <ChevronRight className="w-4 h-4 text-ink-3 group-hover:text-ink transition-colors" />
         </Link>
       </div>
     </div>

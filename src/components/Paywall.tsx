@@ -34,7 +34,7 @@ export function Paywall({
 
   const defaultTitles: Record<string, string> = {
     editor: "Test Muharriri (Editor)",
-    flashcards: "3D Interaktiv Flashcardlar",
+    flashcards: "Kartochkalar",
     export_formats: "Barcha Formatlarda Eksport",
     wrong_only: "Faqat Xatolar Ustida Ishlash",
     priority: "VIP Ustuvor Tezlik"
@@ -42,7 +42,7 @@ export function Paywall({
 
   const defaultDescriptions: Record<string, string> = {
     editor: "Savollarni tahrirlash, qo'shish va HEMIS shablonida yuklab olish uchun Sessiya Pro tarifi talab etiladi.",
-    flashcards: "Savollarni 3D interaktiv yodlash kartochkalariga aylantirish Sessiya Pro tarifida mavjud.",
+    flashcards: "Savollarni yodlash kartochkalariga aylantirish Sessiya Pro tarifida mavjud.",
     export_formats: "Testni fayl qilib yuklab olish pullik tarifda ochiq.",
     wrong_only: "Faqat xato javob berilgan savollarni qayta ishlash pullik tariflarda ochiq.",
     priority: "Bu imkoniyat pullik tarifda ochiq."
@@ -59,33 +59,33 @@ export function Paywall({
         className="relative group cursor-pointer"
         title="Ushbu imkoniyat pullik tarifda ochiq"
       >
-        <div className="pointer-events-none opacity-60 filter blur-[0.5px]">
+        <div className="pointer-events-none opacity-60">
           {children}
         </div>
-        <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px] rounded-2xl flex items-center justify-center border border-amber-500/30 shadow-lg group-hover:bg-slate-950/50 transition-all">
-          <div className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-black text-xs uppercase tracking-wider px-3.5 py-1.5 rounded-full shadow-lg">
+        <div className="absolute inset-0 rounded-btn flex items-center justify-center border-2 border-dashed border-marker bg-paper/70">
+          <div className="flex items-center gap-2 bg-marker text-on-marker font-bold text-sm px-3.5 py-1.5 rounded-full">
             <Lock className="w-3.5 h-3.5 stroke-[3]" />
-            <span>{requiredPlan.toUpperCase()} TALAB ETILADI</span>
+            <span>{requiredPlan.toUpperCase()} tarifida</span>
           </div>
         </div>
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="glass-card rounded-[2.5rem] p-7 md:p-8 max-w-sm w-full shadow-2xl border border-amber-500/40 text-center animate-in zoom-in-95 duration-200 relative overflow-hidden">
-            <div className="w-16 h-16 rounded-3xl bg-amber-500/20 border-2 border-amber-500/50 text-amber-400 flex items-center justify-center mx-auto mb-4 animate-bounce">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border rounded-card p-7 md:p-8 max-w-sm w-full border-marker text-center relative overflow-hidden">
+            <div className="w-16 h-16 rounded-card bg-marker-soft border-2 border-marker text-ink flex items-center justify-center mx-auto mb-4">
               <Crown className="w-8 h-8" />
             </div>
 
-            <span className="text-[10px] font-black uppercase text-amber-400 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/30 mb-3 inline-block">
-              {requiredPlan.toUpperCase()} TARIF IMKONIYATI
+            <span className="text-sm font-bold text-ink bg-marker-soft px-3 py-1 rounded-full border border-marker mb-3 inline-block">
+              {requiredPlan.toUpperCase()} tarifida ochiladi
             </span>
 
-            <h3 className="text-xl font-black text-white mb-2">
+            <h3 className="text-xl font-extrabold text-ink mb-2">
               {title || defaultTitles[feature] || "Maxsus Imkoniyat"}
             </h3>
 
-            <p className="text-xs text-slate-300 leading-relaxed mb-6 font-medium">
+            <p className="text-sm text-ink-2 leading-relaxed mb-6 font-medium">
               {description || defaultDescriptions[feature]}
             </p>
 
@@ -94,7 +94,7 @@ export function Paywall({
                 setShowModal(false);
                 navigate('/pricing');
               }}
-              className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/25 flex items-center justify-center gap-2 mb-3 transition-all hover:scale-[1.02] active:scale-95"
+              className="w-full py-4 bg-marker text-on-marker font-bold text-sm rounded-btn flex items-center justify-center gap-2 mb-3 transition-colors"
             >
               <span>Tariflarni ko'rish</span>
               <ArrowRight className="w-4 h-4" />
@@ -102,7 +102,7 @@ export function Paywall({
 
             <button
               onClick={() => setShowModal(false)}
-              className="text-xs font-bold text-slate-400 hover:text-white"
+              className="text-sm font-bold text-ink-3 hover:text-ink"
             >
               Yopish
             </button>

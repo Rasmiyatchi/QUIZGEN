@@ -68,50 +68,50 @@ export default function OrderReview({ order, onClose, onDone }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80" role="dialog" aria-modal="true" aria-label="To'lov chekini tekshirish">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 rounded-3xl bg-slate-900 border border-white/10 space-y-4">
+    <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4" role="dialog" aria-modal="true" aria-label="To'lov chekini tekshirish">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 rounded-card bg-paper border border-line space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-lg font-black text-white">To'lovni tekshirish</h3>
-            <p className="text-xs text-slate-400 mt-1">
-              {order.first_name || order.user_id}{order.username ? ` (@${order.username})` : ''} · <span className="uppercase">{order.plan}</span> · {(order.amount || 0).toLocaleString()} so'm
+            <h3 className="text-lg font-extrabold text-ink">To'lovni tekshirish</h3>
+            <p className="text-xs text-ink-3 mt-1">
+              {order.first_name || order.user_id}{order.username ? ` (@${order.username})` : ''} · <span className="">{order.plan}</span> · {(order.amount || 0).toLocaleString()} so'm
             </p>
-            <p className="font-mono text-[11px] text-slate-500 mt-1 break-all">{order.id}</p>
+            <p className="font-mono text-xs text-ink-3 mt-1 break-all">{order.id}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Yopish" className="w-11 h-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-white">
+          <button type="button" onClick={onClose} aria-label="Yopish" className="w-11 h-11 flex items-center justify-center rounded-xl text-ink-3 hover:text-ink">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="min-h-40 rounded-2xl border border-white/10 bg-black/40 flex items-center justify-center">
+        <div className="min-h-40 rounded-btn border border-line bg-paper flex items-center justify-center">
           {imageUrl ? (
-            <img src={imageUrl} alt="To'lov cheki" className="max-h-[50vh] w-auto rounded-2xl" />
+            <img src={imageUrl} alt="To'lov cheki" className="max-h-[50vh] w-auto rounded-btn" />
           ) : (
-            <p className="text-xs text-slate-400 p-6">
+            <p className="text-xs text-ink-3 p-6">
               {imageError || (order.proof_image ? 'Chek yuklanmoqda...' : 'Chek yuklanmagan.')}
             </p>
           )}
         </div>
 
-        <label className="block text-xs font-bold text-slate-300">
+        <label className="block text-xs font-bold text-ink-2">
           Rad etish sababi (talabaga yuboriladi)
           <input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             maxLength={300}
             placeholder="Masalan: chekdagi summa mos kelmadi"
-            className="mt-1 w-full bg-black/40 border border-white/10 rounded-2xl px-3 py-2.5 text-sm text-white"
+            className="mt-1 w-full bg-paper border border-line rounded-btn px-3 py-2.5 text-sm text-ink"
           />
         </label>
 
-        {error && <p className="text-xs text-red-300">{error}</p>}
+        {error && <p className="text-xs text-red">{error}</p>}
 
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => decide('reject')}
             disabled={busy !== null}
-            className="min-h-11 rounded-xl border border-red-500/40 text-red-300 text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+            className="min-h-11 rounded-xl border border-red-line/40 text-red text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {busy === 'reject' ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />} Rad etish
           </button>
@@ -119,7 +119,7 @@ export default function OrderReview({ order, onClose, onDone }: Props) {
             type="button"
             onClick={() => decide('approve')}
             disabled={busy !== null}
-            className="min-h-11 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+            className="min-h-11 rounded-xl bg-green-solid text-on-pen text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {busy === 'approve' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Tasdiqlash
           </button>

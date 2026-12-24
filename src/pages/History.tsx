@@ -127,7 +127,7 @@ export default function History() {
   if (loading) {
     return (
       <div className="flex justify-center items-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-link" />
       </div>
     );
   }
@@ -147,79 +147,79 @@ export default function History() {
   return (
     <div className="max-w-4xl mx-auto px-4 pb-24 pt-4">
       {/* Profil Gamifikatsiya Bar */}
-      <div className="glass-card rounded-[2rem] p-5 border border-white/10 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="bg-paper border rounded-card p-5 border-line mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center font-black text-xl shadow-lg shadow-orange-500/20">
-            <Flame className="w-8 h-8 fill-current animate-pulse" />
+          <div className="w-14 h-14 rounded-btn bg-marker text-on-marker flex items-center justify-center font-extrabold text-xl">
+            <Flame className="w-8 h-8 fill-current" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-black text-white">{user?.displayName || 'Talaba'}</h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-extrabold text-[11px] border border-blue-500/30">
+              <h2 className="text-lg font-extrabold text-ink">{user?.displayName || 'Talaba'}</h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-pen-soft text-link font-extrabold text-sm border border-pen/30">
                 {rankTitle}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Daraja: <b className="text-amber-400">{stats?.rank_level || 1}</b> • Jami tajriba: <b className="text-amber-400">{xp} XP</b>
+            <p className="text-sm text-ink-3 mt-0.5">
+              Daraja: <b className="text-ink">{stats?.rank_level || 1}</b> • Jami tajriba: <b className="text-ink">{xp} XP</b>
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-center px-4 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/25">
-            <span className="text-xs text-amber-400 font-bold block uppercase tracking-wider">Seriya</span>
-            <span className="text-xl font-black text-white flex items-center justify-center gap-1">
-              <Flame className="w-4 h-4 text-amber-400 fill-current" /> {streakDays} kun
+          <div className="text-center px-4 py-2 rounded-btn bg-marker-soft border border-marker">
+            <span className="text-sm text-ink font-bold block">Seriya</span>
+            <span className="text-xl font-extrabold text-ink flex items-center justify-center gap-1">
+              <Flame className="w-4 h-4 text-ink fill-current" /> {streakDays} kun
             </span>
           </div>
 
-          <div className="text-center px-4 py-2 rounded-2xl bg-blue-500/10 border border-blue-500/25">
-            <span className="text-xs text-blue-400 font-bold block uppercase tracking-wider">Testlar</span>
-            <span className="text-xl font-black text-white">{stats?.total_quizzes_created ?? quizzes.length} ta</span>
+          <div className="text-center px-4 py-2 rounded-btn bg-pen-soft border border-pen/30">
+            <span className="text-sm text-link font-bold block">Testlar</span>
+            <span className="text-xl font-extrabold text-ink">{stats?.total_quizzes_created ?? quizzes.length} ta</span>
           </div>
         </div>
       </div>
 
       {/* 3 ta Katta Statistika Kartasi */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-8">
-        <div className="glass-card rounded-[2rem] p-5 border border-blue-500/20 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center font-bold">
+        <div className="bg-paper border rounded-card p-5 border-pen/30 flex items-center gap-4">
+          <div className="w-12 h-12 rounded-btn bg-pen-soft border border-pen/30 text-link flex items-center justify-center font-bold">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-2xl font-black text-white block leading-tight">{totalCompleted}</span>
-            <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Topshirilgan testlar</span>
+            <span className="text-2xl font-extrabold text-ink block leading-tight">{totalCompleted}</span>
+            <span className="text-sm text-ink-3 font-bold">Topshirilgan testlar</span>
           </div>
         </div>
 
-        <div className="glass-card rounded-[2rem] p-5 border border-emerald-500/20 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center font-bold">
+        <div className="bg-paper border rounded-card p-5 border-green-line/40 flex items-center gap-4">
+          <div className="w-12 h-12 rounded-btn bg-green-soft border border-green-line/40 text-green flex items-center justify-center font-bold">
             <BarChart3 className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-2xl font-black text-emerald-400 block leading-tight">{avgScore}%</span>
-            <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">O'rtacha natija</span>
+            <span className="text-2xl font-extrabold text-green block leading-tight">{avgScore}%</span>
+            <span className="text-sm text-ink-3 font-bold">O'rtacha natija</span>
           </div>
         </div>
 
-        <div className="glass-card rounded-[2rem] p-5 border border-amber-500/20 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center font-bold">
+        <div className="bg-paper border rounded-card p-5 border-marker flex items-center gap-4">
+          <div className="w-12 h-12 rounded-btn bg-marker-soft border border-marker text-ink flex items-center justify-center font-bold">
             <Award className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-2xl font-black text-amber-400 block leading-tight">{bestScore}%</span>
-            <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Eng yuqori ball</span>
+            <span className="text-2xl font-extrabold text-ink block leading-tight">{bestScore}%</span>
+            <span className="text-sm text-ink-3 font-bold">Eng yuqori ball</span>
           </div>
         </div>
       </div>
 
       {/* Tablar */}
-      <div className="flex items-center gap-2 mb-6 border-b border-white/10 pb-3">
+      <div className="flex items-center gap-2 mb-6 border-b border-line pb-3">
         <button
           onClick={() => setActiveTab('attempts')}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all",
-            activeTab === 'attempts' ? "bg-white text-slate-900 shadow-lg" : "text-slate-400 hover:text-white"
+            "px-4 py-2 rounded-xl text-sm font-bold transition-colors min-h-11",
+            activeTab === 'attempts' ? "bg-block text-on-block" : "text-ink-3 hover:text-ink"
           )}
         >
           Topshirilgan Imtihonlar ({attempts.length})
@@ -228,8 +228,8 @@ export default function History() {
         <button
           onClick={() => setActiveTab('quizzes')}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all",
-            activeTab === 'quizzes' ? "bg-white text-slate-900 shadow-lg" : "text-slate-400 hover:text-white"
+            "px-4 py-2 rounded-xl text-sm font-bold transition-colors min-h-11",
+            activeTab === 'quizzes' ? "bg-block text-on-block" : "text-ink-3 hover:text-ink"
           )}
         >
           Mening Testlarim ({quizzes.length})
@@ -240,13 +240,13 @@ export default function History() {
       {activeTab === 'attempts' && (
         <div>
           {attempts.length === 0 ? (
-            <div className="glass-card rounded-[2.5rem] p-12 text-center border border-white/10">
-               <div className="w-14 h-14 bg-white/5 text-slate-400 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-white/10">
+            <div className="bg-paper border rounded-card p-12 text-center border-line">
+               <div className="w-14 h-14 bg-paper text-ink-3 rounded-card flex items-center justify-center mx-auto mb-4 border border-line">
                  <Calendar className="w-6 h-6" />
                </div>
-               <h3 className="text-base font-bold text-white mb-1">Hali testlar topshirilmagan</h3>
-               <p className="text-xs text-slate-400 mb-6">Birinchi testni boshlash uchun fayl yuklang.</p>
-               <Link to="/" className="inline-block bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25">
+               <h3 className="text-base font-bold text-ink mb-1">Hali testlar topshirilmagan</h3>
+               <p className="text-sm text-ink-3 mb-6">Birinchi testni boshlash uchun fayl yuklang.</p>
+               <Link to="/" className="inline-block bg-pen hover:opacity-90 text-on-pen px-6 py-3 rounded-btn font-bold text-sm min-h-11">
                  Yangi Test Yaratish
                </Link>
             </div>
@@ -259,29 +259,29 @@ export default function History() {
                 const dateStr = attempt.completed_at ? new Date(attempt.completed_at).toLocaleDateString() : 'Yaqinda';
 
                 return (
-                  <div key={attempt.id} className="glass-card p-5 rounded-3xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-white/20 transition-all">
+                  <div key={attempt.id} className="bg-paper border p-5 rounded-card border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-pen transition-colors">
                     <div className="flex items-center gap-4">
                       <div className={cn(
-                        "w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-black shrink-0 border",
-                        isPassing ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" : "bg-red-500/15 text-red-400 border-red-500/30"
+                        "w-12 h-12 rounded-btn flex items-center justify-center text-sm font-bold shrink-0 border",
+                        isPassing ? "bg-green-soft text-green border-green-line/40" : "bg-red-soft text-red border-red-line/40"
                       )}>
                         {percent}%
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-bold text-white leading-tight">{title}</h4>
+                          <h4 className="text-sm font-bold text-ink leading-tight">{title}</h4>
                           {attempt.mode === 'retry_wrong' && (
-                            <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30">
+                            <span className="text-sm bg-marker-soft text-ink px-2 py-0.5 rounded-full border border-marker">
                               Xatolar
                             </span>
                           )}
                           {attempt.mode === 'study' && (
-                            <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full border border-blue-500/30">
+                            <span className="text-sm bg-pen-soft text-link px-2 py-0.5 rounded-full border border-pen/30">
                               O'rganish
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-xs text-slate-400 font-medium mt-1">
+                        <div className="flex items-center gap-3 text-sm text-ink-3 font-medium mt-1">
                           <span>{attempt.score} / {attempt.total} to'g'ri</span>
                           <span>•</span>
                           <span>{dateStr}</span>
@@ -292,13 +292,13 @@ export default function History() {
                     <div className="flex items-center gap-2 self-end sm:self-auto">
                       <Link 
                         to={`/result/${attempt.id}`}
-                        className="px-4 py-2 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold rounded-xl border border-white/10 transition-colors"
+                        className="px-4 py-2 bg-paper hover:bg-pen-soft text-ink-2 text-sm font-bold rounded-xl border border-line transition-colors min-h-11"
                       >
                         Tahlil
                       </Link>
                       <Link 
                         to={`/quiz/${attempt.quiz_id || attempt.quizId}`}
-                        className="p-2 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 rounded-xl transition-colors border border-blue-500/30"
+                        className="p-2 bg-pen-soft hover:bg-pen-soft text-link rounded-xl transition-colors border border-pen/30"
                         title="Qaytadan topshirish"
                       >
                         <PlayCircle className="w-5 h-5" />
@@ -316,51 +316,51 @@ export default function History() {
       {activeTab === 'quizzes' && (
         <div>
           {quizzes.length === 0 ? (
-            <div className="glass-card rounded-[2.5rem] p-12 text-center border border-white/10">
-               <h3 className="text-base font-bold text-white mb-1">Sizda hali saqlangan testlar yo'q</h3>
-               <p className="text-xs text-slate-400 mb-6">HEMIS yoki matn fayl yuklab yangi test yarating.</p>
-               <Link to="/" className="inline-block bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25">
+            <div className="bg-paper border rounded-card p-12 text-center border-line">
+               <h3 className="text-base font-bold text-ink mb-1">Sizda hali saqlangan testlar yo'q</h3>
+               <p className="text-sm text-ink-3 mb-6">HEMIS yoki matn fayl yuklab yangi test yarating.</p>
+               <Link to="/" className="inline-block bg-pen hover:opacity-90 text-on-pen px-6 py-3 rounded-btn font-bold text-sm min-h-11">
                  Test Yaratish
                </Link>
             </div>
           ) : (
             <div className="space-y-3">
               {quizzes.map((quiz) => (
-                <div key={quiz.id} className="glass-card p-5 rounded-3xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-white/20 transition-all">
+                <div key={quiz.id} className="bg-paper border p-5 rounded-card border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-pen transition-colors">
                   <div>
-                    <h4 className="text-sm font-bold text-white leading-tight mb-1">{quiz.title}</h4>
-                    <div className="flex items-center gap-3 text-xs text-slate-400 font-medium">
+                    <h4 className="text-sm font-bold text-ink leading-tight mb-1">{quiz.title}</h4>
+                    <div className="flex items-center gap-3 text-sm text-ink-3 font-medium">
                       <span>{quiz.total_questions || quiz.totalQuestions || 0} ta savol</span>
                       <span>•</span>
-                      <span className="uppercase text-emerald-400 font-extrabold">{quiz.source_type || 'HEMIS'}</span>
+                      <span className="text-green font-extrabold">{quiz.source_type || 'HEMIS'}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
                     <Link
                       to={`/flashcards/${quiz.id}`}
-                      className="px-3 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-xs font-bold rounded-xl border border-emerald-500/30 transition-colors flex items-center gap-1.5"
+                      className="px-3 py-2 bg-green-soft hover:bg-green-soft text-green text-sm font-bold rounded-xl border border-green-line/40 transition-colors flex items-center gap-1.5 min-h-11"
                     >
                       <Layers className="w-3.5 h-3.5" /> Kartochkalar
                     </Link>
 
                     <Link
                       to={`/editor/${quiz.id}`}
-                      className="px-3 py-2 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold rounded-xl border border-white/10 transition-colors flex items-center gap-1.5"
+                      className="px-3 py-2 bg-paper hover:bg-pen-soft text-ink-2 text-sm font-bold rounded-xl border border-line transition-colors flex items-center gap-1.5 min-h-11"
                     >
                       <Edit3 className="w-3.5 h-3.5" /> Tahrirlash
                     </Link>
 
                     <Link
                       to={`/quiz/${quiz.id}`}
-                      className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                      className="px-4 py-2 bg-pen text-on-pen text-sm font-bold rounded-xl transition-colors flex items-center gap-1.5 min-h-11"
                     >
                       <PlayCircle className="w-3.5 h-3.5" /> Ishlash
                     </Link>
 
                     <button
                       onClick={() => setDeleteConfirmQuiz(quiz)}
-                      className="p-2 text-slate-500 hover:text-red-400 rounded-xl hover:bg-red-500/10 transition-colors"
+                      className="p-2 text-ink-3 hover:text-red rounded-xl hover:bg-red-soft transition-colors"
                       title="O'chirish"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -375,35 +375,35 @@ export default function History() {
 
       {/* O'chirishni tasdiqlash modali (Rule 8: Glass Modal) */}
       {deleteConfirmQuiz && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="glass-card max-w-md w-full p-6 rounded-3xl border border-white/15 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
+          <div className="bg-paper border max-w-md w-full p-6 rounded-card border-line relative">
             <button
               onClick={() => setDeleteConfirmQuiz(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10"
+              className="absolute top-4 right-4 p-2 text-ink-3 hover:text-ink rounded-full bg-desk hover:bg-pen-soft"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="w-12 h-12 rounded-2xl bg-red-500/20 text-red-400 flex items-center justify-center mb-4 border border-red-500/30">
+            <div className="w-12 h-12 rounded-btn bg-red-soft text-red flex items-center justify-center mb-4 border border-red-line/40">
               <AlertTriangle className="w-6 h-6" />
             </div>
 
-            <h3 className="text-base font-bold text-white mb-2">Testni o'chirish</h3>
-            <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-              Haqiqatan ham <b className="text-white">"{deleteConfirmQuiz.title}"</b> testini butunlay o'chirmoqchimisiz? Ushbu amalni bekor qilib bo'lmaydi.
+            <h3 className="text-base font-bold text-ink mb-2">Testni o'chirish</h3>
+            <p className="text-sm text-ink-2 mb-6 leading-relaxed">
+              Haqiqatan ham <b className="text-ink">"{deleteConfirmQuiz.title}"</b> testini butunlay o'chirmoqchimisiz? Ushbu amalni bekor qilib bo'lmaydi.
             </p>
 
             <div className="flex gap-3">
               <button
                 onClick={() => setDeleteConfirmQuiz(null)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-white/15 text-slate-300 text-xs font-bold hover:bg-white/5"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-line text-ink-2 text-sm font-bold hover:bg-pen-soft min-h-11"
               >
                 Bekor qilish
               </button>
               <button
                 onClick={confirmDelete}
                 disabled={deleting}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg shadow-red-600/30 disabled:opacity-50"
+                className="flex-1 px-4 py-2.5 rounded-xl bg-red-solid hover:opacity-90 text-on-pen text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 min-h-11"
               >
                 {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 O'chirish

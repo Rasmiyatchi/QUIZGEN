@@ -12,7 +12,7 @@ export default function AddToLibrary({ quizId, visibility, onChange }: { quizId:
   const [busy, setBusy] = useState(false);
 
   if (visibility === 'public') {
-    return <p className="text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5" role="status"><Check className="w-4 h-4" /> {t('create.inLibrary')}</p>;
+    return <p className="text-sm font-bold text-green flex items-center justify-center gap-1.5" role="status"><Check className="w-4 h-4" /> {t('create.inLibrary')}</p>;
   }
 
   const add = async () => {
@@ -30,8 +30,8 @@ export default function AddToLibrary({ quizId, visibility, onChange }: { quizId:
 
   return (
     <div className="space-y-2">
-      <p className="text-xs text-slate-400">{t('create.toLibrary.hint')}</p>
-      <button onClick={add} disabled={busy} className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 hover:border-white/25 disabled:opacity-60 text-slate-200 font-black text-xs uppercase tracking-wider inline-flex items-center gap-2">
+      <p className="text-sm text-ink-3">{t('create.toLibrary.hint')}</p>
+      <button onClick={add} disabled={busy} className="px-5 py-3 rounded-btn bg-paper border border-line hover:border-pen disabled:opacity-60 text-ink-2 font-bold text-sm inline-flex items-center gap-2 min-h-11">
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpen className="w-4 h-4" />} {t('create.toLibrary')}
       </button>
     </div>

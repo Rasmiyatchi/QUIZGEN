@@ -37,12 +37,12 @@ export default function CreateQuiz() {
 function ReviewNote({ reason, source }: { reason?: 'none' | 'multiple'; source?: string }) {
   const { t } = useI18n();
   return (
-    <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+    <div className="mb-3 rounded-xl border border-marker bg-marker-soft px-3 py-2 text-sm text-ink">
       <span className="font-bold">{t(`create.review.${reason || 'none'}`)}</span>
       {source && (
-        <details className="mt-1 text-slate-300">
-          <summary className="cursor-pointer text-slate-400">{t('create.review.source')}</summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px]">{source}</pre>
+        <details className="mt-1 text-ink-2">
+          <summary className="cursor-pointer text-ink-3">{t('create.review.source')}</summary>
+          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-sm">{source}</pre>
         </details>
       )}
     </div>
@@ -91,22 +91,22 @@ function AnswerReview({ quizId }: { quizId: string; key?: React.Key }) {
 
   return (
     <div className="max-w-3xl mx-auto w-full px-4 pt-4 pb-28 space-y-4">
-      <h1 className="text-2xl font-black text-white">{t('create.review.title')}</h1>
-      {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
-      {!quiz && !error && <Loader2 className="w-6 h-6 animate-spin text-slate-400" aria-label={t('common.loading')} />}
+      <h1 className="text-2xl font-extrabold text-ink">{t('create.review.title')}</h1>
+      {error && <p className="text-base text-red" role="alert">{error}</p>}
+      {!quiz && !error && <Loader2 className="w-6 h-6 animate-spin text-ink-3" aria-label={t('common.loading')} />}
       {quiz && (
         <>
-          <p className="text-sm text-slate-300">{quiz.title} · {t('common.questions', { n: quiz.total_questions })}</p>
-          <p className="text-xs font-bold text-amber-300" role="status">{left > 0 ? t('create.review.left', { n: left }) : t('create.review.empty')}</p>
+          <p className="text-base text-ink-2">{quiz.title} · {t('common.questions', { n: quiz.total_questions })}</p>
+          <p className="text-sm font-bold text-ink" role="status">{left > 0 ? t('create.review.left', { n: left }) : t('create.review.empty')}</p>
           {items.map((q, i) => (
-            <div key={q.id} className="glass-card rounded-[2rem] p-5 sm:p-6 border border-white/10">
-              <span className="text-[10px] font-black uppercase text-blue-400">{i + 1} / {items.length}</span>
-              <p className="text-sm font-bold text-white my-2 whitespace-pre-wrap">{q.question}</p>
+            <div key={q.id} className="bg-paper border rounded-card p-5 sm:p-6 border-line">
+              <span className="text-sm font-bold text-link">{i + 1} / {items.length}</span>
+              <p className="text-sm font-bold text-ink my-2 whitespace-pre-wrap">{q.question}</p>
               <ReviewNote reason={q.reviewReason} source={q.sourceText} />
               <div className="space-y-2">
                 {q.options.map((o, k) => (
-                  <button key={k} onClick={() => mark(q.id, k)} disabled={saving === q.id} aria-pressed={answers[q.id] === k} className={cn('w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-sm disabled:opacity-60', answers[q.id] === k ? 'bg-emerald-500/10 border-emerald-500/40 text-white' : 'border-white/10 hover:border-white/25 text-slate-200')}>
-                    <span className={cn('w-7 h-7 rounded-lg text-xs font-black shrink-0 flex items-center justify-center', answers[q.id] === k ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400')}>{String.fromCharCode(65 + k)}</span>
+                  <button key={k} onClick={() => mark(q.id, k)} disabled={saving === q.id} aria-pressed={answers[q.id] === k} className={cn('w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-sm disabled:opacity-60', answers[q.id] === k ? 'bg-green-soft border-green-line/40 text-ink' : 'border-line hover:border-pen text-ink-2')}>
+                    <span className={cn('w-7 h-7 rounded-lg text-sm font-bold shrink-0 flex items-center justify-center', answers[q.id] === k ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-3')}>{String.fromCharCode(65 + k)}</span>
                     {o}
                   </button>
                 ))}
@@ -114,8 +114,8 @@ function AnswerReview({ quizId }: { quizId: string; key?: React.Key }) {
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
-            {quiz.total_questions > 0 && <Link to={`/quiz/${quiz.id}`} className="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider">{t('create.open')}</Link>}
-            <Link to="/library?tab=mine" className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-200 font-black text-xs uppercase tracking-wider">{t('nav.library')}</Link>
+            {quiz.total_questions > 0 && <Link to={`/quiz/${quiz.id}`} className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm min-h-11">{t('create.open')}</Link>}
+            <Link to="/library?tab=mine" className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 font-bold text-sm min-h-11">{t('nav.library')}</Link>
           </div>
         </>
       )}
@@ -277,22 +277,22 @@ function CreateWizard() {
     : { text: t('create.review.title'), fn: () => navigate(reviewPath), ok: true };
   useTelegramMainButton({ text: main.text, visible: true, disabled: !main.ok, loading: busy, onClick: main.fn });
 
-  const card = 'glass-card rounded-[2rem] p-5 sm:p-6 border border-white/10';
-  const inputCls = 'w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500';
+  const card = 'bg-paper border rounded-card p-5 sm:p-6 border-line';
+  const inputCls = 'w-full bg-paper border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:border-pen';
   const stepIdx = STEPS.indexOf(step);
 
   return (
     <div className="max-w-3xl mx-auto w-full px-4 pt-4 pb-28">
-      <h1 className="text-2xl font-black text-white mb-4">{t('create.title')}</h1>
+      <h1 className="text-2xl font-extrabold text-ink mb-4">{t('create.title')}</h1>
 
       <ol className="flex items-center gap-2 mb-6" aria-label="Bosqichlar">
         {STEPS.map((s, i) => (
           <li key={s} className="flex items-center gap-2 flex-1">
-            <span className={cn('w-7 h-7 rounded-full text-xs font-black flex items-center justify-center shrink-0', i < stepIdx ? 'bg-emerald-500 text-white' : i === stepIdx ? 'bg-blue-600 text-white' : 'bg-white/10 text-slate-400')} aria-current={i === stepIdx ? 'step' : undefined}>
+            <span className={cn('w-7 h-7 rounded-full text-sm font-bold flex items-center justify-center shrink-0', i < stepIdx ? 'bg-green-solid text-on-pen' : i === stepIdx ? 'bg-pen text-on-pen' : 'bg-desk text-ink-3')} aria-current={i === stepIdx ? 'step' : undefined}>
               {i < stepIdx ? <Check className="w-3.5 h-3.5" /> : i + 1}
             </span>
-            <span className={cn('text-[11px] font-bold hidden sm:block', i === stepIdx ? 'text-white' : 'text-slate-500')}>{t(`create.step.${s}`)}</span>
-            {i < STEPS.length - 1 && <span className="h-px bg-white/10 flex-1" />}
+            <span className={cn('text-sm font-bold hidden sm:block', i === stepIdx ? 'text-ink' : 'text-ink-3')}>{t(`create.step.${s}`)}</span>
+            {i < STEPS.length - 1 && <span className="h-px bg-desk flex-1" />}
           </li>
         ))}
       </ol>
@@ -301,7 +301,7 @@ function CreateWizard() {
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2" role="tablist">
             {([['file', FileText], ['text', ClipboardPaste], ['ai', Sparkles], ['manual', PenLine]] as [Method, any][]).map(([m, Icon]) => (
-              <button key={m} role="tab" aria-selected={method === m} onClick={() => setMethod(m)} className={cn('p-3 rounded-2xl border text-xs font-black flex items-center gap-2 text-left transition-all', method === m ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-white/5 border-white/10 text-slate-300 hover:border-white/25')}>
+              <button key={m} role="tab" aria-selected={method === m} onClick={() => setMethod(m)} className={cn('p-3 rounded-btn border text-sm font-bold flex items-center gap-2 text-left transition-colors', method === m ? 'bg-pen-soft border-pen text-ink' : 'bg-paper border-line text-ink-2 hover:border-pen')}>
                 <Icon className="w-4 h-4 shrink-0" /> {t(`create.method.${m}`)}
               </button>
             ))}
@@ -309,29 +309,29 @@ function CreateWizard() {
 
           <div className={card}>
             {method === 'file' && (
-              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-white/20 hover:border-blue-500/60 rounded-2xl py-10 cursor-pointer text-center">
-                <UploadCloud className="w-8 h-8 text-blue-400" />
-                <span className="text-sm font-bold text-slate-200">{file ? file.name : t('create.file.hint')}</span>
-                <span className="text-[11px] text-slate-500">.docx · .txt · .pdf{maxMb ? ` · ${maxMb} MB` : ''}</span>
+              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-line hover:border-pen rounded-btn py-10 cursor-pointer text-center">
+                <UploadCloud className="w-8 h-8 text-link" />
+                <span className="text-sm font-bold text-ink-2">{file ? file.name : t('create.file.hint')}</span>
+                <span className="text-sm text-ink-3">.docx · .txt · .pdf{maxMb ? ` · ${maxMb} MB` : ''}</span>
                 <input type="file" accept=".docx,.txt,.pdf" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] || null)} />
               </label>
             )}
-            {method === 'text' && <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} placeholder={t('create.text.hint')} className={cn(inputCls, 'font-mono text-xs')} aria-label={t('create.text.hint')} />}
+            {method === 'text' && <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} placeholder={t('create.text.hint')} className={cn(inputCls, 'font-mono text-sm')} aria-label={t('create.text.hint')} />}
             {method === 'ai' && (
               <div className="space-y-3">
                 <textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} rows={6} placeholder={t('create.ai.hint')} className={inputCls} aria-label={t('create.ai.hint')} />
-                <label className="text-xs font-bold text-slate-400 flex items-center gap-3">
+                <label className="text-sm font-bold text-ink-3 flex items-center gap-3">
                   {t('create.ai.count')}
-                  <select value={aiCount} onChange={(e) => setAiCount(Number(e.target.value))} className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-white">
-                    {[5, 10, 20, 30, 50].map((n) => <option key={n} value={n} className="bg-slate-900">{n}</option>)}
+                  <select value={aiCount} onChange={(e) => setAiCount(Number(e.target.value))} className="bg-paper border border-line rounded-lg px-2 py-1 text-ink">
+                    {[5, 10, 20, 30, 50].map((n) => <option key={n} value={n} className="bg-paper">{n}</option>)}
                   </select>
                 </label>
               </div>
             )}
-            {method === 'manual' && <p className="text-sm text-slate-400">{t('create.review.hint')}</p>}
+            {method === 'manual' && <p className="text-base text-ink-3">{t('create.review.hint')}</p>}
           </div>
 
-          <button onClick={readSource} disabled={busy || (method === 'text' && text.trim().length < 10) || (method === 'ai' && aiPrompt.trim().length < 3)} className="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+          <button onClick={readSource} disabled={busy || (method === 'text' && text.trim().length < 10) || (method === 'ai' && aiPrompt.trim().length < 3)} className="w-full py-3.5 rounded-btn bg-pen hover:opacity-90 disabled:opacity-50 text-on-pen font-bold text-sm flex items-center justify-center gap-2">
             {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> {method === 'ai' ? t('create.ai.running') : t('common.loading')}</> : <>{t('create.parse')} <ArrowRight className="w-4 h-4" /></>}
           </button>
         </div>
@@ -340,42 +340,42 @@ function CreateWizard() {
       {step === 'review' && (
         <div className="space-y-4">
           {report && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-xs space-y-1" role="status">
-              <div className="font-black text-emerald-300">{t('create.report.read', { n: report.validQuestions })}</div>
-              {report.needsReviewCount > 0 && <div className="font-bold text-amber-300">{t('create.report.unsure', { n: report.needsReviewCount })}</div>}
-              {report.warnings.slice(0, 5).map((w, i) => <div key={i} className="text-slate-400">• {w}</div>)}
+            <div className="rounded-btn border border-line bg-paper p-4 text-sm space-y-1" role="status">
+              <div className="font-extrabold text-green">{t('create.report.read', { n: report.validQuestions })}</div>
+              {report.needsReviewCount > 0 && <div className="font-bold text-ink">{t('create.report.unsure', { n: report.needsReviewCount })}</div>}
+              {report.warnings.slice(0, 5).map((w, i) => <div key={i} className="text-ink-3">• {w}</div>)}
             </div>
           )}
-          <p className="text-xs text-slate-400">{t('create.review.hint')}</p>
+          <p className="text-sm text-ink-3">{t('create.review.hint')}</p>
 
           {questions.map((q, i) => (
-            <div key={i} className={cn(card, (firstInvalid === i || isOpen(q)) && 'border-amber-500/50')}>
+            <div key={i} className={cn(card, (firstInvalid === i || isOpen(q)) && 'border-marker')}>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase text-blue-400">{i + 1} / {questions.length}</span>
-                <button onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))} aria-label={t('common.remove')} className="text-red-400 hover:text-red-300 p-1"><Trash2 className="w-4 h-4" /></button>
+                <span className="text-sm font-bold text-link">{i + 1} / {questions.length}</span>
+                <button onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))} aria-label={t('common.remove')} className="text-red hover:text-red p-1"><Trash2 className="w-4 h-4" /></button>
               </div>
               <textarea value={q.question} onChange={(e) => updateQ(i, { question: e.target.value })} rows={2} className={cn(inputCls, 'mb-3 resize-none')} aria-label={`${i + 1}-savol`} />
               {isOpen(q) && <ReviewNote reason={q.reviewReason} source={q.sourceText} />}
               <div className="space-y-2">
                 {q.options.map((o, k) => (
-                  <div key={k} className={cn('flex items-center gap-2 p-1.5 rounded-xl border', q.correctAnswer === k ? 'bg-emerald-500/10 border-emerald-500/40' : 'border-white/10')}>
-                    <button onClick={() => updateQ(i, { correctAnswer: k })} aria-pressed={q.correctAnswer === k} aria-label={`${String.fromCharCode(65 + k)} — to'g'ri javob`} className={cn('w-7 h-7 rounded-lg text-xs font-black shrink-0', q.correctAnswer === k ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400')}>{String.fromCharCode(65 + k)}</button>
-                    <input value={o} onChange={(e) => updateOpt(i, k, e.target.value)} className="flex-1 bg-transparent text-sm text-slate-100 focus:outline-none" aria-label={`${String.fromCharCode(65 + k)} variant`} />
-                    {q.options.length > 2 && <button onClick={() => removeOpt(i, k)} aria-label={t('common.remove')} className="text-slate-500 hover:text-red-400 px-1"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  <div key={k} className={cn('flex items-center gap-2 p-1.5 rounded-xl border', q.correctAnswer === k ? 'bg-green-soft border-green-line/40' : 'border-line')}>
+                    <button onClick={() => updateQ(i, { correctAnswer: k })} aria-pressed={q.correctAnswer === k} aria-label={`${String.fromCharCode(65 + k)} — to'g'ri javob`} className={cn('w-7 h-7 rounded-lg text-sm font-bold shrink-0', q.correctAnswer === k ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-3')}>{String.fromCharCode(65 + k)}</button>
+                    <input value={o} onChange={(e) => updateOpt(i, k, e.target.value)} className="flex-1 bg-transparent text-sm text-ink" aria-label={`${String.fromCharCode(65 + k)} variant`} />
+                    {q.options.length > 2 && <button onClick={() => removeOpt(i, k)} aria-label={t('common.remove')} className="text-ink-3 hover:text-red px-1"><Trash2 className="w-3.5 h-3.5" /></button>}
                   </div>
                 ))}
-                {q.options.length < 6 && <button onClick={() => addOpt(i)} className="text-[11px] font-bold text-blue-400 hover:text-blue-300 flex items-center gap-1"><Plus className="w-3 h-3" /> variant</button>}
+                {q.options.length < 6 && <button onClick={() => addOpt(i)} className="text-sm font-bold text-link hover:text-link flex items-center gap-1"><Plus className="w-3 h-3" /> variant</button>}
               </div>
             </div>
           ))}
 
-          <button onClick={() => setQuestions((qs) => [...qs, blankQ()])} className="w-full py-3 border-2 border-dashed border-white/20 hover:border-blue-500/50 rounded-2xl text-xs font-black text-slate-300 hover:text-white flex items-center justify-center gap-2"><Plus className="w-4 h-4" /> {t('create.addQuestion')}</button>
+          <button onClick={() => setQuestions((qs) => [...qs, blankQ()])} className="w-full py-3 border-2 border-dashed border-line hover:border-pen rounded-btn text-sm font-bold text-ink-2 hover:text-ink flex items-center justify-center gap-2"><Plus className="w-4 h-4" /> {t('create.addQuestion')}</button>
 
-          {openCount > 0 && <p className="text-xs text-amber-300" role="status">{t('create.review.later', { n: openCount })}</p>}
+          {openCount > 0 && <p className="text-sm text-ink" role="status">{t('create.review.later', { n: openCount })}</p>}
 
           <div className="flex gap-2">
-            <button onClick={() => setStep('source')} className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-2"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
-            <button onClick={toSettings} className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2">{t('common.next')} <ArrowRight className="w-4 h-4" /></button>
+            <button onClick={() => setStep('source')} className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 text-sm font-bold flex items-center gap-2 min-h-11"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
+            <button onClick={toSettings} className="flex-1 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center justify-center gap-2">{t('common.next')} <ArrowRight className="w-4 h-4" /></button>
           </div>
         </div>
       )}
@@ -383,27 +383,27 @@ function CreateWizard() {
       {step === 'settings' && (
         <div className="space-y-4">
           <div className={cn(card, 'space-y-4')}>
-            <label className="block text-xs font-bold text-slate-400">{t('create.name')}
+            <label className="block text-sm font-bold text-ink-3">{t('create.name')}
               <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={`Test (${cleaned.length})`} className={cn(inputCls, 'mt-1')} />
             </label>
             <div className="grid sm:grid-cols-2 gap-4">
-              <label className="block text-xs font-bold text-slate-400">{t('create.category')}
+              <label className="block text-sm font-bold text-ink-3">{t('create.category')}
                 <select value={category} onChange={(e) => setCategory(e.target.value)} className={cn(inputCls, 'mt-1')}>
-                  {categories.map((c) => <option key={c} value={c} className="bg-slate-900">{c}</option>)}
+                  {categories.map((c) => <option key={c} value={c} className="bg-paper">{c}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-bold text-slate-400">{t('create.time')}
+              <label className="block text-sm font-bold text-ink-3">{t('create.time')}
                 <input type="number" min={0} max={600} value={time} onChange={(e) => setTime(Math.max(0, Math.min(600, parseInt(e.target.value) || 0)))} className={cn(inputCls, 'mt-1')} />
               </label>
             </div>
           </div>
 
           <fieldset className={card}>
-            <legend className="text-xs font-black text-slate-300 px-1">{t('create.visibility')}</legend>
+            <legend className="text-sm font-bold text-ink-2 px-1">{t('create.visibility')}</legend>
             <div className="grid gap-2 mt-2">
               {(['private', 'unlisted', 'public'] as Visibility[]).map((v) => (
-                <label key={v} className={cn('flex items-center gap-3 p-3 rounded-xl border cursor-pointer text-sm font-bold', visibility === v ? 'bg-blue-600/20 border-blue-500 text-white' : 'border-white/10 text-slate-300')}>
-                  <input type="radio" name="visibility" checked={visibility === v} onChange={() => setVisibility(v)} className="accent-blue-500" />
+                <label key={v} className={cn('flex items-center gap-3 p-3 rounded-xl border cursor-pointer text-sm font-bold', visibility === v ? 'bg-pen-soft border-pen text-ink' : 'border-line text-ink-2')}>
+                  <input type="radio" name="visibility" checked={visibility === v} onChange={() => setVisibility(v)} className="accent-pen" />
                   {t(`vis.${v}`)}
                 </label>
               ))}
@@ -411,8 +411,8 @@ function CreateWizard() {
           </fieldset>
 
           <div className="flex gap-2">
-            <button onClick={() => setStep('review')} className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-2"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
-            <button onClick={publish} disabled={busy} className="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+            <button onClick={() => setStep('review')} className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 text-sm font-bold flex items-center gap-2 min-h-11"><ArrowLeft className="w-4 h-4" /> {t('common.back')}</button>
+            <button onClick={publish} disabled={busy} className="flex-1 py-3 rounded-btn bg-green-solid hover:opacity-90 disabled:opacity-60 text-on-pen font-bold text-sm flex items-center justify-center gap-2">
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {t('common.publish')}
             </button>
           </div>
@@ -421,22 +421,22 @@ function CreateWizard() {
 
       {step === 'done' && created && (
         <div className={cn(card, 'text-center space-y-4')}>
-          <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto"><Check className="w-7 h-7" /></div>
-          <h2 className="text-xl font-black text-white">{t('create.published')}</h2>
-          <p className="text-sm text-slate-300">{created.title} · {t('common.questions', { n: created.total_questions })}</p>
+          <div className="w-14 h-14 rounded-full bg-green-soft border border-green-line/40 text-green flex items-center justify-center mx-auto"><Check className="w-7 h-7" /></div>
+          <h2 className="text-xl font-extrabold text-ink">{t('create.published')}</h2>
+          <p className="text-base text-ink-2">{created.title} · {t('common.questions', { n: created.total_questions })}</p>
           {created.visibility !== 'private' ? (
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-300 break-all text-left">
-              <Link2 className="w-4 h-4 shrink-0 text-blue-400" /> <span className="flex-1">{shareUrl}</span>
-              <button onClick={copy} className="font-black text-blue-400 shrink-0">{t('common.copy')}</button>
+            <div className="flex items-center gap-2 bg-paper border border-line rounded-xl px-3 py-2 text-sm text-ink-2 break-all text-left">
+              <Link2 className="w-4 h-4 shrink-0 text-link" /> <span className="flex-1">{shareUrl}</span>
+              <button onClick={copy} className="font-bold text-link shrink-0">{t('common.copy')}</button>
             </div>
-          ) : <p className="text-xs text-slate-500">{t('vis.private')}</p>}
-          {created.review_count > 0 && <Link to={reviewPath} className="block text-sm font-bold text-amber-300 underline">{t('create.review.fix', { n: created.review_count })}</Link>}
+          ) : <p className="text-sm text-ink-3">{t('vis.private')}</p>}
+          {created.review_count > 0 && <Link to={reviewPath} className="block text-sm font-bold text-ink underline">{t('create.review.fix', { n: created.review_count })}</Link>}
           <div className="flex flex-wrap gap-2 justify-center">
-            {answerable && <button onClick={() => navigate(`/quiz/${created.id}`)} className="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs uppercase tracking-wider">{t('create.open')}</button>}
+            {answerable && <button onClick={() => navigate(`/quiz/${created.id}`)} className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm min-h-11">{t('create.open')}</button>}
             {created.visibility !== 'private' && (
-              <a href={`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(created.title)}`} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2"><Send className="w-4 h-4" /> {t('create.openChat')}</a>
+              <a href={`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(created.title)}`} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-btn bg-pen hover:opacity-90 text-on-pen font-bold text-sm flex items-center gap-2 min-h-11"><Send className="w-4 h-4" /> {t('create.openChat')}</a>
             )}
-            <Link to="/library" className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-slate-200 font-black text-xs uppercase tracking-wider">{t('nav.library')}</Link>
+            <Link to="/library" className="px-5 py-3 rounded-btn bg-paper border border-line text-ink-2 font-bold text-sm min-h-11">{t('nav.library')}</Link>
           </div>
           {answerable && <AddToLibrary quizId={created.id} visibility={created.visibility} onChange={(v) => setCreated((c: any) => ({ ...c, visibility: v }))} />}
         </div>
