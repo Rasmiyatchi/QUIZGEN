@@ -104,7 +104,8 @@ function Pages() {
         <Route path="/create" element={<ProtectedRoute><CreateQuiz /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/review/:quizId" element={<ProtectedRoute><Review /></ProtectedRoute>} />
-        <Route path="/quiz/:quizId" element={<ProtectedRoute><Quiz /></ProtectedRoute>} />
+        <Route path="/quiz/:quizId" element={<ProtectedRoute><Quiz key="quiz" /></ProtectedRoute>} />
+        <Route path="/mistakes" element={<ProtectedRoute><Quiz key="mistakes" /></ProtectedRoute>} />
         <Route path="/editor/:quizId" element={<ProtectedRoute><Editor /></ProtectedRoute>} />
         <Route path="/flashcards/:quizId" element={<ProtectedRoute><Flashcards /></ProtectedRoute>} />
         <Route path="/result/:resultId" element={<ProtectedRoute><Result /></ProtectedRoute>} />

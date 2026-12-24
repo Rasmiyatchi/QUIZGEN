@@ -255,6 +255,16 @@ describe('F5 — HTTP', () => {
     assert.deepEqual([none.status, none.json.code], [400, 'NO_WRONG_QUESTIONS']);
   });
 
+  test("taymer: qolgan vaqtni server aytadi (yangi va davom ettirilgan urinishda), chegarasiz testda yo'q", async () => {
+    const quiz = await make(A, 'Vaqtli', { timeLimitMinutes: 10 });
+    const near = (v: unknown) => assert.ok(typeof v === 'number' && v > 590 && v <= 600, String(v));
+    const made = (await A('POST', '/api/attempts', { quizId: quiz.id, mode: 'exam' })).json.attempt;
+    near(made.time_left_seconds);
+    near((await A('GET', `/api/attempts/active/${quiz.id}`)).json.attempt.time_left_seconds);
+    const free = await make(A, 'Vaqtsiz');
+    assert.equal((await A('POST', '/api/attempts', { quizId: free.id, mode: 'exam' })).json.attempt.time_left_seconds, null);
+  });
+
   test("o'rganish rejimida xato javob shu zahoti daftarga tushadi", async () => {
     const quiz = await make(A, 'Organish');
     const base = (await A('GET', '/api/me/dashboard')).json.mistakes;

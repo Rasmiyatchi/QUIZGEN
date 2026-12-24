@@ -1,678 +1,374 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
-import { triggerHaptic, setClosingConfirmation } from '../lib/telegram-tma';
-import { 
-  Loader2, ArrowRight, ArrowLeft, CheckCircle2, XCircle, X, Shuffle, 
-  Clock, Flag, LayoutGrid, Check, AlertTriangle
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, Flag, Shuffle } from 'lucide-react';
+import { ApiError, useApi } from '../lib/api';
+import { readProgress, useAttemptProgress } from '../lib/attempt-progress';
+import { setClosingConfirmation, triggerHaptic } from '../lib/telegram-tma';
 import { cn } from '../lib/utils';
+import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
+import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
+import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
+import { EmptyState } from '../components/ui/EmptyState';
+import { QuestionMap, type MapCell } from '../components/ui/QuestionMap';
+import { Ticket } from '../components/ui/Ticket';
 
 type Mode = 'study' | 'exam' | 'retry_wrong';
-
-interface Question {
-  question: string;
-  options: string[];
-}
-
-interface QuizData {
+interface Question { question: string; options: string[] }
+interface Feedback { isCorrect: boolean; correctAnswer: number; explanation?: string }
+interface Run {
+  id: string;
+  mode: Mode;
   title: string;
   questions: Question[];
+  /** Shu qurilma soati bo'yicha tugash vaqti, ms. null — vaqt chegarasi yo'q */
+  endsAt: number | null;
+  /** Vaqt hisobi shu paytdan (avval sarflangani ayirilgan) */
+  startedAt: number;
 }
+interface StartOptions { mode: Mode; shuffle?: boolean; restart?: boolean }
 
-interface Feedback {
-  isCorrect: boolean;
-  correctAnswer: number;
-  explanation?: string;
-}
+const MODES = ['exam', 'study', 'retry_wrong'];
+// Server har javobga umumiy gap qo'shadi, izoh sifatida faqat muallif yozgani ko'rsatiladi
+const PLAIN = new Set(["To'g'ri javob!", "Noto'g'ri javob."]);
 
-interface StartOptions {
-  mode: Mode;
-  shuffle?: boolean;
-  restart?: boolean;
-}
+const clock = (s: number) => {
+  const h = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(mm).padStart(2, '0')}` : mm}:${String(s % 60).padStart(2, '0')}`;
+};
+const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
+/** /quiz/:quizId — bitta test. /mistakes — barcha testlardagi yopilmagan xatolar birga (quizId yo'q). */
 export default function Quiz() {
   const { quizId } = useParams();
-  const [searchParams] = useSearchParams();
-  const urlMode = searchParams.get('mode');
-  const urlAttemptId = searchParams.get('attemptId');
-
+  const [params] = useSearchParams();
+  const urlMode = params.get('mode');
+  const urlAttempt = params.get('attemptId');
   const navigate = useNavigate();
-  const { authFetch } = useAuth();
+  const api = useApi();
   const toast = useToast();
-  
-  const [quiz, setQuiz] = useState<QuizData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [currentIndex, setCurrentIndex] = useState(0);
+
+  const [run, setRun] = useState<Run | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [at, setAt] = useState(0);
   const [answers, setAnswers] = useState<number[]>([]);
-  const [flagged, setFlagged] = useState<boolean[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [paywall, setPaywall] = useState(false);
-  
-  // Rejim: study (o'rganish) vs exam (imtihon) vs retry_wrong (xatolar)
-  const [mode, setMode] = useState<Mode>(
-    urlMode === 'study' ? 'study' : urlMode === 'retry_wrong' ? 'retry_wrong' : 'exam'
-  );
+  const [flags, setFlags] = useState<boolean[]>([]);
+  const [feedback, setFeedback] = useState<Record<number, Feedback>>({});
+  const [checking, setChecking] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  /** Javoblar bor paytda rejim almashtirish yoki aralashtirish tasdiqni kutadi */
+  const [pending, setPending] = useState<StartOptions | null>(null);
+  /** Oldingi safar "Yakunlash" bosilgan, internet yo'qligi uchun yuborilmagan */
+  const [resumeFinish, setResumeFinish] = useState(false);
 
-  // M5 — Server nazoratidagi faol urinish ID si
-  const [currentAttemptId, setCurrentAttemptId] = useState<string | null>(urlAttemptId || null);
-  // O'rganish rejimida savollar bo'yicha server tekshiruv natijasi
-  const [studyFeedback, setStudyFeedback] = useState<Record<number, Feedback>>({});
-  
-  // Taymer
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
-  const [timeSpent, setTimeSpent] = useState(0);
+  const live = useRef({ answers, flags, at, run });
+  live.current = { answers, flags, at, run };
+  const progress = useAttemptProgress({
+    attemptId: run?.id ?? null,
+    sync: run?.mode !== 'study',
+    snapshot: () => ({ answers: live.current.answers, flags: live.current.flags, at: live.current.at, seconds: live.current.run ? Math.max(0, Math.round((Date.now() - live.current.run.startedAt) / 1000)) : 0 }),
+    onFinished: (id) => { setClosingConfirmation(false); navigate(`/result/${id}`, { replace: true }); },
+    onError: (message) => toast.error(message),
+  });
+  const { touch, store } = progress;
 
-  // Modallar (TZ qoidasi 8: alert/confirm ishlatilmaydi)
-  const [showGridModal, setShowGridModal] = useState(false);
-  const [showConfirmFinish, setShowConfirmFinish] = useState(false);
-  // Javoblar bor paytda aralashtirish yoki rejim almashtirish so'ralsa, tasdiqni kutadi
-  const [pendingStart, setPendingStart] = useState<StartOptions | null>(null);
-  const [showTimeUpModal, setShowTimeUpModal] = useState(false);
+  /** Serverdan kelgan urinishni ekranga qo'yadi. Shu qurilmada yuborilmay qolgan javoblar ustidan qo'shiladi. */
+  const show = useCallback((attempt: any, questions: Question[], given: Record<number, Feedback> = {}) => {
+    const local = readProgress(attempt.id, questions.length);
+    const saved: (number | null)[] = attempt.answers_given || [];
+    setAnswers(questions.map((_, i) => (local?.dirty && local.answers[i] >= 0 ? local.answers[i] : saved[i] ?? -1)));
+    setFlags(questions.map((_, i) => Boolean(local?.flags?.[i])));
+    setAt(Math.min(Math.max(0, local?.at ?? 0), questions.length - 1));
+    setFeedback(given);
+    setNow(Date.now());
+    setRun({
+      id: attempt.id,
+      mode: attempt.mode || 'exam',
+      title: attempt.quiz_title || 'Test',
+      questions,
+      endsAt: typeof attempt.time_left_seconds === 'number' ? Date.now() + attempt.time_left_seconds * 1000 : null,
+      startedAt: Date.now() - (attempt.time_spent_seconds || 0) * 1000,
+    });
+    setResumeFinish(Boolean(local?.finishing));
+    if (local?.dirty && !local.finishing) touchAfterLoad.current = true;
+  }, []);
+  const touchAfterLoad = useRef(false);
+  useEffect(() => {
+    if (!run) return;
+    if (touchAfterLoad.current) { touchAfterLoad.current = false; touch(); }
+  }, [run, touch]);
+  useEffect(() => { if (resumeFinish) { setResumeFinish(false); finishNow(); } }, [resumeFinish]);
 
-  // Stale closure xatosini bartaraf qilish uchun ref'lar
-  const answersRef = useRef<number[]>([]);
-  answersRef.current = answers;
+  const create = useCallback((options: StartOptions) => api('POST', '/api/attempts', quizId ? { quizId, ...options } : { scope: 'mistakes', mode: 'retry_wrong' }), [api, quizId]);
 
-  const timeSpentRef = useRef<number>(0);
-  timeSpentRef.current = timeSpent;
+  const load = useCallback(async (alive: () => boolean) => {
+    setError(null);
+    setRun(null);
+    try {
+      // 1. Aniq urinish (masalan, natija sahifasidan "Xatolarni yechish")
+      if (urlAttempt) {
+        const d = await api('GET', `/api/attempts/${urlAttempt}`).catch((e: ApiError) => { if (e.offline) throw e; return null; });
+        if (!alive()) return;
+        if (d?.attempt && d.attempt.status !== 'in_progress') return navigate(`/result/${urlAttempt}`, { replace: true });
+        if (d?.quiz) return show(d.attempt, d.quiz.questions, d.feedback);
+      }
+      // 2. Tugallanmagan urinish davom etadi. Havoladagi rejim boshqa bo'lsa ham, javoblar bor urinish yo'qotilmaydi.
+      const requested = MODES.includes(urlMode || '') ? (urlMode as Mode) : null;
+      const active = await api('GET', `/api/attempts/active/${quizId || 'mistakes'}`);
+      if (!alive()) return;
+      if (active.expiredAttempt) return navigate(`/result/${active.expiredAttempt.id}`, { replace: true });
+      if (active.hasActive) {
+        const started = (active.attempt.answers_given || []).some((a: number | null) => typeof a === 'number' && a >= 0) || readProgress(active.attempt.id, active.questions.length)?.dirty;
+        if (started || (quizId && (!requested || requested === active.attempt.mode))) return show(active.attempt, active.questions, active.feedback);
+      }
+      // 3. Yangi urinish
+      const made = await create({ mode: requested || 'exam', restart: true });
+      if (alive()) show(made.attempt, made.questions);
+    } catch (e) {
+      if (alive()) setError(e as ApiError);
+    }
+  }, [api, create, navigate, quizId, show, urlAttempt, urlMode]);
+  useEffect(() => {
+    let on = true;
+    load(() => on);
+    return () => { on = false; };
+  }, [quizId, urlAttempt]);
 
   useEffect(() => {
     setClosingConfirmation(true);
-    return () => {
-      setClosingConfirmation(false);
-    };
+    return () => setClosingConfirmation(false);
   }, []);
 
-  /** Serverdan kelgan urinishni ekranga qo'yadi (yangi, davom ettirilgan yoki aralashtirilgan). */
-  const applyAttempt = (attempt: any, questions: Question[], feedback: Record<number, Feedback> = {}) => {
-    const saved: (number | null)[] = attempt.answers_given || [];
-    setCurrentAttemptId(attempt.id);
-    setMode(attempt.mode || 'exam');
-    setQuiz({ title: attempt.quiz_title || 'Test', questions });
-    setAnswers(questions.map((_, i) => saved[i] ?? -1));
-    setFlagged(new Array(questions.length).fill(false));
-    setStudyFeedback(feedback);
-    setCurrentIndex(0);
-    setTimeSpent(attempt.time_spent_seconds || 0);
-    setTimeLeft(attempt.deadline_at ? Math.max(0, Math.floor((new Date(attempt.deadline_at).getTime() - Date.now()) / 1000)) : null);
-  };
-
-  const requestNewAttempt = async (options: StartOptions) => {
-    const res = await authFetch('/api/attempts', { method: 'POST', body: JSON.stringify({ quizId, ...options }) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || "Testni boshlab bo'lmadi."), { paywall: Boolean(data.paywall) });
-    return data;
-  };
-
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      if (!quizId) return;
-      setLoading(true);
-      setError('');
-      setPaywall(false);
-      try {
-        // 1. Aniq urinish (masalan, natija sahifasidan "Faqat xatolar")
-        if (urlAttemptId) {
-          const res = await authFetch(`/api/attempts/${urlAttemptId}`);
-          const data = res.ok ? await res.json() : null;
-          if (cancelled) return;
-          if (data?.attempt && data.attempt.status !== 'in_progress') {
-            navigate(`/result/${urlAttemptId}`, { replace: true });
-            return;
-          }
-          if (data?.quiz) return applyAttempt(data.attempt, data.quiz.questions, data.feedback);
-        }
+    if (!run) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [run]);
 
-        // 2. Tugallanmagan urinish davom etadi. Havoladagi rejim boshqa bo'lsa ham, javoblar bor urinish yo'qotilmaydi.
-        const requested: Mode | null = urlMode === 'study' || urlMode === 'exam' || urlMode === 'retry_wrong' ? urlMode : null;
-        const activeRes = await authFetch(`/api/attempts/active/${quizId}`);
-        const active = activeRes.ok ? await activeRes.json() : null;
-        if (cancelled) return;
-        if (active?.hasActive) {
-          const hasAnswers = (active.attempt.answers_given || []).some((a: number | null) => typeof a === 'number' && a >= 0);
-          if (!requested || requested === active.attempt.mode || hasAnswers) return applyAttempt(active.attempt, active.questions, active.feedback);
-        }
+  const finishNow = () => { setConfirmFinish(false); progress.finish(); };
 
-        // 3. Yangi urinish
-        const created = await requestNewAttempt({ mode: requested || 'exam', restart: true });
-        if (!cancelled) applyAttempt(created.attempt, created.questions);
-      } catch (err: any) {
-        if (cancelled) return;
-        setError(err.message || 'Testni yuklashda xatolik yuz berdi.');
-        setPaywall(Boolean(err.paywall));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [quizId, urlAttemptId]);
+  const left = run?.endsAt == null ? null : Math.max(0, Math.ceil((run.endsAt - now) / 1000));
+  const timeUp = left === 0;
+  // Vaqt tugadi: javoblar kutib o'tirmasdan yuboriladi
+  useEffect(() => { if (timeUp) { setPending(null); finishNow(); } }, [timeUp]);
 
-  // Taymer hisobi — stale closure xatosi bartaraf etilgan
-  useEffect(() => {
-    if (loading || !quiz) return;
-    const interval = setInterval(() => {
-      setTimeSpent(prev => prev + 1);
-      setTimeLeft(prev => {
-        if (prev === null) return null;
-        if (prev <= 1) {
-          clearInterval(interval);
-          setShowTimeUpModal(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [loading, quiz]);
-
-  const handleSelectOption = async (optionIndex: number) => {
-    if (mode === 'study' && answers[currentIndex] !== -1) return;
-
-    const questionIndex = currentIndex;
-    const newAnswers = [...answers];
-    newAnswers[currentIndex] = optionIndex;
-    setAnswers(newAnswers);
-
-    // Telegram Haptic
-    triggerHaptic('selection');
-
-    // O'rganish rejimida serverdan darhol javob va tushuntirish tekshiruvi (Section 8.5)
-    if (mode === 'study' && currentAttemptId) {
-      try {
-        const res = await authFetch(`/api/attempts/${currentAttemptId}/answer`, {
-          method: 'POST',
-          body: JSON.stringify({ questionIndex, chosenOption: optionIndex })
-        });
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        triggerHaptic('notification', data.isCorrect ? 'success' : 'error');
-        setStudyFeedback(prev => ({
-          ...prev,
-          [questionIndex]: { isCorrect: data.isCorrect, correctAnswer: data.correctAnswer, explanation: data.explanation }
-        }));
-      } catch {
-        // Tekshirilmagan javob "xato" bo'lib ko'rinmasin: tanlov bekor bo'ladi, qayta bosish mumkin
-        setAnswers(prev => prev.map((a, i) => (i === questionIndex ? -1 : a)));
-        toast.error("Javob tekshirilmadi. Internetni tekshirib, qayta bosing.");
-      }
-      return; // server javobni shu so'rovda saqladi
-    }
-
-    // Serverga oraliq saqlash (batch/progress saqlash — Section 8.5)
-    if (currentAttemptId) {
-      authFetch(`/api/attempts/${currentAttemptId}/answers`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          answersGiven: newAnswers,
-          timeSpentSeconds: timeSpentRef.current
-        })
-      }).catch(() => {});
-    }
+  const total = run?.questions.length ?? 0;
+  const go = (index: number) => {
+    if (index < 0 || index >= total || index === at) return;
+    setAt(index);
+    window.setTimeout(store, 0);
+    // Uzun savolda sahifa pastda qolgan bo'lsa, yangi savol boshidan ko'rinsin
+    window.requestAnimationFrame(() => { if ((card.current?.getBoundingClientRect().top ?? 0) < 0) card.current?.scrollIntoView({ block: 'start' }); });
   };
+  const card = useRef<HTMLElement>(null);
 
-  const toggleFlagCurrent = () => {
-    const updated = [...flagged];
-    updated[currentIndex] = !updated[currentIndex];
-    setFlagged(updated);
-  };
-
-  const handleNext = () => {
-    if (quiz && currentIndex < quiz.questions.length - 1) {
-      setCurrentIndex(curr => curr + 1);
+  const pick = async (option: number) => {
+    if (!run || checking || progress.closing || timeUp || option >= run.questions[at].options.length) return;
+    const index = at;
+    if (run.mode !== 'study') {
+      if (answers[index] === option) return;
+      setAnswers((a) => a.map((v, i) => (i === index ? option : v)));
+      triggerHaptic('selection');
+      return touch();
     }
-  };
-
-  const handlePrev = () => {
-    if (currentIndex > 0) {
-      setCurrentIndex(curr => curr - 1);
-    }
-  };
-
-  // Aralashtirish va rejim almashtirish SERVERDA yangi urinish ochadi: ball va variantlar tartibi doim mos keladi.
-  const startNew = async (options: StartOptions) => {
-    setPendingStart(null);
+    if (answers[index] !== -1) return;
+    // O'rganish: javobni server tekshiradi va shu so'rovda saqlaydi
+    setChecking(true);
+    setAnswers((a) => a.map((v, i) => (i === index ? option : v)));
     try {
-      const d = await requestNewAttempt({ ...options, restart: true });
-      applyAttempt(d.attempt, d.questions);
-    } catch (err: any) {
-      toast.error(err.message);
-    }
-  };
-
-  const requestStart = (options: StartOptions) => {
-    if (answers.some(a => a !== -1)) setPendingStart(options);
-    else startNew(options);
-  };
-
-  // Testni serverga yuborish (S10: ball serverda hisoblanadi). Yuborilmasa, javoblar ekranda qoladi.
-  const submitQuizInternal = async () => {
-    if (!currentAttemptId || submitting) return;
-    setSubmitting(true);
-    try {
-      const res = await authFetch(`/api/attempts/${currentAttemptId}/finish`, {
-        method: 'POST',
-        body: JSON.stringify({ answersGiven: answersRef.current, timeSpentSeconds: timeSpentRef.current })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.attempt?.id) throw new Error(data.error);
-      setClosingConfirmation(false);
-      navigate(`/result/${data.attempt.id}`);
-    } catch (err: any) {
-      toast.error(err.message && !(err instanceof TypeError) ? err.message : "Natija yuborilmadi. Internetni tekshirib, qayta urinib ko'ring.");
+      const d = await api('POST', `/api/attempts/${run.id}/answer`, { questionIndex: index, chosenOption: option });
+      triggerHaptic('notification', d.isCorrect ? 'success' : 'error');
+      setFeedback((f) => ({ ...f, [index]: { isCorrect: d.isCorrect, correctAnswer: d.correctAnswer, explanation: d.explanation } }));
+    } catch (e: any) {
+      if (e.status === 409) return navigate(`/result/${run.id}`, { replace: true });
+      // Tekshirilmagan javob "xato" bo'lib ko'rinmasin: tanlov bekor bo'ladi, qayta bosish mumkin
+      setAnswers((a) => a.map((v, i) => (i === index ? -1 : v)));
+      toast.error(e.offline ? 'Internet uzildi, javob tekshirilmadi. Ulanish tiklangach qayta bosing.' : e.message);
     } finally {
-      setSubmitting(false);
+      setChecking(false);
     }
   };
+  const flag = () => { setFlags((f) => f.map((v, i) => (i === at ? !v : v))); window.setTimeout(store, 0); };
 
-  const handleSubmitClick = () => {
-    const unansweredCount = answers.filter(a => a === -1).length;
-    if (unansweredCount > 0) {
-      setShowConfirmFinish(true);
-    } else {
-      submitQuizInternal();
+  const begin = async (options: StartOptions) => {
+    setPending(null);
+    try {
+      const d = await create({ ...options, restart: true });
+      show(d.attempt, d.questions);
+    } catch (e: any) {
+      toast.error(e.message);
     }
   };
+  const done = useMemo(() => answers.filter((a) => a !== -1).length, [answers]);
+  const askStart = (options: StartOptions) => (done ? setPending(options) : begin(options));
+  const askFinish = () => (done < total ? setConfirmFinish(true) : finishNow());
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-link" />
-      </div>
-    );
-  }
-
-  if (error || !quiz) {
-    return (
-      <div className="text-center mt-12 bg-paper border p-8 rounded-card max-w-md mx-auto border-line">
-        <h2 className="text-xl font-bold text-red mb-2">{error || "Test topilmadi"}</h2>
-        {paywall && (
-          <button onClick={() => navigate('/pricing')} className="block mx-auto mb-3 min-h-11 px-5 rounded-xl bg-pen text-on-pen text-sm font-bold">Tariflarni ko'rish</button>
-        )}
-        <button onClick={() => navigate('/')} className="text-link font-bold hover:underline">Bosh sahifaga qaytish</button>
-      </div>
-    );
-  }
-
-  const currentQuestion = quiz.questions[currentIndex];
-  const isLastQuestion = currentIndex === quiz.questions.length - 1;
-  const answeredCount = answers.filter(a => a !== -1).length;
-  const flaggedCount = flagged.filter(Boolean).length;
-  const progressPercent = Math.round(((currentIndex + 1) / quiz.questions.length) * 100);
-
-  const formatTimer = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  // Klaviatura. Tugma joylashuvi bo'yicha (e.code): kirill harfli klaviaturada ham ishlaydi.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    if (!run || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || document.querySelector('dialog[open]')) return;
+    const letter = /^Key([A-E])$/.exec(e.code)?.[1];
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+    if (letter) pick(letter.charCodeAt(0) - 65);
+    else if (digit) pick(Number(digit) - 1);
+    else if (e.code === 'KeyF') flag();
+    else if (e.key === 'ArrowRight') go(at + 1);
+    else if (e.key === 'ArrowLeft') go(at - 1);
+    else return;
+    e.preventDefault();
   };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (!e.repeat || e.key.startsWith('Arrow')) keys.current(e); };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
+  // Uzun xaritada joriy savol doim ko'rinib tursin (sahifa siljimaydi)
+  const map = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = map.current;
+    const cell = box?.querySelector<HTMLElement>('[aria-current]');
+    if (!box || !cell || box.scrollHeight <= box.clientHeight) return;
+    const [b, c] = [box.getBoundingClientRect(), cell.getBoundingClientRect()];
+    if (c.top < b.top + 8 || c.bottom > b.bottom - 8) box.scrollTop += c.top - b.top - (box.clientHeight - c.height) / 2;
+  }, [at, run]);
+
+  if (error) return <Problem error={error} mixed={!quizId} onRetry={() => load(() => true)} />;
+  if (!run) return <PageLoading />;
+
+  const { mode, questions } = run;
+  const study = mode === 'study';
+  const current = questions[at];
+  const mine = answers[at];
+  const shown = study ? feedback[at] : undefined;
+  const cells: MapCell[] = answers.map((a, i) => ({ flagged: flags[i], state: a === -1 ? 'empty' : study && feedback[i] ? (feedback[i].isCorrect ? 'correct' : 'wrong') : 'answered' }));
+  const last = at === total - 1;
+  const spent = Math.max(0, Math.floor((now - run.startedAt) / 1000));
+
+  const stateOf = (k: number): AnswerState => {
+    if (shown) return k === shown.correctAnswer ? 'correct' : k === mine ? 'wrong' : 'idle';
+    return k === mine ? 'selected' : 'idle';
+  };
+  const hint = shown
+    ? shown.isCorrect ? "To'g'ri." : `Xato. To'g'ri javob: ${current.options[shown.correctAnswer]}. Savol «Xatolarim»ga tushdi.`
+    : study ? (mine === -1 ? 'Javobni tanlang, natija darhol chiqadi.' : 'Tekshirilmoqda…')
+    : mine === -1 ? "To'g'ri javoblar yakunda ochiladi." : "Yakunlaguncha javobni almashtirsangiz bo'ladi.";
+  const note = shown?.explanation && !PLAIN.has(shown.explanation) ? shown.explanation : null;
 
   return (
-    <div className="max-w-3xl mx-auto w-full h-full flex flex-col pt-3 pb-[90px] md:pb-12 px-4">
-      
-      {/* 1. Yuqori Navigatsiya Qatori */}
-      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-        <button 
-          onClick={() => navigate('/')}
-          className="flex items-center gap-1.5 text-ink-3 hover:text-ink transition-colors bg-paper hover:bg-pen-soft px-3.5 py-1.5 rounded-full text-sm font-bold border border-line min-h-11"
-        >
-          <X className="w-3.5 h-3.5" /> Chiqish
-        </button>
+    <div className="flex min-h-app flex-col bg-desk bg-grid-paper pb-safe">
+      <header className="border-b border-line bg-paper pt-safe">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-[clamp(16px,3vw,44px)] py-3.5">
+          <Link to="/" className="flex min-h-11 max-w-full min-w-0 items-center gap-2 font-bold text-link sm:max-w-[34%]" title={run.title}>
+            <ChevronLeft className="size-5 shrink-0" strokeWidth={2.4} aria-hidden="true" /><span className="truncate">{run.title}</span>
+          </Link>
+          {mode === 'retry_wrong'
+            ? <span className="rounded-btn bg-red-soft px-4 py-2.5 font-bold text-red">Xatolar ustida ishlash</span>
+            : (
+              <div role="group" aria-label="Rejim" className="flex gap-1 rounded-btn bg-pen-soft p-1">
+                {(['exam', 'study'] as const).map((m) => (
+                  <button key={m} type="button" aria-pressed={mode === m} onClick={() => mode !== m && askStart({ mode: m })} className={cn('min-h-11 rounded-[11px] px-5 font-bold transition-colors', mode === m ? 'bg-block text-on-block' : 'text-ink-2 hover:text-ink')}>
+                    {m === 'exam' ? 'Imtihon' : "O'rganish"}
+                  </button>
+                ))}
+              </div>
+            )}
+          <div className="flex items-center gap-5">
+            {!study && (
+              <span role="timer" aria-label={left === null ? 'Sarflangan vaqt' : 'Qolgan vaqt'} className={cn('font-mono text-[22px] font-bold', left !== null && left <= 60 && 'text-red')}>{clock(left ?? spent)}</span>
+            )}
+            <Button variant="outline" size="sm" className="min-h-11.5 rounded-xl border-ink px-5" onClick={askFinish}>Yakunlash</Button>
+          </div>
+        </div>
+      </header>
 
-        <div className="flex items-center gap-2">
-          {timeLeft !== null && (
-            <div className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border",
-              timeLeft <= 120 
-                ? "bg-red-soft text-red border-red-line/40 animate-pulse" 
-                : "bg-pen-soft text-link border-pen/30"
-            )}>
-              <Clock className="w-3.5 h-3.5" />
-              <span>{formatTimer(timeLeft)}</span>
+      {progress.state !== 'ok' && (
+        <p role="status" className="border-b border-marker bg-marker-soft px-[clamp(16px,3vw,44px)] py-3 font-semibold">
+          {progress.state === 'offline'
+            ? 'Internet uzildi. Javoblaringiz saqlangan, ulanishi bilan yuboramiz.'
+            : <>Kirish muddati tugadi. Javoblaringiz shu qurilmada saqlangan. <Link to={`/login?next=${encodeURIComponent(location.pathname)}`} className="text-link underline">Qayta kiring</Link></>}
+        </p>
+      )}
+
+      <div className="mx-auto flex w-full max-w-[1240px] grow flex-wrap content-start items-start gap-x-15 gap-y-8 px-[clamp(16px,3vw,44px)] pt-11 pb-10 lg:content-center">
+        <aside aria-label="Savollar" className="order-2 w-full max-w-[340px] lg:order-none lg:max-w-[300px] lg:flex-[1_1_250px]">
+          <div className="flex items-baseline justify-between"><h2 className="text-lg font-extrabold">Savollar</h2><span className="font-mono font-bold">{done} / {total}</span></div>
+          <div ref={map} className="-mx-2 mt-1.5 max-h-[min(420px,60vh)] overflow-y-auto p-2">
+            <QuestionMap cells={cells} current={at} onSelect={go} className="grid-cols-4 gap-2" />
+          </div>
+          <div className="mt-4 border-t-2 border-dashed border-ink/25 pt-4 text-[15px] leading-[1.9] text-ink-2">
+            <div className="pointer-coarse:hidden">
+              <div>Javob: <kbd className="font-mono font-bold">A B C D</kbd></div>
+              <div>Keyingi yoki oldingi: <kbd className="font-mono font-bold">→ ←</kbd></div>
+              <div>Belgilab qo'yish: <kbd className="font-mono font-bold">F</kbd></div>
             </div>
-          )}
-
-          {/* Rejim */}
-          <div className="bg-paper border border-line p-0.5 rounded-full flex text-sm font-bold">
-            <button 
-              onClick={() => mode !== 'study' && requestStart({ mode: 'study' })}
-              className={cn("px-2.5 py-1 rounded-full transition-colors min-h-11", mode === 'study' ? "bg-pen text-on-pen" : "text-ink-3")}
-            >
-              O'rganish
-            </button>
-            <button 
-              onClick={() => mode !== 'exam' && requestStart({ mode: 'exam' })}
-              className={cn("px-2.5 py-1 rounded-full transition-colors min-h-11", mode === 'exam' ? "bg-pen text-on-pen" : "text-ink-3")}
-            >
-              Imtihon
-            </button>
+            {quizId && mode !== 'retry_wrong' && (
+              <button type="button" onClick={() => askStart({ mode, shuffle: true })} className="mt-1 flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />Savollarni aralashtirish</button>
+            )}
           </div>
+        </aside>
 
-          <button 
-            onClick={() => setShowGridModal(true)}
-            className="flex items-center gap-1.5 bg-paper hover:bg-pen-soft border border-line px-3 py-1.5 rounded-full text-sm font-bold text-ink-2 min-h-11"
-            title="Savollar xaritasi"
-          >
-            <LayoutGrid className="w-3.5 h-3.5 text-link" />
-            <span className="hidden sm:inline">Xarita</span>
-          </button>
-
-          <button 
-            onClick={() => requestStart({ mode, shuffle: true })}
-            className="p-1.5 rounded-full bg-paper hover:bg-pen-soft border border-line text-ink-3 hover:text-ink"
-            title="Savollarni aralashtirish"
-          >
-            <Shuffle className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Progress Bar */}
-      <div className="mb-3">
-        <div className="h-1.5 w-full bg-line rounded-full overflow-hidden">
-          <div 
-            className="h-full bg-pen rounded-full transition-[width] relative" 
-            style={{ width: `${progressPercent}%` }}
-          ></div>
-        </div>
-      </div>
-
-      {/* 2. Asosiy Test Kartasi */}
-      <div className="bg-paper border rounded-card flex flex-col flex-1 overflow-hidden mb-4 min-h-[460px] relative border-line">
-        
-        {/* Header */}
-        <div className="p-5 md:p-6 border-b border-line flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <span className="text-sm font-bold text-link block mb-1">
-              SAVOL {currentIndex + 1} / {quiz.questions.length}
-            </span>
-            <h3 className="text-sm md:text-base font-bold text-ink truncate">{quiz.title}</h3>
-          </div>
-
-          <button
-            onClick={toggleFlagCurrent}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-colors shrink-0 border min-h-11",
-              flagged[currentIndex]
-                ? "bg-marker-soft text-ink border-marker"
-                : "bg-paper text-ink-3 border-line hover:text-ink"
+        <section ref={card} aria-label={`${at + 1}-savol, jami ${total} ta`} className="w-full min-w-0 scroll-mt-4 lg:w-auto lg:flex-[3_1_520px]">
+          <Ticket
+            title={`${at + 1}-savol`}
+            aside={(
+              <button type="button" aria-pressed={flags[at]} onClick={flag} className="flex min-h-11 items-center gap-2 px-1 font-sans font-bold">
+                <Flag className={cn('size-4.5', flags[at] && 'fill-current')} strokeWidth={2.3} aria-hidden="true" />{flags[at] ? 'Belgilandi' : 'Belgilash'}
+              </button>
             )}
           >
-            <Flag className={cn("w-3.5 h-3.5", flagged[currentIndex] && "fill-marker text-ink")} />
-            <span className="hidden sm:inline">{flagged[currentIndex] ? "Belgilandi" : "Belgilash"}</span>
-          </button>
-        </div>
-        
-        {/* Savol va Variantlar */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-8 no-scrollbar">
-          <h2 className="text-base md:text-xl font-bold mb-6 text-ink leading-relaxed">
-            {currentQuestion.question}
-          </h2>
-          
-          <div className="grid grid-cols-1 gap-3">
-            {currentQuestion.options.map((option, idx) => {
-              const isSelected = answers[currentIndex] === idx;
-              const feedback = studyFeedback[currentIndex];
-              const revealed = mode === 'study' && Boolean(feedback);
-              const isCorrect = revealed && feedback.correctAnswer === idx;
-
-              let cardStyle = "border-line bg-paper hover:border-pen hover:bg-pen-soft";
-              let letterStyle = "bg-paper text-ink-2 border-line group-hover:border-pen group-hover:text-link";
-              let textStyle = "text-ink-2 group-hover:text-ink";
-
-              if (revealed) {
-                  if (isCorrect) {
-                    cardStyle = "border-green-line bg-green-soft text-green";
-                    letterStyle = "bg-green-solid text-on-pen border-green-line";
-                    textStyle = "text-green font-extrabold";
-                  } else if (isSelected) {
-                    cardStyle = "border-red-line bg-red-soft text-red";
-                    letterStyle = "bg-red-solid text-on-pen border-red-line";
-                    textStyle = "text-red font-extrabold";
-                  } else {
-                    cardStyle = "border-line bg-paper";
-                    letterStyle = "bg-paper text-ink-3 border-line";
-                    textStyle = "text-ink-3";
-                  }
-              } else if (isSelected) {
-                cardStyle = "border-pen bg-pen-soft text-ink ring-1 ring-pen";
-                letterStyle = "bg-pen text-on-pen border-pen";
-                textStyle = "text-ink font-extrabold";
-              }
-
-              return (
-                <button
-                  key={idx}
-                  onClick={() => handleSelectOption(idx)}
-                  className={cn(
-                    "w-full text-left p-4 text-sm md:text-base rounded-btn border-2 transition-colors flex items-center justify-between group",
-                    cardStyle
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                     <span className={cn(
-                       "w-8 h-8 rounded-xl flex items-center justify-center text-sm font-bold transition-colors border shrink-0",
-                       letterStyle
-                     )}>
-                       {String.fromCharCode(65 + idx)}
-                     </span>
-                     <span className={cn("font-medium leading-relaxed", textStyle)}>
-                       {option}
-                     </span>
-                  </div>
-                  
-                  {isCorrect && (
-                     <CheckCircle2 className="w-5 h-5 text-green shrink-0 ml-2" />
-                  )}
-                  {revealed && isSelected && !isCorrect && (
-                     <XCircle className="w-5 h-5 text-red shrink-0 ml-2" />
-                  )}
-                  {!revealed && isSelected && (
-                     <Check className="w-5 h-5 text-link shrink-0 ml-2" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* O'rganish rejimida tushuntirish va izoh (Section 8.5) */}
-          {mode === 'study' && answers[currentIndex] !== -1 && studyFeedback[currentIndex]?.explanation && (
-            <div className="mt-5 p-4 rounded-btn bg-pen-soft border border-pen/30 text-sm text-link leading-relaxed">
-              <strong className="text-link font-bold block mb-1">Tushuntirish</strong>
-              {studyFeedback[currentIndex].explanation}
+            <h1 className={cn('min-h-[2.5em] leading-tight font-bold tracking-[-0.015em] break-words whitespace-pre-wrap', current.question.length > 180 ? 'text-xl sm:text-2xl' : 'text-[clamp(24px,2.4vw,34px)] text-balance')}>{current.question}</h1>
+            <div className="mt-7 grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-3">
+              {current.options.map((o, k) => (
+                <AnswerOption key={`${at}-${k}`} letter={String.fromCharCode(65 + k)} state={stateOf(k)} pressed={k === mine} onSelect={shown ? undefined : () => pick(k)}>{o}</AnswerOption>
+              ))}
             </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-4 md:p-5 border-t border-line bg-paper flex justify-between items-center gap-2">
-          <button
-            onClick={handlePrev}
-            disabled={currentIndex === 0}
-            className="flex items-center justify-center gap-1.5 px-4 md:px-5 py-3 border border-line rounded-xl text-sm font-bold text-ink-2 bg-paper hover:bg-pen-soft disabled:opacity-30 disabled:pointer-events-none min-h-11"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Oldingisi</span>
-          </button>
-
-          <span className="text-sm font-bold text-ink-3">
-            {answeredCount} / {quiz.questions.length} javob berildi
-          </span>
-          
-          {!isLastQuestion ? (
-            <button
-              onClick={handleNext}
-              className="flex items-center justify-center gap-1.5 px-5 md:px-6 py-3 bg-pen text-on-pen rounded-xl font-bold text-sm hover:bg-pen/90 transition-colors min-h-11"
-            >
-              Keyingisi <ArrowRight className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              onClick={handleSubmitClick}
-              disabled={submitting}
-              className="flex items-center justify-center gap-2 px-6 py-3 bg-pen text-on-pen rounded-xl font-bold text-sm transition-colors min-h-11"
-            >
-              {submitting ? 'Yakunlanmoqda...' : 'Yakunlash'}
-            </button>
-          )}
-        </div>
+            <div aria-live="polite" className="mt-7 min-h-6.5 text-[17px] text-ink-2">
+              <p>{hint}</p>
+              {note && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink">{note}</p>}
+            </div>
+          </Ticket>
+          <div className="mt-6.5 flex justify-between gap-3.5">
+            <Button variant="outline" onClick={() => go(at - 1)} disabled={at === 0}>Oldingi</Button>
+            <Button className="px-8.5" onClick={() => (last ? askFinish() : go(at + 1))}>{last ? 'Yakunlash' : 'Keyingi'}</Button>
+          </div>
+        </section>
       </div>
 
-      {/* Savollar Xaritasi Modali */}
-      {showGridModal && (
-        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
-          <div className="bg-paper border rounded-card p-6 max-w-lg w-full max-h-[85vh] flex flex-col border-line">
-            <div className="flex items-center justify-between pb-4 border-b border-line mb-4">
-              <div>
-                <h3 className="font-extrabold text-ink text-base">Savollar xaritasi</h3>
-                <p className="text-sm text-ink-3">Istalgan savolga bitta bosishda sakrang</p>
-              </div>
-              <button 
-                onClick={() => setShowGridModal(false)}
-                className="p-2 rounded-full hover:bg-pen-soft text-ink-3"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3 text-sm font-bold text-ink-3 mb-4 flex-wrap">
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-pen"></span> Javob berilgan ({answeredCount})
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-marker"></span> Belgilangan ({flaggedCount})
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-line"></span> Qoldirilgan ({quiz.questions.length - answeredCount})
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto grid grid-cols-5 sm:grid-cols-6 gap-2 p-1 no-scrollbar">
-              {quiz.questions.map((_, idx) => {
-                const isAns = answers[idx] !== -1;
-                const isFlg = flagged[idx];
-                const isCurr = currentIndex === idx;
-
-                let bg = "bg-paper text-ink-3 hover:bg-pen-soft border-line";
-                if (isAns) bg = "bg-pen text-on-pen border-pen";
-                if (isFlg) bg = "bg-marker text-on-marker border-marker font-extrabold";
-                if (isCurr) bg += " ring-2 ring-ink ring-offset-2 ring-offset-paper";
-
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => {
-                      setCurrentIndex(idx);
-                      setShowGridModal(false);
-                    }}
-                    className={cn(
-                      "h-11 rounded-xl text-sm font-bold flex items-center justify-center border transition-colors",
-                      bg
-                    )}
-                  >
-                    {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="pt-4 border-t border-line mt-4">
-              <button
-                onClick={() => {
-                  setShowGridModal(false);
-                  handleSubmitClick();
-                }}
-                className="w-full py-3.5 bg-pen hover:opacity-90 text-on-pen rounded-xl text-sm font-bold"
-              >
-                Testni Yakunlash
-              </button>
-            </div>
-          </div>
-        </div>
+      {confirmFinish && (
+        <Dialog
+          title="Testni yakunlaysizmi?"
+          onClose={() => setConfirmFinish(false)}
+          actions={<><Button variant="outline" size="sm" onClick={() => setConfirmFinish(false)}>Davom etish</Button><Button size="sm" onClick={finishNow}>Yakunlash</Button></>}
+        >
+          {total - done} ta savolga javob bermadingiz. Ular natijada javobsiz bo'lib hisoblanadi.
+        </Dialog>
       )}
-
-      {/* Yangi urinish tasdig'i: aralashtirish yoki rejim almashtirish */}
-      {pendingStart && (
-        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4" role="dialog" aria-modal="true">
-          <div className="rounded-card bg-paper p-6 max-w-sm w-full border border-line text-center">
-            <h3 className="font-extrabold text-ink text-lg mb-1">Yangi urinish boshlaysizmi?</h3>
-            <p className="text-sm text-ink-3 leading-relaxed mb-6">
-              {pendingStart.shuffle ? 'Savol va variantlar aralashadi.' : `Rejim "${pendingStart.mode === 'study' ? "O'rganish" : 'Imtihon'}"ga o'tadi.`} Bu urinishdagi javoblaringiz o'chadi.
-            </p>
-            <div className="flex gap-2.5">
-              <button onClick={() => setPendingStart(null)} className="flex-1 min-h-11 bg-paper border border-line rounded-xl text-sm font-bold text-ink-2">
-                Bekor qilish
-              </button>
-              <button onClick={() => startNew(pendingStart)} className="flex-1 min-h-11 bg-pen text-on-pen rounded-xl text-sm font-bold">
-                Yangi urinish
-              </button>
-            </div>
-          </div>
-        </div>
+      {pending && (
+        <Dialog
+          title="Boshidan boshlaysizmi?"
+          onClose={() => setPending(null)}
+          actions={<><Button variant="outline" size="sm" onClick={() => setPending(null)}>Bekor qilish</Button><Button size="sm" onClick={() => begin(pending)}>Boshidan boshlash</Button></>}
+        >
+          {pending.shuffle ? 'Savol va variantlar aralashadi.' : `${pending.mode === 'study' ? "O'rganish" : 'Imtihon'} rejimiga o'tasiz.`} Bu urinishdagi {done} ta javob o'chadi.
+        </Dialog>
       )}
-
-      {/* Vaqt Tugadi Modali (Rule 8: No alert) */}
-      {showTimeUpModal && (
-        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
-          <div className="bg-paper border rounded-card p-7 max-w-sm w-full border-red-line/40 text-center">
-            <div className="w-16 h-16 rounded-card bg-red-soft border-2 border-red-line/40 text-red flex items-center justify-center mx-auto mb-4 animate-pulse">
-              <Clock className="w-8 h-8" />
-            </div>
-            <h3 className="font-extrabold text-ink text-xl mb-2">Vaqt tugadi!</h3>
-            <p className="text-sm text-ink-2 leading-relaxed mb-6">
-              Imtihon vaqti yakunlandi. Javoblaringiz hisoblanmoqda va test avtomatik ravishda yakunlanadi.
-            </p>
-            <button 
-              onClick={() => {
-                setShowTimeUpModal(false);
-                submitQuizInternal();
-              }}
-              className="w-full py-3.5 bg-pen text-on-pen rounded-xl text-sm font-bold"
-            >
-              Natijani ko'rish
-            </button>
-          </div>
-        </div>
+      {progress.closing && (
+        <Dialog title={timeUp ? 'Vaqt tugadi' : progress.closing === 'waiting' ? 'Internet uzildi' : 'Natija hisoblanyapti'}>
+          <p role="status">{progress.closing === 'waiting' ? 'Javoblaringiz saqlangan, ulanishi bilan yuboramiz. Sahifani yopmang.' : 'Javoblaringiz yuborilyapti.'}</p>
+        </Dialog>
       )}
-
-      {/* Yakunlash tasdig'i */}
-      {showConfirmFinish && (
-        <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4">
-          <div className="bg-paper border rounded-card p-6 max-w-sm w-full border-line text-center">
-            <div className="w-14 h-14 rounded-card bg-marker-soft border border-marker text-ink flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle className="w-7 h-7" />
-            </div>
-            <h3 className="font-extrabold text-ink text-lg mb-1">Testni yakunlaysizmi?</h3>
-            <p className="text-sm text-ink-3 leading-relaxed mb-6">
-              Siz hali <strong className="text-ink font-bold">{quiz.questions.length - answeredCount} ta</strong> savolga javob bermadingiz. Shunda ham yakunlamoqchimisiz?
-            </p>
-            <div className="flex gap-2.5">
-              <button 
-                onClick={() => setShowConfirmFinish(false)}
-                className="flex-1 py-3 bg-paper hover:bg-pen-soft border border-line rounded-xl text-sm font-bold text-ink-2"
-              >
-                Davom etish
-              </button>
-              <button 
-                onClick={() => {
-                  setShowConfirmFinish(false);
-                  submitQuizInternal();
-                }}
-                className="flex-1 py-3 bg-pen hover:opacity-90 text-on-pen rounded-xl text-sm font-bold"
-              >
-                Ha, yakunlash
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
+}
+
+function Problem({ error, mixed, onRetry }: { error: ApiError; mixed: boolean; onRetry: () => void }) {
+  const state = error.offline ? <EmptyState title={error.message} action={<Button onClick={onRetry}>Qayta urinish</Button>} />
+    : error.paywall ? <EmptyState title="Xatolarni alohida yechish pullik tarifda ochiladi." action={<Button to="/pricing">Tariflarni ko'rish</Button>}>Testning o'zini bepul qayta yechsangiz ham bo'ladi.</EmptyState>
+    : error.code === 'NO_WRONG_QUESTIONS' ? <EmptyState title="Takrorlanadigan xato qolmadi." action={<Button to={mixed ? '/library' : '/'}>Yangi test yechish</Button>} />
+    : <EmptyState title={error.status === 404 ? 'Bu test topilmadi.' : error.message} action={<Button to="/">Daftarimga qaytish</Button>} />;
+  return <div className="mx-auto max-w-[640px] px-4 py-16">{state}</div>;
 }

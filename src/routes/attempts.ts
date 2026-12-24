@@ -77,9 +77,14 @@ export function gradeAnswers(quiz: QuizRecord, order: QuestionOrder | undefined,
 }
 
 /** question_order klientga chiqmaydi: perm asl variant tartibini, ko'p fayllarda esa u to'g'ri javobni oshkor qiladi. */
-export function publicAttempt(attempt: AttemptRecord): Omit<AttemptRecord, 'question_order'> {
+export function publicAttempt(attempt: AttemptRecord): Omit<AttemptRecord, 'question_order'> & { time_left_seconds: number | null } {
   const { question_order: _hidden, ...rest } = attempt;
-  return rest;
+  return { ...rest, time_left_seconds: timeLeft(attempt) };
+}
+
+/** Qolgan vaqt server soati bo'yicha: telefon soati noto'g'ri bo'lsa ham taymer to'g'ri yuradi. null — chegara yo'q */
+function timeLeft({ deadline_at }: AttemptRecord): number | null {
+  return deadline_at ? Math.max(0, Math.round((new Date(deadline_at).getTime() - Date.now()) / 1000)) : null;
 }
 
 /** O'rganish rejimida javob berilgan savollar natijasi (sahifa yangilansa ham ko'rinib turishi uchun). */
@@ -308,6 +313,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           status: attempt.status,
           started_at: attempt.started_at,
           deadline_at: attempt.deadline_at,
+          time_left_seconds: timeLeft(attempt),
           total: attempt.total,
           time_limit_minutes: quiz.time_limit_minutes || 0,
           quiz_title: title,
