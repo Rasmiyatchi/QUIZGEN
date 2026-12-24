@@ -1,519 +1,196 @@
-import React, { useState, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Upload } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useMaxUploadMb } from '../lib/upload-limit';
-import AddToLibrary from '../components/AddToLibrary';
-import { mergeDraft } from '../../shared/draft';
-import { 
-  UploadCloud, Loader2, FileCheck2, XCircle, ArrowRight, FileText, 
-  Layers, BookOpen, ArrowLeft, Info, Sparkles, Cpu, Send, Edit3, 
-  PlayCircle, Clock, Flame, Zap, Award, CheckCircle2, ShieldCheck 
-} from 'lucide-react';
+import { ApiError, useApi } from '../lib/api';
 import { cn } from '../lib/utils';
+import FileDrop, { type FileDropHandle } from '../components/FileDrop';
+import FormatGuide from '../components/FormatGuide';
+import PageLoading from '../components/PageLoading';
+import Sidebar from '../components/Sidebar';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
+import { TicketStub } from '../components/ui/TicketStub';
 
-type ViewMode = 'menu' | 'upload' | 'guide';
+interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; mistakes: number }
+/** GET /api/me/dashboard */
+interface Dashboard {
+  active: { attemptId: string; quizId: string | null; title: string; ticket: number | null; done: number; total: number; next: number } | null;
+  quizzes: Row[];
+  quizCount: number;
+  streak: number;
+  mistakes: number;
+}
 
+const ticketNo = (n: number | null) => (n ? String(n).padStart(2, '0') : '—');
+/** Natija rangi: 70 foizdan boshlab "yaxshi" */
+const GOOD = 70;
+/** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
+const SHOWN = 8;
+
+/** / — kirgan foydalanuvchining kabineti. Sessiya taqvimi F8 da qo'shiladi. */
 export default function Home() {
-  const { user, authFetch } = useAuth();
-  const [view, setView] = useState<ViewMode>('menu');
-  const [file, setFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [dragActive, setDragActive] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [showInvalid, setShowInvalid] = useState(false);
-  const [generatedQuizId, setGeneratedQuizId] = useState<string | null>(null);
-  const [generatedQuizMeta, setGeneratedQuizMeta] = useState<any>(null);
+  const api = useApi();
+  const { user, subscription } = useAuth();
+  const drop = useRef<FileDropHandle>(null);
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  // Tahlil qilingan, lekin hali saqlanmagan fayl: qayta urinishda AI limiti ikkinchi marta sarflanmaydi
-  const parsedRef = useRef<{ file: File; data: any } | null>(null);
-  const maxMb = useMaxUploadMb();
-  const navigate = useNavigate();
+  const load = useCallback(async () => {
+    setError(null);
+    try { setData(await api('GET', '/api/me/dashboard')); } catch (e) { setError(e as ApiError); }
+  }, [api]);
+  useEffect(() => { load(); }, [load]);
 
-  const handleDrag = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.type === "dragenter" || e.type === "dragover") {
-      setDragActive(true);
-    } else if (e.type === "dragleave") {
-      setDragActive(false);
-    }
-  };
+  const fresh = data?.quizCount === 0 && !data.active && data.mistakes === 0;
+  const plan = data && [
+    data.mistakes > 0 && `${data.mistakes} ta xato takrorlashni kutyapti.`,
+    data.streak > 1 && `${data.streak} kundan beri har kuni yechyapsiz.`,
+  ].filter(Boolean).join(' ');
 
-  const handleFileSelection = (selectedFile: File) => {
-    if (isValidFile(selectedFile)) {
-      setFile(selectedFile);
-      setError('');
-      setShowInvalid(false);
-    } else {
-      setFile(null);
-      setShowInvalid(true);
-      setTimeout(() => setShowInvalid(false), 3000);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileSelection(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      handleFileSelection(e.target.files[0]);
-    }
-  };
-
-  const isValidFile = (file: File) => {
-    if (maxMb && file.size > maxMb * 1024 * 1024) {
-       setError(`Fayl ${maxMb} MB dan katta. Kichikroq fayl tanlang.`);
-       return false;
-    }
-    const name = file.name.toLowerCase();
-    return name.endsWith('.pdf') || name.endsWith('.docx') || name.endsWith('.txt');
-  };
-
-  const generateQuiz = async () => {
-    if (!file || !user) return;
-    setLoading(true);
-    setError('');
-    setUploadProgress(0);
-
-    const progressInterval = setInterval(() => {
-      setUploadProgress(prev => {
-        if (prev >= 90) return prev;
-        return prev + Math.random() * 20;
-      });
-    }, 180);
-
-    try {
-      let data = parsedRef.current?.file === file ? parsedRef.current.data : null;
-      if (!data) {
-        const formData = new FormData();
-        formData.append('file', file);
-        const response = await authFetch('/api/generate-quiz', { method: 'POST', body: formData });
-        data = await response.json().catch(() => ({ error: "Faylni o'qib bo'lmadi. Boshqa fayl tanlang." }));
-        if (!response.ok) throw new Error(data.error || "Test yaratishda xatolik yuz berdi");
-        // Javobi noaniq savollar ham saqlanadi, egasi keyin belgilaydi
-        data.questions = mergeDraft(data.questions || [], data.review);
-        if (data.questions.length === 0) throw new Error("Hujjatdan test savollari topilmadi.");
-        parsedRef.current = { file, data };
-      }
-
-      // Test raqamini server beradi. Saqlanmasa, "tayyor" deb ko'rsatilmaydi.
-      const saveRes = await authFetch('/api/quizzes', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: file.name.replace(/\.[^/.]+$/, ""),
-          sourceType: data.source || 'hemis',
-          questions: data.questions,
-          timeLimitMinutes: 0
-        })
-      });
-      const saved = await saveRes.json().catch(() => ({}));
-      if (!saveRes.ok || !saved.quiz?.id) throw new Error(saved.error || "Test saqlanmadi. Qayta urinib ko'ring.");
-      parsedRef.current = null;
-
-      clearInterval(progressInterval);
-      setUploadProgress(100);
-      await new Promise(r => setTimeout(r, 300)); 
-
-      setGeneratedQuizId(saved.quiz.id);
-      setGeneratedQuizMeta({ title: saved.quiz.title, source: data.source, total: saved.quiz.total_questions, notice: data.notice, review: saved.quiz.review_count || 0, visibility: saved.quiz.visibility });
-
-    } catch (err: any) {
-      clearInterval(progressInterval);
-      setUploadProgress(0);
-      console.error(err);
-      setError(err.message || 'Kutilmagan xatolik yuz berdi');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // 1. Fayl yuklash oynasi
-  if (view === 'upload') {
-    return (
-      <div className="max-w-2xl mx-auto w-full pt-6 pb-24 px-4">
-        <button 
-          onClick={() => {
-            setView('menu');
-            setGeneratedQuizId(null);
-            setFile(null);
-          }}
-          className="flex items-center gap-2 text-ink-3 hover:text-ink mb-6 font-bold text-sm transition-colors group bg-paper border border-line px-4 py-2 rounded-full w-fit min-h-11"
-        >
-          <ArrowLeft className="w-4 h-4 transition-transform" />
-          <span>Orqaga qaytish</span>
-        </button>
-
-        {generatedQuizId && generatedQuizMeta ? (
-          <div className="bg-paper border border-line rounded-card p-8 md:p-10 text-center relative overflow-hidden">
-            <div className="w-20 h-20 bg-green-soft border-2 border-green-line/40 text-green rounded-card flex items-center justify-center mx-auto mb-6">
-              <FileCheck2 className="w-10 h-10" />
-            </div>
-
-            <span className="text-sm font-bold text-green bg-green-soft px-4 py-1.5 rounded-full border border-green-line/40 mb-4 inline-block">
-              {generatedQuizMeta.source === 'hemis' ? "HEMIS fayl" : "AI yordamida"}
-            </span>
-
-            <h2 className="text-2xl md:text-3xl font-extrabold text-ink mb-3">{generatedQuizMeta.title}</h2>
-            <p className="text-base text-ink-2 font-medium mb-8 max-w-md mx-auto">
-              Testda <strong className="text-green font-extrabold">{generatedQuizMeta.total} ta savol</strong> bor.
-            </p>
-            {generatedQuizMeta.notice && (
-              <p className="mb-8 rounded-btn border border-marker bg-marker-soft px-4 py-3 text-base text-ink">{generatedQuizMeta.notice}</p>
-            )}
-            {generatedQuizMeta.review > 0 && (
-              <Link to={`/review/${generatedQuizId}`} className="block mb-8 rounded-btn border border-marker bg-marker-soft px-4 py-3 text-base text-ink">
-                {generatedQuizMeta.review} ta savolda to'g'ri javob aniqlanmadi, ular testda chiqmaydi. <span className="font-bold underline">Javobini belgilash</span>
-              </Link>
-            )}
-
-            {generatedQuizMeta.total > 0 && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <button
-                onClick={() => navigate(`/quiz/${generatedQuizId}`)}
-                className="py-4 px-5 bg-pen text-on-pen font-bold text-sm rounded-btn flex items-center justify-center gap-2 transition-colors min-h-11"
-              >
-                <PlayCircle className="w-4 h-4" /> Boshlash
-              </button>
-
-              <button
-                onClick={() => navigate(`/editor/${generatedQuizId}`)}
-                className="py-4 px-5 bg-paper hover:bg-pen-soft text-ink font-bold text-sm rounded-btn border border-line flex items-center justify-center gap-2 transition-colors min-h-11"
-              >
-                <Edit3 className="w-4 h-4 text-ink" /> Tahrirlash
-              </button>
-
-              <button
-                onClick={() => navigate(`/flashcards/${generatedQuizId}`)}
-                className="py-4 px-5 bg-green-soft hover:bg-green-soft text-green font-bold text-sm rounded-btn border border-green-line/40 flex items-center justify-center gap-2 transition-colors min-h-11"
-              >
-                <Layers className="w-4 h-4 text-green" /> Kartochkalar
-              </button>
-            </div>}
-            {generatedQuizMeta.total > 0 && (
-              <div className="mt-6">
-                <AddToLibrary quizId={generatedQuizId} visibility={generatedQuizMeta.visibility} onChange={(v) => setGeneratedQuizMeta((m: any) => ({ ...m, visibility: v }))} />
-              </div>
-            )}
-          </div>
-        ) : (
-          <div>
-            <div className="mb-6">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pen-soft border border-pen/30 text-link text-sm font-bold mb-2">
-                <Cpu className="w-3.5 h-3.5" /> HEMIS Parser & Gemini AI
-              </span>
-              <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-ink mb-2">
-                Test Hujjatini Yuklang
-              </h1>
-              <p className="text-ink-3 text-sm sm:text-base leading-relaxed">
-                Word (.docx), PDF yoki TXT testlaringizni tashlang.
-              </p>
-            </div>
-
-            <div className="bg-paper border rounded-card p-4 border-line">
-              <div 
-                className={cn(
-                  "border-2 border-dashed rounded-card p-10 sm:p-14 flex flex-col items-center justify-center transition-colors cursor-pointer text-center relative overflow-hidden",
-                  dragActive ? "border-pen bg-pen-soft scale-[1.01]" : "border-line bg-paper hover:border-pen hover:bg-pen-soft",
-                  file && !showInvalid ? "border-green-line bg-green-soft" : "",
-                  showInvalid ? "border-red-line bg-red-soft" : "",
-                  loading ? "opacity-75 pointer-events-none" : ""
-                )}
-                onDragEnter={handleDrag}
-                onDragLeave={handleDrag}
-                onDragOver={handleDrag}
-                onDrop={handleDrop}
-                onClick={() => !file && fileInputRef.current?.click()}
-              >
-                <input 
-                  type="file" 
-                  ref={fileInputRef} 
-                  className="hidden" 
-                  accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" 
-                  onChange={handleFileChange}
-                />
-
-                {!file ? (
-                  <>
-                    <div className="w-20 h-20 rounded-card flex items-center justify-center mb-5 bg-pen-soft text-link">
-                      {showInvalid ? (
-                        <XCircle className="w-9 h-9 text-red" />
-                      ) : (
-                        <UploadCloud className="w-9 h-9" />
-                      )}
-                    </div>
-                    <p className="text-lg font-extrabold text-ink mb-1.5">
-                      {showInvalid ? "Yaroqsiz format" : (dragActive ? "Faylni shu yerga qo'yib yuboring" : "Tanlash uchun bosing yoki tashlang")}
-                    </p>
-                    <p className="text-sm text-ink-3 font-semibold">
-                      Word (.docx), PDF (.pdf) yoki Matn (.txt){maxMb ? `, ${maxMb} MB gacha` : ''}
-                    </p>
-                  </>
-                ) : (
-                  <div className="flex flex-col items-center justify-center w-full relative z-10">
-                    <div className="w-20 h-20 bg-green-solid text-on-pen rounded-card flex items-center justify-center mb-5">
-                      <FileCheck2 className="w-10 h-10" />
-                    </div>
-                    <p className="text-base font-extrabold text-ink break-words w-full px-4 mb-1">{file.name}</p>
-                    <p className="text-sm text-ink-3 font-bold">{(file.size / 1024).toFixed(1)} KB</p>
-                    
-                    {loading ? (
-                       <div className="w-full max-w-sm mx-auto mt-6">
-                         <div className="flex justify-between text-sm font-bold text-ink-2 mb-2">
-                           <span className="text-link">
-                             {uploadProgress < 40 ? "Yuklanmoqda..." : 
-                              uploadProgress < 80 ? "HEMIS / AI Tahlil..." : "Tayyorlanmoqda..."}
-                           </span>
-                           <span>{Math.round(uploadProgress)}%</span>
-                         </div>
-                         <div className="h-2.5 w-full bg-line rounded-full overflow-hidden">
-                            <div 
-                              className="h-full bg-pen transition-[width] rounded-full"
-                              style={{ width: `${uploadProgress}%` }}
-                            />
-                         </div>
-                      </div>
-                    ) : (
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); setFile(null); }}
-                        className="mt-6 text-sm font-bold text-red hover:bg-red-soft border border-red-line/40 transition-colors px-6 py-2.5 rounded-full min-h-11"
-                      >
-                        Boshqa fayl tanlash
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {error && (
-                <div className="mt-4 p-4 rounded-btn bg-red-soft text-red text-sm border border-red-line/40 font-semibold text-center flex items-center justify-center gap-2">
-                  <Info className="w-4 h-4 shrink-0" /> {error}
-                </div>
-              )}
-
-              <div className="mt-4">
-                <button
-                  onClick={generateQuiz}
-                  disabled={loading || !file}
-                  className={cn(
-                    "w-full py-4 px-6 rounded-btn font-bold text-sm transition-colors flex items-center justify-center gap-3 min-h-11",
-                    loading || !file
-                      ? "bg-paper text-ink-3 cursor-not-allowed border border-line"
-                      : "bg-pen text-on-pen"
-                  )}
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Tahlil qilinmoqda...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      Test Yaratishni Boshlash
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // 2. Qoidalar & Namuna oynasi
-  if (view === 'guide') {
-    return (
-      <div className="max-w-2xl mx-auto w-full pt-6 pb-24 px-4">
-        <button 
-          onClick={() => setView('menu')}
-          className="flex items-center gap-2 text-ink-3 hover:text-ink mb-6 font-bold text-sm transition-colors bg-paper border border-line px-4 py-2 rounded-full w-fit min-h-11"
-        >
-          <ArrowLeft className="w-4 h-4" /> Orqaga
-        </button>
-
-        <div className="mb-6">
-          <h1 className="text-3xl font-extrabold text-ink mb-2">HEMIS Test Standartlari</h1>
-          <p className="text-ink-3 text-sm sm:text-base">
-            Quyidagi formatdagi fayllar AI limitini sarflamasdan testga aylanadi:
-          </p>
-        </div>
-
-        <div className="bg-paper border border-line rounded-card p-6 sm:p-8 space-y-6">
-           <div>
-             <div className="flex items-center gap-2 mb-2">
-               <span className="w-6 h-6 rounded-full bg-pen text-on-pen text-sm font-bold flex items-center justify-center">1</span>
-               <h3 className="font-bold text-ink text-sm">Simvolli Format (++++ va ====)</h3>
-             </div>
-             <p className="text-sm text-ink-3 mb-3">Har bir savol <code>++++</code> bilan, variantlar <code>====</code> bilan ajratiladi. To'g'ri variant oldiga <code>#</code> qo'yiladi.</p>
-             <div className="bg-paper rounded-btn p-4 text-ink-2 font-mono text-sm overflow-x-auto border border-line">
-<pre>{`++++
-O'zbekiston Davlat bayrog'i qachon qabul qilingan?
-====
-1990-yil 31-avgust
-====
-#1991-yil 18-noyabr
-====
-1992-yil 8-dekabr
-====
-1993-yil 2-iyul`}</pre>
-             </div>
-           </div>
-
-           <div>
-             <div className="flex items-center gap-2 mb-2">
-               <span className="w-6 h-6 rounded-full bg-green-solid text-on-pen text-sm font-bold flex items-center justify-center">2</span>
-               <h3 className="font-bold text-ink text-sm">Raqamlangan Format (1. Savol... A) B) C) D))</h3>
-             </div>
-             <p className="text-sm text-ink-3 mb-3">Word faylda raqam va harflar bilan yozilgan odatiy testlar. To'g'ri javob <code>Javob: A</code> yoki <code>#A)</code> bilan belgilanadi.</p>
-             <div className="bg-paper rounded-btn p-4 text-ink-2 font-mono text-sm overflow-x-auto border border-line">
-<pre>{`1. Dasturlashda o'zgaruvchi nima?
-A) O'zgarmas kattalik
-#B) Xotiraning nomlangan sohasi
-C) Funksiya nomi
-D) Kompilyator buyrug'i
-Javob: B`}</pre>
-             </div>
-           </div>
-
-           <button
-             onClick={() => setView('upload')}
-             className="w-full py-4 bg-pen hover:opacity-90 text-on-pen rounded-btn font-bold text-sm flex items-center justify-center gap-2 transition-colors"
-           >
-             Faylni Yuklashga O'tish <ArrowRight className="w-4 h-4" />
-           </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 3. Asosiy Dashboard (Bento Grid)
   return (
-    <div className="max-w-4xl mx-auto w-full pt-4 md:pt-8 pb-20 px-4">
-       
-       {/* Gamified Welcome Header */}
-       <header className="mb-6 md:mb-8">
-         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-pen-soft border border-pen/30 text-link text-sm font-extrabold mb-3">
-           <Cpu className="w-3.5 h-3.5" /> HEMIS Avtomatik Modeli Faol
-         </div>
-         <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-ink leading-tight">
-           Bugun qaysi testni <br className="hidden sm:inline" />
-           <Marked>yechamiz?</Marked>
-         </h1>
-         <p className="text-ink-3 mt-2 text-sm sm:text-base font-medium">
-           HEMIS faylini test qilib yeching yoki kartochkalar bilan yodlang.
-         </p>
-       </header>
-       
-       {/* Bento Grid */}
-       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-         
-         {/* Katta Bento: Fayl yuklash (Hero Card) */}
-         <button 
-           onClick={() => {
-             setGeneratedQuizId(null);
-             setView('upload');
-           }}
-           className="md:col-span-2 group relative overflow-hidden rounded-card bg-pen p-8 md:p-10 text-left text-on-pen transition-colors flex flex-col justify-end min-h-[300px]"
-         >
-            {/* Fon belgisi */}
-            <div className="absolute top-0 right-0 p-6 opacity-15 group-hover:opacity-30 transition-colors pointer-events-none">
-               <UploadCloud size={160} strokeWidth={1} />
-            </div>
-            
-            <div className="relative z-10">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-marker text-on-marker rounded-full text-sm font-bold mb-4">
-                 <Sparkles className="w-3 h-3" />
-                 HEMIS fayl bepul
-              </span>
-              <h2 className="text-3xl md:text-4xl font-extrabold mb-3 tracking-tight">Hujjatdan Test Tuzish</h2>
-              <p className="text-on-pen max-w-md font-medium text-sm sm:text-base leading-relaxed mb-6">
-                HEMIS formatidagi Word (.docx), PDF yoki TXT faylingizni yuklang va uni test qilib yeching.
+    <div className="flex bg-pen/20">
+      <Sidebar />
+      <div className="min-h-app min-w-0 flex-1 bg-paper bg-grid-paper px-[clamp(16px,3.4vw,52px)] pt-8 pb-12 max-lg:min-h-[calc(100dvh-65px)] lg:rounded-l-[26px] lg:pt-10">
+        <div className="mx-auto max-w-[1180px]">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4.5">
+            <div className="min-w-0">
+              <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">
+                {fresh ? <>Birinchi testingizni <Marked>yuklang</Marked></> : <>Bugun nimani <Marked>yechamiz?</Marked></>}
+              </h1>
+              <p className="mt-3 text-lg text-ink-2">
+                {fresh ? "Fayl o'zi testga aylanadi. Javobi noaniq savollarni alohida ko'rsatamiz." : plan || 'Testingizni tanlang yoki yangi fayl yuklang.'}
               </p>
+            </div>
+            {data && !fresh && <Button onClick={() => drop.current?.pick()}><Upload className="size-5" strokeWidth={2.4} aria-hidden="true" />Fayl yuklash</Button>}
+          </div>
 
-              <div className="inline-flex items-center gap-2 px-5 py-3 rounded-btn bg-paper text-ink font-extrabold text-sm transition-colors">
-                <span>Fayl tanlash</span>
-                <ArrowRight className="w-4 h-4 transition-transform" />
+          {error && (
+            <EmptyState
+              className="mt-9"
+              title={error.offline ? 'Internet uzildi. Daftaringiz yuklanmadi.' : error.message}
+              action={<Button variant="outline" onClick={load}>Qayta urinish</Button>}
+            />
+          )}
+          {!data && !error && <PageLoading />}
+
+          {data && fresh && (
+            <div className="mt-9 flex max-w-[760px] flex-col gap-6">
+              <FileDrop primary className="py-10" />
+              <p>Hali test yo'q. O'qituvchi bergan faylni yuklang yoki <Link to="/library" className="font-bold text-link underline">kutubxonadan</Link> tayyor test oling.</p>
+              <FormatGuide />
+            </div>
+          )}
+
+          {data && !fresh && (
+            <div className="mt-9 flex flex-wrap items-start gap-x-12 gap-y-9">
+              <div className="flex w-full min-w-0 flex-col gap-9 xl:w-auto xl:flex-[2_1_500px]">
+                {data.active && (
+                  <TicketStub
+                    {...(data.active.ticket ? { number: ticketNo(data.active.ticket) } : { number: data.active.total, label: data.active.quizId ? 'savol' : 'xato' })}
+                    title={data.active.title}
+                    note={`to'xtagan joyingiz: ${data.active.next}-savol`}
+                    done={data.active.done}
+                    total={data.active.total}
+                    to={`${data.active.quizId ? `/quiz/${data.active.quizId}` : '/mistakes'}?attemptId=${data.active.attemptId}`}
+                  />
+                )}
+                <Quizzes rows={data.quizzes} count={data.quizCount} />
+                <div className="flex flex-col gap-3">
+                  <FileDrop ref={drop} />
+                  <FormatGuide />
+                </div>
+              </div>
+              <div className="w-full min-w-0 xl:w-auto xl:flex-[1_1_320px]">
+                <Mistakes total={data.mistakes} rows={data.quizzes} locked={!subscription?.is_active && user?.role === 'student'} />
               </div>
             </div>
-         </button>
-
-         {/* Kichik Bento: Format Qo'llanmasi */}
-         <button 
-           onClick={() => setView('guide')}
-           className="col-span-1 rounded-card bg-paper border hover:border-pen transition-colors p-8 text-left flex flex-col justify-between min-h-[220px] md:min-h-[300px] group border-line"
-         >
-            <div className="w-12 h-12 bg-pen-soft border border-pen/30 text-link rounded-btn flex items-center justify-center transition-transform">
-              <BookOpen className="w-6 h-6" />
-            </div>
-            <div className="mt-8">
-              <span className="text-sm font-bold text-link block mb-1">Standartlar</span>
-              <h4 className="font-extrabold text-xl text-ink mb-2">HEMIS Formatlari</h4>
-              <p className="text-sm text-ink-3 leading-relaxed font-medium">
-                Testlaringiz to'g'ri o'qilishi uchun shablon va qoidalar bilan tanishing.
-              </p>
-            </div>
-         </button>
-
-         {/* 3. Yodlash Kartochkalari (Flashcards Arena) */}
-         <Link 
-           to="/history"
-           className="col-span-1 rounded-card bg-paper border hover:border-pen transition-colors p-6 text-left flex items-start gap-4 group border-green-line/40 hover:border-green-line"
-         >
-            <div className="w-12 h-12 bg-green-soft border border-green-line/40 text-green rounded-btn flex items-center justify-center shrink-0 transition-transform">
-               <Layers className="w-6 h-6" />
-            </div>
-            <div>
-               <h4 className="font-extrabold text-ink text-sm mb-1">Yodlash Kartochkalari</h4>
-               <p className="text-sm text-ink-3 font-medium leading-relaxed">
-                 Savollarni kartochkalar bilan takrorlab yodlang.
-               </p>
-            </div>
-         </Link>
-
-         {/* 4. Imtihon Tarixi va Baza */}
-         <Link 
-           to="/history"
-           className="col-span-1 rounded-card bg-paper border hover:border-pen transition-colors p-6 text-left flex items-start gap-4 group border-pen/30"
-         >
-            <div className="w-12 h-12 bg-pen-soft border border-pen/30 text-link rounded-btn flex items-center justify-center shrink-0 transition-transform">
-               <Award className="w-6 h-6" />
-            </div>
-            <div>
-               <h4 className="font-extrabold text-ink text-sm mb-1">Mening Testlarim</h4>
-               <p className="text-sm text-ink-3 font-medium leading-relaxed">
-                 O'tgan imtihonlar ballari va saqlangan testlar.
-               </p>
-            </div>
-         </Link>
-
-         {/* 5. Telegram Bot Integratsiyasi */}
-         <a 
-           href="https://t.me/quizgenrobot" 
-           target="_blank" 
-           rel="noreferrer"
-           className="col-span-1 rounded-card bg-paper border hover:border-pen transition-colors p-6 text-left flex items-start gap-4 group border-pen/30"
-         >
-            <div className="w-12 h-12 bg-pen-soft border border-pen/30 text-link rounded-btn flex items-center justify-center shrink-0 transition-transform">
-               <Send className="w-6 h-6" />
-            </div>
-            <div>
-               <h4 className="font-extrabold text-ink text-sm mb-1">Telegram Bot</h4>
-               <p className="text-sm text-ink-3 font-medium leading-relaxed">
-                 @quizgenrobot ga fayl yuborib test oching.
-               </p>
-            </div>
-         </a>
-
-       </div>
+          )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+function rowAction(r: Row): { to: string; label: string } {
+  if (r.total === 0) return { to: `/review/${r.id}`, label: 'Javoblarni belgilash' };
+  if (r.mistakes > 0) return { to: `/quiz/${r.id}?mode=retry_wrong`, label: `${r.mistakes} ta xatoni yechish` };
+  return { to: `/quiz/${r.id}`, label: r.percentage === null ? 'Boshlash' : 'Yana yechish' };
+}
+
+function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
+  const th = 'border-b-[1.5px] border-ink pr-3 pb-2.5 text-[15px] font-semibold text-ink-3';
+  const td = 'border-b border-line py-2 pr-3 group-last:border-b-0';
+  const result = (r: Row) => (r.percentage === null
+    ? <span className="text-ink-3">yangi</span>
+    : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{r.percentage}%</span>);
+  return (
+    <section aria-labelledby="testlarim">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-5">
+        <h2 id="testlarim" className="text-2xl font-extrabold tracking-[-0.015em]">Testlarim</h2>
+        {count > 0 && <Link to="/library?tab=mine" className="flex min-h-11 items-center font-bold text-link hover:underline">Hammasi: {count}</Link>}
+      </div>
+      {!rows.length ? (
+        <EmptyState title="Hali o'z testingiz yo'q.">O'qituvchi bergan faylni pastga tashlang.</EmptyState>
+      ) : (
+        <table className="w-full border-separate border-spacing-0 text-left">
+          <thead>
+            <tr>
+              <th scope="col" className={cn(th, 'w-[11%]')}>Chipta</th>
+              <th scope="col" className={th}>Test</th>
+              <th scope="col" className={cn(th, 'w-[13%] text-right max-sm:hidden')}>Savol</th>
+              <th scope="col" className={cn(th, 'w-[13%] text-right')}>Natija</th>
+              <th scope="col" className={cn(th, 'w-[30%] pr-0 max-sm:hidden')}><span className="sr-only">Amal</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, SHOWN).map((r) => {
+              const { to, label } = rowAction(r);
+              const link = (className: string) => <Link to={to} aria-label={`${r.title}: ${label}`} className={cn('min-h-11 items-center font-bold text-link underline underline-offset-3', className)}>{label}</Link>;
+              return (
+                <tr key={r.id} className="group">
+                  <td className={cn(td, 'font-mono font-bold max-sm:align-top max-sm:pt-4')}>{ticketNo(r.ticket)}</td>
+                  <th scope="row" className={cn(td, 'font-normal')}>
+                    <span className="line-clamp-2 py-1.5 text-[17px] leading-snug font-bold break-words">{r.title}</span>
+                    {r.reviewCount > 0 && r.total > 0 && <Link to={`/review/${r.id}`} className="flex min-h-11 items-center text-ink-2 underline underline-offset-3">{r.reviewCount} ta savol javobingizni kutyapti</Link>}
+                    <span className="flex flex-wrap items-center gap-x-4 sm:hidden"><span className="text-ink-3">{r.total} savol</span>{link('inline-flex')}</span>
+                  </th>
+                  <td className={cn(td, 'text-right font-mono max-sm:hidden')}>{r.total}</td>
+                  <td className={cn(td, 'text-right max-sm:pr-0 max-sm:align-top max-sm:pt-4')}>{result(r)}</td>
+                  <td className={cn(td, 'pr-0 text-right max-sm:hidden')}>{link('inline-flex')}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function Mistakes({ total, rows, locked }: { total: number; rows: Row[]; locked: boolean }) {
+  if (!total) {
+    return (
+      <section className="rounded-card border border-line bg-paper p-6">
+        <h2 className="text-[21px] font-extrabold">Xatolarim</h2>
+        <p className="mt-2 mb-4 text-ink-2">Takrorlanadigan xato qolmadi.</p>
+        <Button to="/library" variant="outline" size="sm">Yangi test yechish</Button>
+      </section>
+    );
+  }
+  const top = rows.reduce<Row | null>((best, r) => (r.mistakes > (best?.mistakes ?? 0) ? r : best), null);
+  return (
+    <section className="rounded-card bg-red-soft p-6">
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-[21px] font-extrabold tracking-[-0.01em]">Xatolarim</h2>
+        <span className="font-mono text-[34px] leading-none font-bold text-red">{total}</span>
+      </div>
+      <p className="mt-2.5 mb-4 break-words text-ink-2">
+        {top && top.mistakes < total ? `${top.mistakes} tasi «${top.title}» testidan. Shundan boshlaganingiz ma'qul.` : top && rows.length > 1 ? `Hammasi «${top.title}» testidan.` : "To'g'ri topgan savolingiz bu ro'yxatdan chiqadi."}
+      </p>
+      <Button to="/mistakes" variant="outline" className="min-h-12 w-full rounded-xl border-red text-red hover:border-red hover:bg-red-soft">Xatolarni yechish</Button>
+      {locked && <p className="mt-3 text-[15px] text-ink-2">Xatolarni alohida yechish pullik tarifda ochiladi.</p>}
+    </section>
   );
 }

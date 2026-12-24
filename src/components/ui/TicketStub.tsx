@@ -3,6 +3,8 @@ import { Link, type To } from 'react-router-dom';
 interface TicketStubProps {
   /** Chipta raqami, masalan "07" */
   number: string | number;
+  /** Raqam ustidagi so'z. Sizniki bo'lmagan testda chipta raqami yo'q, o'rnida savollar soni turadi */
+  label?: string;
   title: string;
   /** Masalan: "to'xtagan joyingiz: 237-savol" */
   note?: string;
@@ -13,12 +15,12 @@ interface TicketStubProps {
 }
 
 /** "Davom ettirish" chiptasi: chapda sariq qism va raqam, o'ngda to'q blok. */
-export function TicketStub({ number, title, note, done, total, to, actionLabel = 'Davom etish' }: TicketStubProps) {
+export function TicketStub({ number, label = 'chipta', title, note, done, total, to, actionLabel = 'Davom etish' }: TicketStubProps) {
   const percent = total > 0 ? Math.min(100, Math.max(0, (done / total) * 100)) : 0;
   return (
     <section aria-label={title} className="ticket-stub flex bg-block text-on-block">
       <div className="flex min-h-43 w-(--stub) shrink-0 flex-col items-center justify-center border-r-2 border-dashed border-on-marker bg-marker font-mono font-bold text-on-marker">
-        <span className="text-[15px]">chipta</span>
+        <span className="text-[15px]">{label}</span>
         <span className="text-4xl leading-tight sm:text-[50px]">{number}</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-4 px-5 py-5 sm:px-7 sm:py-6">

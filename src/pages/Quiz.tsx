@@ -87,7 +87,8 @@ export default function Quiz() {
     setRun({
       id: attempt.id,
       mode: attempt.mode || 'exam',
-      title: attempt.quiz_title || 'Test',
+      // Rejim sarlavhada alohida yozilgan
+      title: (attempt.quiz_title || 'Test').replace(/ \(Xatolar ustida ishlash\)$/, ''),
       questions,
       endsAt: typeof attempt.time_left_seconds === 'number' ? Date.now() + attempt.time_left_seconds * 1000 : null,
       startedAt: Date.now() - (attempt.time_spent_seconds || 0) * 1000,
@@ -122,6 +123,12 @@ export default function Quiz() {
       if (active.expiredAttempt) return navigate(`/result/${active.expiredAttempt.id}`, { replace: true });
       if (active.hasActive) {
         const started = (active.attempt.answers_given || []).some((a: number | null) => typeof a === 'number' && a >= 0) || readProgress(active.attempt.id, active.questions.length)?.dirty;
+        // Imtihon yarmida turibdi, foydalanuvchi esa xatolarni so'radi: ikkalasi ham saqlanadi
+        if (quizId && requested === 'retry_wrong' && active.attempt.mode !== 'retry_wrong') {
+          const made = await create({ mode: 'retry_wrong' });
+          if (alive()) show(made.attempt, made.questions);
+          return;
+        }
         if (started || (quizId && (!requested || requested === active.attempt.mode))) return show(active.attempt, active.questions, active.feedback);
       }
       // 3. Yangi urinish

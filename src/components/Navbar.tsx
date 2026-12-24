@@ -11,7 +11,7 @@ import { Button } from './ui/Button';
 const GUEST_PAGES = /^\/(library|pricing|q\/)/;
 /** O'z sarlavhasi bor sahifalar: diqqat chalg'imasligi uchun menyular ko'rinmaydi */
 export const FOCUS_PAGES = /^\/(review|quiz|mistakes)(\/|$)/;
-const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
+export const PLAN_NAMES: Record<string, string> = { start: 'Talaba Start', pro: 'Sessiya Pro', master: 'Grand Master' };
 
 function NavLink({ to, className, children }: { to: string; className?: string; children: string }) {
   const active = useLocation().pathname === to;
@@ -38,7 +38,7 @@ export default function Navbar() {
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-paper pt-safe">
+    <header className={cn('sticky top-0 z-40 border-b border-line bg-paper pt-safe', user && location.pathname === '/' && 'lg:hidden')}>
       <div className="mx-auto flex min-h-16 max-w-[1240px] items-center justify-between gap-3 px-4 sm:px-8">
         <Link to="/" className="flex min-h-11 min-w-11 shrink-0 items-center rounded-xl">
           <span className={user ? 'max-lg:hidden' : 'max-[420px]:hidden'}><Logo /></span>
