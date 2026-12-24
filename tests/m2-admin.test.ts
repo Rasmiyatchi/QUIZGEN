@@ -175,4 +175,12 @@ describe('M2 — Admin Panel v1 va Boshqaruv Testlari', () => {
     assert.ok(cancelLog, "Obunani bekor qilish audit logida qayd etilgan bo'lishi kerak");
   });
 
+  test("Audit log: bir sekundda yozilgan amallarning eng yangisi birinchi turadi", () => {
+    initDatabase();
+    const target = 'tartib_' + Date.now();
+    for (let i = 0; i < 30; i++) addAuditLog('admin_999', 'bulk_grant', 'user', `${target}_${i}`);
+    assert.deepEqual(getAuditLogs(3).map((l) => l.target_id), [29, 28, 27].map((i) => `${target}_${i}`));
+    assert.deepEqual(getAuditLogs(2, 28).map((l) => l.target_id), [1, 0].map((i) => `${target}_${i}`), 'keyingi sahifa ham shu tartibda');
+  });
+
 });

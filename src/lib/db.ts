@@ -1415,11 +1415,12 @@ export function addAuditLog(actorId: string, action: string, targetType: string,
   }
 }
 
+/** created_at sekund aniqligida: ommaviy amalda yuzlab yozuv bitta sekundga tushadi, tartibni rowid belgilaydi. */
 export function getAuditLogs(limit = 50, offset = 0) {
   if (!dbInstance) return [];
   try {
     const rows = dbInstance.prepare(`
-      SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ? OFFSET ?
+      SELECT * FROM audit_log ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?
     `).all(limit, offset);
     return rows.map((r: any) => ({
       ...r,

@@ -30,7 +30,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F0** Buzuq joylar | server aralashtirish, `wrong_only`, `pay_demo` teshigi, cheklar himoyasi va admin tasdig'i, `start_code`, vidjet, Telegram Web sessiyasi, limitlar, kutubxona/natija/yuklash sahifalari (DEC-020) | `v5/f0-fixes` | ✅ 250/250 test |
 | **F1** Bot, mehmon, matnlar | chatlar navbati, fonda `/broadcast`, Mini App tugmalari, sodda xato matnlari, noaniq javobni egasi belgilaydi, `/library` va `/pricing` mehmonga ochiq, yangi test `unlisted`, SEO va OG, va'dalar olib tashlandi (DEC-021) | `v5/f1-bot-guest` | ✅ 281/281 test |
 | **F2** AI xarajati | Gemini bitta modulda, `GEMINI_MODEL`, matn va chiqish chegarasi, `ai_usage`, kunlik budjet va adminga xabar, fayl keshi, admin panelda xarajat (DEC-022) | `v5/f2-ai-cost` | ✅ 315/315 test |
-| **F3** Serverga chiqarish | `deploy/` (systemd, nginx, `setup.sh`, `quizgen-release`), CI va qo'lda chiqarish, o'zi qaytish, tungi zaxira va tiklash, `docs/RUNBOOK.md`, server kodi ochilib qoladigan teshik yopildi (DEC-023) | `v5/f3-deploy` | 333/333 test (Windows va Linux). GitHub'dagi birinchi CI yurishida bitta test yiqildi, sababi hali noma'lum. Server sinovi egasida |
+| **F3** Serverga chiqarish | `deploy/` (systemd, nginx, `setup.sh`, `quizgen-release`), CI va qo'lda chiqarish, o'zi qaytish, tungi zaxira va tiklash, `docs/RUNBOOK.md`, server kodi ochilib qoladigan teshik yopildi (DEC-023) | `v5/f3-deploy` | 334/334 test. CI topgan audit log xatosi tuzatildi. Server sinovi egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
