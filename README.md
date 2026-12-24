@@ -133,6 +133,7 @@ docker compose logs -f
 npm test                      # hamma fayllar, har biri alohida vaqtinchalik bazada (dev bazasiga tegmaydi)
 npm test -- tests/m3-payments.test.ts
 npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
+npm run build && npm run e2e  # brauzerda to'liq oqim, 3 ekran o'lchamida (Chrome kerak, baza vaqtinchalik)
 ```
 
 | Fayl | Nimani tekshiradi |
@@ -149,6 +150,8 @@ npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
 | `m12-ai-cost` | Gemini so'rovi, `ai_usage`, kunlik budjet (parallel ham), fayl keshi, admin xarajat hisoboti |
 | `m13-deploy` | tungi zaxira (tiklash bilan), kanalga yuborish, server kodi tashqariga chiqmasligi, `deploy/` sozlamalari |
 | `m14-design` | eski uslub va emoji qaytmasligi, sahifalar alohida yuklanishi, `/ui` productionga kirmasligi, bundle hisobi |
+| `m15-screens` | chipta raqami, xatolar daftari, kabinet, kutubxona filtrlari, tarif limitlari, muharrir savollarni yo'qotmasligi |
+| `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar (390, 768, 1440 px) |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |

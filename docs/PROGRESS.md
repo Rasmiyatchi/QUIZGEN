@@ -32,22 +32,22 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F2** AI xarajati | Gemini bitta modulda, `GEMINI_MODEL`, matn va chiqish chegarasi, `ai_usage`, kunlik budjet va adminga xabar, fayl keshi, admin panelda xarajat (DEC-022) | `v5/f2-ai-cost` | ✅ 315/315 test |
 | **F3** Serverga chiqarish | `deploy/` (systemd, nginx, `setup.sh`, `quizgen-release`), CI va qo'lda chiqarish, o'zi qaytish, tungi zaxira va tiklash, `docs/RUNBOOK.md`, server kodi ochilib qoladigan teshik yopildi (DEC-023) | `v5/f3-deploy` | 334/334 test. CI topgan audit log xatosi tuzatildi. Server sinovi egasida |
 | **F4** Dizayn poydevori | tokenlar va lokal shriftlar, 10 ta komponent, `/ui` ko'rgazmasi, hamma sahifa alohida yuklanadi, oddiy skroll, blur va emoji yo'q, landing JS 156 KB dan 103 KB ga tushdi (DEC-024) | `v5/f4-design` | ✅ 348/348 test |
+| **F5** Sayt ekranlari | landing, tekshirish, test, natija, kabinet, kutubxona, tariflar, tarix, profil, kartochkalar, yangi test, muharrir; chipta raqami, xatolar daftari, `/mistakes`; kabinet, kutubxona va tarif API'lari; Telegram SDK faqat Telegram ichida; Playwright (DEC-025) | `v5/f5-screens` | ✅ 369/369 test, Playwright 6/6. Lighthouse mobil (15 sahifa, 3 tadan o'lchov, medianasi): Performance 94–100, Accessibility 100. Landing JS 105 KB. Haqiqiy telefon va CI'dagi Playwright hali sinalmagan |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
 * Oferta 3.3 to'lov ma'lumotlari saqlanmaydi deydi, lekin karta orqali to'lovda chek rasmi `DATA_DIR/proofs` da saqlanadi. Matnni egasi aniqlashtirishi kerak.
-* Rus tilidagi brauzerda sahifalar aralash chiqadi: kutubxona, bosh sahifa va tariflar faqat o'zbekcha.
-* Tarix sahifasi tugallanmagan urinishni ham "0%" deb ko'rsatadi.
-* Reyting bir foydalanuvchini bir necha marta ko'rsatadi. `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
+* `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
-* Eski ekranlarda 44px dan kichik tugmalar bor (kutubxona kartasi, muharrir, admin). F5 da ekranlar qayta chizilganda tuzatiladi.
-* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` umumiy bazada ishlaydi: faqat `--test-concurrency=1` bilan yuriting.
+* Admin panelda 44px dan kichik tugmalar bor: u F5 ekranlariga kirmagan.
+* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` `DATA_DIR` berilmasa **`data/quizgen.db` ga yozadi**: avval `DATA_DIR` ni bo'sh papkaga qarating.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
 * Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.
 * 2 GB swap, haqiqiy domen sertifikati va GitHub Actions hali haqiqiy serverda sinalmagan (DEC-023).
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
 * **Haqiqiy tashqi tizimlar bilan qo'lda sinov kerak:** Telegram webhook/polling, Click/Payme sandbox, Telegram Payments tokeni, Gemini (testlarda tarmoqqa chiqilmaydi, chaqiruvlar tutib olinadi).
-* i18n: Landing, navigatsiya, /create, Flashcards, Editor uz/ru; Admin, Pricing, Profile, huquqiy sahifalar hozircha faqat o'zbekcha.
+* Sayt faqat o'zbekcha (DEC-025). `src/lib/i18n.tsx` dagi ruscha matnlar ishlatilmaydi.
+* Bepul va Start tarifida bitta testga 300 tagacha savol sig'adi, TZ misolidagi fayl esa 412 savolli. Limitni egasi hal qiladi.
 * AI vazifalari jarayon xotirasida (bir nusxa); bir nechta server bo'lsa tashqi navbat (Redis) kerak.
 * Klient access token hali `localStorage` da (httpOnly cookie ham o'rnatiladi va ishlaydi); to'liq cookie-only rejimga o'tish — keyingi iteratsiya.
 * Telegram'ga "admin obuna berdi" xabari bot tokeni bo'lmagan test muhitida tekshirilmaydi (kod yo'li mavjud).
