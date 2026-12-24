@@ -84,7 +84,7 @@ export function createDatabaseBackup(
 }
 
 // CLI orqali to'g'ridan-to'g'ri ishga tushirilganda
-if (process.argv[1] && process.argv[1].endsWith('backup.ts')) {
+if (path.basename(process.argv[1] || '') === 'backup.ts') {
   console.log("Ma'lumotlar bazasini zaxiralash boshlandi...");
   const res = createDatabaseBackup();
   console.log(res.message);

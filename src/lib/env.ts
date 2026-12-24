@@ -40,6 +40,9 @@ const baseSchema = z.object({
   TELEGRAM_PAYMENT_TOKEN: optionalStr,
   ADMIN_TELEGRAM_IDS: csvIds,
 
+  /** Tungi zaxira yuboriladigan yopiq kanal: -100... raqami (bot u yerda admin bo'lishi kerak) */
+  BACKUP_CHAT_ID: z.preprocess(blankAsUnset, z.string().trim().regex(/^-?\d{5,20}$/, "BACKUP_CHAT_ID: kanal raqami, masalan -1001234567890").optional()),
+
   JWT_SECRET: optionalStr,
   JWT_REFRESH_SECRET: optionalStr,
 
