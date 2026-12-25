@@ -1,5 +1,5 @@
 /** Sana va vaqtni o'zbekcha yozish. SQLite vaqti UTC, lekin oxirida "Z" yo'q: shuni qo'shib o'qiymiz. */
-const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+import { MONTHS } from '../../shared/tashkent';
 
 export const parseTime = (value: string) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d/.test(value) ? `${value.replace(' ', 'T')}Z` : value);
 

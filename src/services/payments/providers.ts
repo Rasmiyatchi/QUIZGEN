@@ -11,8 +11,9 @@ import { MANUAL_PAYMENT_CONFIG } from './manual.ts';
 import { generateClickPaymentUrl } from './click.ts';
 import { generatePaymePaymentUrl } from './payme.ts';
 import { isTelegramPaymentsConfigured } from './telegram.ts';
+import { createStarsLink, starsPrices } from './stars.ts';
 
-export type ProviderId = 'manual' | 'payme' | 'click' | 'telegram';
+export type ProviderId = 'manual' | 'payme' | 'click' | 'telegram' | 'stars';
 
 export interface CheckoutResult {
   kind: 'url' | 'manual' | 'invoice';
@@ -24,7 +25,7 @@ export interface PaymentProvider {
   id: ProviderId;
   title: string;
   isConfigured(): boolean;
-  createCheckout(order: OrderRecord, returnUrl: string): CheckoutResult;
+  createCheckout(order: OrderRecord, returnUrl: string): CheckoutResult | Promise<CheckoutResult>;
 }
 
 export const PROVIDERS: PaymentProvider[] = [
@@ -64,6 +65,12 @@ export const PROVIDERS: PaymentProvider[] = [
     title: 'Telegram (bot ichida)',
     isConfigured: () => isTelegramPaymentsConfigured(),
     createCheckout: () => ({ kind: 'invoice' }),
+  },
+  {
+    id: 'stars',
+    title: 'Telegram Stars',
+    isConfigured: () => starsPrices() !== null,
+    createCheckout: async (order) => ({ kind: 'invoice', url: await createStarsLink(order) }),
   },
 ];
 

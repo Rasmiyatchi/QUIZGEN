@@ -160,6 +160,12 @@ import { createShutdown } from './src/lib/shutdown.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
 import { createShareRouter } from './src/routes/share.ts';
+import { createRoomsRouter } from './src/routes/rooms.ts';
+import { createPlannerRouter } from './src/routes/planner.ts';
+import { track } from './src/lib/events.ts';
+import { starsPrices } from './src/services/payments/stars.ts';
+import { runReminders } from './src/services/reminders.ts';
+import { resumeRooms, stopRooms } from './src/services/room-board.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
@@ -319,6 +325,12 @@ async function startServer() {
   });
 
   app.use('/api/', generalLimiter);
+
+  // v5/F8.6: tarif talab qilgan har javob (402) bitta joyda sanaladi
+  app.use('/api/', (req, res, next) => {
+    res.on('finish', () => { if (res.statusCode === 402 && req.user) track('paywall_view', req.user.uid, { from: 'limit' }); });
+    next();
+  });
 
   // === Sessiya cookie'lari (httpOnly) ===
   function setSessionCookies(res: express.Response, accessToken: string, refreshToken: string) {
@@ -674,6 +686,12 @@ async function startServer() {
   // 3. TARIFLAR VA OBUNA
   // ===================================================
 
+  // Tariflar sahifasi ochildi (qolgan voqealarni server o'zi yozadi)
+  app.post('/api/events/paywall', requireAuth, (req, res) => {
+    track('paywall_view', req.user!.uid, { from: 'pricing' });
+    res.json({ success: true });
+  });
+
   // Tariflar ro'yxati (ochiq)
   app.get('/api/pricing/plans', (req, res) => {
     res.json({ success: true, plans: PRICING_PLANS, limits: publicPlanLimits() });
@@ -712,7 +730,7 @@ async function startServer() {
   // Yangi buyurtma yaratish (S2: userId req.user dan)
   const orderSchema = z.object({
     plan: z.enum(['start', 'pro', 'master']),
-    paymentMethod: z.enum(['click', 'payme', 'telegram', 'manual', 'demo', 'pending']).optional(),
+    paymentMethod: z.enum(['click', 'payme', 'telegram', 'stars', 'manual', 'demo', 'pending']).optional(),
     promoCode: z.string().trim().max(40).optional(),
   });
   app.post('/api/subscriptions/order', requireAuth, validateBody(orderSchema), (req, res) => {
@@ -785,6 +803,7 @@ async function startServer() {
       click: ids.includes('click'),
       payme: ids.includes('payme'),
       telegram: ids.includes('telegram'),
+      stars: starsPrices(),
       manual: ids.includes('manual'),
       demoEnabled: isDev && env.ENABLE_DEMO_AUTH,
       manualConfig: ids.includes('manual')
@@ -794,7 +813,7 @@ async function startServer() {
   });
 
   // Checkout: provayder reyestri orqali (click | payme | manual | telegram). Buyurtmani "paid" qilmaydi — faqat to'lov ma'lumotini beradi.
-  app.post('/api/payments/checkout/:provider', requireAuth, validateBody(z.object({ orderId: z.string().min(1).max(100) })), (req, res) => {
+  app.post('/api/payments/checkout/:provider', requireAuth, validateBody(z.object({ orderId: z.string().min(1).max(100) })), async (req, res) => {
     try {
       const provider = getProvider(req.params.provider);
       if (!provider) return res.status(404).json({ error: "To'lov usuli topilmadi." });
@@ -805,7 +824,7 @@ async function startServer() {
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
       if (order.status === 'cancelled' || order.status === 'refunded') return res.status(400).json({ error: "Buyurtma bekor qilingan." });
 
-      const co = provider.createCheckout(order, `${APP_URL}/pricing?paid=1&order=${order.id}`);
+      const co = await provider.createCheckout(order, `${APP_URL}/pricing?paid=1&order=${order.id}`);
       res.json({ success: true, ...co, redirectUrl: co.url });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -954,6 +973,7 @@ async function startServer() {
       // 1-QADAM: HEMIS formati (bepul, kirish talab qilmaydi). Mehmonning fayli keshga yozilmaydi.
       const draft = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { store: Boolean(req.user), forAi: true });
       if (draft.success) {
+        track('file_upload', req.user?.uid ?? null, { from: 'web', questions: draft.questions.length, unclear: draft.review.length });
         // S10: HEMIS da to'g'ri javoblar ichki indeks sifatida qaytariladi (ular zararli emas chunki HEMIS format ochiq)
         return res.json({
           questions: draft.questions,
@@ -979,6 +999,7 @@ async function startServer() {
         const limit = ai.code === 'QUOTA_EXCEEDED';
         return res.status(AI_FILE_STATUS[ai.code]).json({ error: ai.message, code: ai.code, ...(limit && { isLimitReached: true, paywall: true }) });
       }
+      track('file_upload', req.user.uid, { from: 'web', questions: ai.questions.length, ai: true });
       return res.json({ questions: ai.questions, source: 'gemini', total: ai.questions.length, title, notice: ai.notice });
     } catch (err: any) {
       sendFileError(res, err, 500);
@@ -1002,6 +1023,7 @@ async function startServer() {
       if (!result.success) {
         return res.status(400).json({ error: result.message, report: result.report });
       }
+      track('file_upload', req.user!.uid, { from: 'web', questions: result.quiz?.total_questions, unclear: result.quiz?.review_count });
       res.json({ success: true, quiz: result.quiz, report: result.report });
     } catch (err: any) {
       sendFileError(res, err, 500);
@@ -1069,6 +1091,7 @@ async function startServer() {
       if (!req.file) return res.status(400).json({ error: 'Fayl yuklanmadi.' });
       const d = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype);
       if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
+      track('file_upload', req.user!.uid, { from: 'web', questions: d.questions.length, unclear: d.review.length });
       res.json({
         success: true,
         questions: d.questions,
@@ -1208,6 +1231,7 @@ async function startServer() {
     if (result === 'not_found') return res.status(404).json({ error: 'Savol topilmadi.' });
     if (result === 'bad_option') return res.status(400).json({ error: "Bunday variant yo'q." });
     const updated = getQuiz(quiz.id)!;
+    if (!updated.review_count && quiz.review_count) track('review_done', req.user!.uid, { quiz: quiz.id });
     res.json({ success: true, questionId: req.params.questionId, correctAnswer: req.body.correctAnswer, remaining: updated.review_count || 0, total_questions: updated.total_questions });
   });
 
@@ -1566,7 +1590,7 @@ async function startServer() {
         message: result.duplicate
           ? "Siz bu testga allaqachon shikoyat qilgansiz."
           : result.hidden
-            ? "Shikoyatingiz qabul qilindi. Test ko'rib chiqish uchun vaqtincha yashirildi."
+            ? "Shikoyatingiz qabul qilindi. Administrator ko'rib chiqquncha test kutubxonada ko'rinmaydi."
             : "Shikoyatingiz qabul qilindi va moderatorlarga yuborildi."
       });
     } catch (err: any) {
@@ -1589,6 +1613,9 @@ async function startServer() {
   // 6.1–6.6. Urinishlar (yaratish, davom ettirish, javoblar, yakunlash, natija) — src/routes/attempts.ts
   app.use('/api/attempts', createAttemptsRouter({ botToken: telegramBotToken }));
   app.use('/api/share', createShareRouter({ botToken: telegramBotToken, appUrl: APP_URL }));
+  // v5/F8: guruh xonasi, sessiya taqvimi, kunlik eslatma
+  app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken }));
+  app.use('/api', createPlannerRouter({ botToken: telegramBotToken }));
 
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {
@@ -2005,6 +2032,9 @@ async function startServer() {
   if (env.NODE_ENV !== 'test') {
     const tick = () => runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
     timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
+    // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov
+    timers.push(setInterval(() => runReminders(telegramBotToken).catch((e) => console.warn('[Eslatma]', e.message)), 60_000));
+    resumeRooms(telegramBotToken);
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
@@ -2017,7 +2047,7 @@ async function startServer() {
     server,
     timeoutMs: 10_000,
     before: [
-      { name: 'cron', run: () => timers.forEach((t) => clearTimeout(t)) },
+      { name: 'cron', run: () => { timers.forEach((t) => clearTimeout(t)); stopRooms(); } },
       { name: 'broadcast', run: () => stopBroadcast() },
       { name: 'bot', run: () => stopBot() },
     ],

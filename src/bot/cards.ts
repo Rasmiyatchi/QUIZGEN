@@ -5,13 +5,14 @@
  * Emoji yo'q. Narx tarif jadvalidan, limit entitlements.ts dan olinadi, matnga son yozilmaydi.
  */
 import { canEditQuiz } from '../lib/access.ts';
-import { countUserQuizzes, type QuizRecord } from '../lib/db.ts';
+import { countUserQuizzes, type OrderRecord, type QuizRecord } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
-import { PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
+import { formatSom, PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
 import type { Visibility } from '../services/quiz-creation.service.ts';
-import { groupButton, keyboardRows, miniAppButton, miniAppLink, type ChatType } from './buttons.ts';
+import type { Place } from '../lib/rooms.ts';
+import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
 
 export interface Screen {
@@ -78,16 +79,83 @@ export function helpScreen(v: View): Screen {
   return screen(
     `<b>Yordam</b>\n\nTest faylini yuboring (${FORMATS}), imtihonga aylantirib beraman.\n\n` +
       `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n` +
-      `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish`,
+      `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish\n/paysupport: to'lov bo'yicha yordam`,
     [[cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")]],
   );
 }
 
 /** Guruhda bot test yaratmaydi: u yerga tayyor test "Guruhga yuborish" bilan keladi */
 export function groupScreen(botUsername: string): Screen {
-  return screen(`Test yaratish va natijalar bot bilan shaxsiy chatda. Tayyor testni bu yerga «Guruhga yuborish» tugmasi bilan yuborasiz.`, [
+  return screen(`Test yaratish va natijalar bot bilan shaxsiy chatda. Tayyor test uchun bu yerda xona ochsa bo'ladi: test kartasidagi «Guruh xonasi ochish» tugmasi.`, [
     [{ text: 'Botni ochish', url: `https://t.me/${botUsername}` }],
   ]);
+}
+
+// ---------- Guruh xonasi ----------
+
+/** Guruhdagi xona xabari (docs/design, 03). Ismlar odamlarning o'zi yozgani, shuning uchun escapeHtml. */
+export function roomScreen(
+  quiz: Pick<QuizRecord, 'title' | 'total_questions'>,
+  room: { id: string; top: Place[]; people: number; hardest: number | null },
+  v: Pick<View, 'appUrl' | 'botUsername'>,
+): Screen {
+  const rest = room.people - room.top.length;
+  const last = [rest > 0 && `Yana ${rest} kishi`, room.hardest && `Eng ko'p xato: ${room.hardest}-savol`].filter(Boolean).join('. ');
+  return screen(
+    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${quiz.total_questions || 0} savol, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}\n\n` +
+      (room.people
+        ? `${room.top.map((p) => `${p.place}. ${escapeHtml(p.name)}: <b>${p.percentage}%</b>`).join('\n')}${last && `\n\n${last}`}`
+        : 'Reytingga har kimning birinchi imtihoni kiradi.'),
+    [[miniAppButton(`/room/${room.id}`, 'group', { text: 'Xonaga kirish', appUrl: v.appUrl, botUsername: v.botUsername })]],
+  );
+}
+
+/** Mini App havolasi ishlamaydigan joyda guruhdagi tugma shu shaxsiy chatga olib keladi */
+export function roomDoorScreen(quiz: Pick<QuizRecord, 'title' | 'total_questions'>, roomId: string, v: View): Screen {
+  return screen(`<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${sizeLine(quiz.total_questions || 0)}\n\nReytingga birinchi imtihoningiz kiradi.`, [[app(v, `/room/${roomId}`, 'Xonaga kirish')]]);
+}
+
+/** Guruhga ochib bo'lmaydigan test: nomi guruhga chiqmaydi */
+export const ROOM_CLOSED = "Bu testdan xona ochib bo'lmaydi: u yopiq, o'chirilgan yoki tayyor savoli yo'q.";
+
+// ---------- Kunlik eslatma ----------
+
+const reminderOff = cb("Eslatmani o'chirish", 'r:off');
+
+export function reminderOnScreen(time: string): Screen {
+  return screen(`<b>Eslatma yoqildi</b>\nHar kuni ${time} da ochiq xatolaringizdan bir nechtasini yuboraman. Xato qolmasa, yozmayman.`, [[reminderOff]]);
+}
+export function reminderOffScreen(): Screen {
+  return screen("<b>Eslatma o'chirildi.</b>\nQayta yoqish: ilovada Profil, Kunlik eslatma.");
+}
+
+const short = (s: string, max = 140) => { const line = s.replace(/\s+/g, ' ').trim(); return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
+
+/** Savollar javobsiz keladi: avval eslab ko'rish uchun */
+export function reminderScreen(r: { questions: string[]; total: number; path: string; quizTitle: string }, v: View): Screen {
+  const mistakes = r.path.startsWith('/mistakes');
+  return screen(
+    `<b>Bugun takrorlash uchun ${r.questions.length} ta xato</b>${r.total > r.questions.length ? `\nHammasi: ${r.total} ta` : ''}\n\n` +
+      r.questions.map((q, i) => `${i + 1}. ${escapeHtml(short(q))}`).join('\n') +
+      (mistakes ? '' : `\n\nEng ko'pi «${escapeHtml(short(r.quizTitle, 80))}» testidan.`),
+    [[app(v, r.path, mistakes ? 'Shu xatolarni yechish' : 'Testni qayta yechish')], [reminderOff]],
+  );
+}
+
+// ---------- To'lov bo'yicha yordam ----------
+
+export const orderPrice = (o: OrderRecord) => (o.payment_method === 'stars' ? `${o.stars_amount} Stars` : formatSom(o.amount));
+
+/** Telegram talabi: raqamli xizmat sotadigan bot /paysupport ga javob beradi. https://core.telegram.org/bots/payments-stars */
+export function paySupportScreen(v: View, canWrite: boolean): Screen {
+  return screen(
+    `<b>To'lov bo'yicha yordam</b>\n\n` +
+      (canWrite
+        ? `Muammoni shu buyruqdan keyin bitta xabarda yozing, masalan:\n<code>/paysupport pul yechildi, tarif ochilmadi</code>\n\nJavob shu chatga keladi.`
+        : `Pulni qaytarish tartibi va aloqa quyidagi sahifalarda.`) +
+      ` To'lov QUIZGEN'ga qilinadi, shuning uchun Telegram yordam xizmati bu masalani hal qila olmaydi.`,
+    [[app(v, '/refund', 'Pulni qaytarish'), app(v, '/oferta', 'Oferta')]],
+  );
 }
 
 // ---------- Testlar ----------
@@ -130,6 +198,8 @@ export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?:
   const visibility = (quiz.visibility || 'public') as Visibility;
   // Dasturchi kompyuteri: localhost manziliga tugma qo'yib bo'lmaydi, havola matnda turadi
   const local = !app(v, '/', '') ? `\n${v.appUrl}/quiz/${quiz.id}` : '';
+  // Yopiq testga guruhdagilar kira olmaydi
+  const room = Boolean(quiz.total_questions) && visibility !== 'private' && (v.chatType ?? 'private') === 'private';
   return screen(
     (o.note ? `${o.note}\n\n` : '') +
       `<b>${escapeHtml(quiz.title)}</b>\n${sizeLine((quiz.total_questions || 0) + unclear, quiz.time_limit_minutes)}` +
@@ -138,6 +208,7 @@ export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?:
       local,
     [
       ...solveRows(quiz, v),
+      [room && { text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) }],
       [own && fixButton(quiz, v)],
       [cb('Havola', `q:share:${quiz.id}`), own && Boolean(quiz.total_questions) && (visibility === 'public' ? cb('Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
       [own && app(v, `/editor/${quiz.id}`, 'Tahrirlash'), o.back && back(o.back)],
@@ -159,7 +230,10 @@ export function shareScreen(quiz: QuizRecord, v: View): Screen {
     `<b>${escapeHtml(quiz.title)}</b>\n\n` +
       (quiz.visibility === 'private' ? "Test yopiq: havola faqat sizda ochiladi. Boshqalar ham ochishi uchun uni kutubxonaga qo'shing yoki ilovada «Havola orqali» ni tanlang.\n\n" : '') +
       `Sayt: ${v.appUrl}/q/${slug}\nBot: https://t.me/${v.botUsername}?start=q_${slug}${mini ? `\nMini App: ${mini}` : ''}`,
-    [[quiz.visibility !== 'private' && Boolean(quiz.total_questions) && groupButton(quiz, v.botUsername)], [back(`b:q:${quiz.id}`)]],
+    [
+      ...(quiz.visibility !== 'private' && quiz.total_questions ? [[groupButton(quiz, v.botUsername)], [{ text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) }]] : []),
+      [back(`b:q:${quiz.id}`)],
+    ],
   );
 }
 

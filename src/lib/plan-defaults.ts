@@ -31,6 +31,8 @@ export interface PricingPlan {
   /** so'mda */
   price: number;
   priceFormatted: string;
+  /** Telegram Stars narxi; null — Stars bilan sotilmaydi */
+  starsPrice: number | null;
   durationDays: number;
   dailyAiLimit: number;
   features: string[];
@@ -188,6 +190,7 @@ function applySeeds() {
         subtitle: s.subtitle,
         price: s.price,
         priceFormatted: formatSom(s.price),
+        starsPrice: null,
         durationDays: s.durationDays,
         dailyAiLimit: s.entitlements.ai_daily_limit,
         features: [...s.features],
@@ -224,6 +227,7 @@ export function loadPlansFromDb(db: any): void {
       subtitle: r.description || '',
       price,
       priceFormatted: formatSom(price),
+      starsPrice: Number(r.stars_price) || null,
       durationDays: Number(r.duration_days),
       dailyAiLimit: ent.ai_daily_limit,
       features,

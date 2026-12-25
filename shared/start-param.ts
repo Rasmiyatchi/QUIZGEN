@@ -2,26 +2,26 @@
  * Mini App havolasidagi `startapp` qiymati va sayt sahifasi orasidagi moslik (bot va klient uchun umumiy).
  *
  *   <slug> yoki q_<slug> → /q/<slug>    quiz_<id> → /quiz/<id>    review_<id> → /create?review=<id>
- *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → hozircha bosh sahifa: guruh xonasi F8 da ochiladi
+ *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → /room/<id>
  *
  * Telegram A-Z, a-z, 0-9, _ va - ga ruxsat beradi.
  */
 const VALUE = '([A-Za-z0-9_-]{3,100})';
-const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string | null; prefix: string }[] = [
+const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string; prefix: string }[] = [
   { prefix: 'quiz_', param: new RegExp(`^quiz_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}$`), toPath: (v) => `/quiz/${v}` },
   { prefix: 'review_', param: new RegExp(`^review_${VALUE}$`), path: new RegExp(`^/create\\?review=${VALUE}$`), toPath: (v) => `/create?review=${v}` },
   { prefix: 'pay_', param: new RegExp(`^pay_${VALUE}$`), path: new RegExp(`^/pricing\\?plan=${VALUE}$`), toPath: (v) => `/pricing?plan=${v}` },
-  { prefix: 'room_', param: new RegExp(`^room_${VALUE}$`), path: new RegExp(`^/room/${VALUE}$`), toPath: () => null },
+  { prefix: 'room_', param: new RegExp(`^room_${VALUE}$`), path: new RegExp(`^/room/${VALUE}$`), toPath: (v) => `/room/${v}` },
   { prefix: 'q_', param: new RegExp(`^q_${VALUE}$`), path: new RegExp(`^/q/${VALUE}$`), toPath: (v) => `/q/${v}` },
 ];
 
-/** Bosh sahifa uchun bo'sh satr; startapp bilan ochib bo'lmaydigan sahifa uchun null. */
-export function pathToStartParam(path: string): string | null {
+/** Bosh sahifa uchun bo'sh satr; startapp bilan ochib bo'lmaydigan sahifa uchun null. `full`: slug ham q_ bilan yoziladi (botning /start buyrug'i uchun). */
+export function pathToStartParam(path: string, full = false): string | null {
   if (path === '' || path === '/') return '';
   for (const r of RULES) {
     const m = r.path.exec(path);
     // Slug o'zi yoziladi; boshqa qoidaga o'xshab qolsagina q_ qo'shiladi
-    if (m) return r.prefix === 'q_' && !RULES.some((x) => m[1].startsWith(x.prefix)) ? m[1] : `${r.prefix}${m[1]}`;
+    if (m) return !full && r.prefix === 'q_' && !RULES.some((x) => m[1].startsWith(x.prefix)) ? m[1] : `${r.prefix}${m[1]}`;
   }
   return null;
 }

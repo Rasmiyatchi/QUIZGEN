@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type, type ThinkingConfig } from '@google/genai';
 import { getDatabase } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
+import { DAY_MS, TASHKENT_MS, tashkentDay } from '../../shared/tashkent.ts';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
@@ -84,8 +85,6 @@ const inputEstimate = (chars: number) => 400 + Math.ceil(chars / 2);
 // ---------------------------------------------------------------------------
 // Kunlik budjet (kun Toshkent vaqti bilan almashadi)
 // ---------------------------------------------------------------------------
-const DAY_MS = 86_400_000;
-const TASHKENT_MS = 5 * 3_600_000;
 const dayStart = (daysBack = 0, now = Date.now()) => Math.floor((now + TASHKENT_MS) / DAY_MS) * DAY_MS - TASHKENT_MS - daysBack * DAY_MS;
 const budgetMicro = () => Math.round(env.AI_DAILY_BUDGET_USD * 1e6);
 
@@ -105,7 +104,7 @@ export function onAiBudgetExhausted(fn: BudgetHook) {
 
 function announceBudget() {
   if (budgetMicro() === 0) return; // budjet ataylab 0 qilingan
-  const day = new Date(dayStart() + TASHKENT_MS).toISOString().slice(0, 10);
+  const day = tashkentDay();
   const r = getDatabase().prepare(`
     INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('ai_budget_alert_day', ?, 'system', datetime('now'))
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = 'system', updated_at = datetime('now') WHERE value <> excluded.value

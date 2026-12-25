@@ -6,6 +6,7 @@
 import type { Api } from 'grammy';
 import { abandonBotAttempts, createAttempt, getAttempt, getAttemptQuiz, getDatabase, getQuiz, updateAttemptAnswers } from '../lib/db.ts';
 import { canViewQuiz } from '../lib/access.ts';
+import { track } from '../lib/events.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { buildOrder, resolveOrder } from '../lib/question-order.ts';
 import { finalizeAttempt } from '../routes/attempts.ts';
@@ -38,6 +39,7 @@ export async function startChatSolve(api: Api, userId: string, quizId: string): 
   abandonBotAttempts(userId);
   // Telegram javobni darhol ko'rsatadi, shuning uchun bu imtihon emas, o'rganish
   const attempt = createAttempt({ user_id: userId, quiz_id: quiz.id, mode: 'study', scope: 'bot', total: order.length, question_order: order });
+  track('quiz_start', userId, { quiz: quiz.id, mode: 'study', scope: 'bot' });
   await sendQuestion(api, userId, attempt.id, 0);
   return null;
 }

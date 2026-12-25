@@ -26,7 +26,8 @@ import {
 import { escapeHtml } from '../lib/security.ts';
 import { formatSom } from '../lib/plan-defaults.ts';
 import { keyboardRows, miniAppButton, siteButton } from '../bot/buttons.ts';
-import { FORMATS, NOT_FOUND, quizScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
+import { FORMATS, NOT_FOUND, orderPrice, quizScreen, roomDoorScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
+import { getRoom } from '../lib/rooms.ts';
 import { startBroadcast } from './broadcast.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { env } from '../lib/env.ts';
@@ -39,6 +40,8 @@ import {
 import { generateClickPaymentUrl } from './payments/click.ts';
 import { generatePaymePaymentUrl } from './payments/payme.ts';
 import { handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
+import { createStarsLink, refundStars, starsPrice } from './payments/stars.ts';
+import { tashkentTime } from '../../shared/tashkent.ts';
 
 
 export async function sendTelegramMessage(botToken: string, chatId: number | string, text: string, replyMarkup?: any) {
@@ -217,7 +220,8 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
 
     if (!planInfo?.isActive) return refuse('Tarif topilmadi.');
     // Birorta usul sozlanmagan bo'lsa buyurtma ochilmaydi: odam to'lay olmaydigan buyurtma qoladi
-    if (!hasPaymentMethod()) return refuse("Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.");
+    const stars = starsPrice(planKey);
+    if (!stars && !hasPaymentMethod()) return refuse("Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.");
 
     const order = createOrder({
       userId: String(user.id),
@@ -227,6 +231,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     await answerCallbackQuery(botToken, queryId);
 
     const returnUrl = `${appUrl}/pricing?paid=1&order=${order.id}`;
+    const starsUrl = stars && await createStarsLink(order).catch((e) => { console.warn('[Stars]', e.message); return null; });
     return show({
       text: `<b>${escapeHtml(planInfo.name)}</b>\n${planInfo.priceFormatted}, ${planInfo.durationDays} kun\n\n` +
         planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n') +
@@ -234,6 +239,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
       reply_markup: {
         inline_keyboard: keyboardRows<any>([
           // Har bir usul faqat sozlangan bo'lsa ko'rinadi
+          [starsUrl && { text: `Telegram Stars: ${stars}`, url: starsUrl }],
           [env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY && {
             text: 'Click', url: generateClickPaymentUrl({ serviceId: env.CLICK_SERVICE_ID, merchantId: env.CLICK_MERCHANT_ID, amount: planInfo.price, orderId: order.id, returnUrl }),
           }],
@@ -365,11 +371,6 @@ export async function handleInlineQuery(botToken: string, appUrl: string, inline
   await answerInlineQuery(botToken, inlineQuery.id, unique.map((q) => inlineArticle(q, appUrl)));
 }
 
-/** Soat va daqiqa, Toshkent vaqti bilan: 14:05 */
-function tashkentTime(ms: number): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }).format(ms);
-}
-
 export async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
@@ -417,6 +418,14 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
     return send(quiz && canViewQuiz(quiz, view) ? quizScreen(quiz, view) : { text: NOT_FOUND });
   }
 
+  // 2.1. Guruh xonasi: Mini App havolasi sozlanmagan botda guruhdagi tugma shu yerga olib keladi
+  const door = /^\/start\s+room_([\w-]+)$/.exec(rawText);
+  if (door) {
+    const room = getRoom(door[1]);
+    const quiz = room && getQuizCard(room.quiz_id);
+    return send(room && quiz && canViewQuiz(quiz, view) ? roomDoorScreen(quiz, room.id, view) : { text: 'Xona topilmadi yoki test yopilgan.' });
+  }
+
   // 3. Boshqa /start havolalari
   if (rawText.startsWith('/start')) return send(startScreen(view, user?.first_name));
 
@@ -432,6 +441,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
         `/user &lt;id yoki username&gt;: foydalanuvchini topish\n` +
         `/grant &lt;id&gt; &lt;start|pro|master&gt; [kun]: obuna berish\n` +
         `/revoke &lt;id&gt;: obunani bekor qilish\n` +
+        `/refund &lt;buyurtma&gt;: Stars'ni qaytarish va tarifni yopish\n` +
         `/broadcast &lt;matn&gt;: hammaga xabar`;
       return sendTelegramMessage(botToken, chatId, adminText, {
         inline_keyboard: keyboardRows([[siteButton('/admin', 'Admin panel', appUrl)]])
@@ -447,7 +457,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       for (const ord of orders) {
         const msgText = `Buyurtma: <code>${ord.id}</code>\n` +
           `Foydalanuvchi: <b>${escapeHtml(ord.first_name || ord.user_id)}</b> (${ord.username ? `@${escapeHtml(ord.username)}` : `ID ${escapeHtml(ord.user_id)}`})\n` +
-          `Tarif: ${escapeHtml(ord.plan)}, <b>${formatSom(ord.amount)}</b>\n` +
+          `Tarif: ${escapeHtml(ord.plan)}, <b>${orderPrice(ord)}</b>\n` +
           `Chek: ${ord.proof_image ? 'bor, admin panelda' : "yo'q"}\n` +
           `Vaqti: ${ord.created_at}`;
         await sendTelegramMessage(botToken, chatId, msgText, {
@@ -493,7 +503,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       const stats = getAdminStats();
       const statsMsg = `<b>Statistika</b>\n\n` +
         `Foydalanuvchilar: ${stats.totalUsers}\nTestlar: ${stats.totalQuizzes}\nUrinishlar: ${stats.totalAttempts}\n` +
-        `Buyurtmalar: ${stats.totalOrders}\nDaromad: <b>${formatSom(stats.totalRevenue)}</b>\n\n` +
+        `Buyurtmalar: ${stats.totalOrders}\nDaromad: <b>${formatSom(stats.totalRevenue)}</b>${stats.totalStars ? `, ${stats.totalStars} Stars` : ''}\n\n` +
         `<b>Faol obunalar</b>\nStart: ${stats.activeSubscriptions.start}\nPro: ${stats.activeSubscriptions.pro}\nMaster: ${stats.activeSubscriptions.master}`;
       return sendTelegramMessage(botToken, chatId, statsMsg);
     }
@@ -522,6 +532,14 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       } else {
         return sendTelegramMessage(botToken, chatId, escapeHtml(res.message || 'Obuna berilmadi.'));
       }
+    }
+
+    if (rawText.startsWith('/refund')) {
+      const orderId = rawText.split(/\s+/)[1];
+      if (!orderId) return sendTelegramMessage(botToken, chatId, 'Format: <code>/refund buyurtma-raqami</code>');
+      const r = await refundStars(orderId, String(user?.id || chatId));
+      if (r.ok) addAuditLog(String(user?.id || chatId), 'refund_stars', 'order', orderId);
+      return sendTelegramMessage(botToken, chatId, escapeHtml(r.message));
     }
 
     if (rawText.startsWith('/revoke')) {

@@ -559,6 +559,77 @@ function migrate013Screens(db: any) {
   backfillMistakes(db);
 }
 
+/**
+ * 014 — v5 F8: guruh xonasi, sessiya taqvimi, kunlik eslatma, voqealar, Stars narxi. Faqat qo'shiladi.
+ *  - rooms.message_id: NULL — guruhda xabar yo'q, yangisi yuboriladi; 0 — odamlar o'chirgan yoki bot chiqarilgan, qayta yuborilmaydi.
+ *  - rooms.shown_at: xabar oxirgi yangilangan vaqt (ms), 30 soniyalik chegara server qayta yonganda ham saqlanadi.
+ *  - room_results: xonaga kirgan odam. attempt_id NULL — hali yechmagan.
+ *  - exams.exam_date, reminders.last_sent_on: Toshkent kuni ("2026-01-05").
+ *  - plans.stars_price: NULL — Stars bilan sotilmaydi (E3 hal bo'lmagan). orders.stars_amount: shu buyurtmaning Stars narxi (amount doim so'mda).
+ */
+function migrate014Groups(db: any) {
+  tryExec(db, 'ALTER TABLE plans ADD COLUMN stars_price INTEGER');
+  tryExec(db, 'ALTER TABLE orders ADD COLUMN stars_amount INTEGER');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rooms (
+      id TEXT PRIMARY KEY,
+      quiz_id TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      message_id INTEGER,
+      created_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      shown_at INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (chat_id, quiz_id),
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_rooms_quiz ON rooms(quiz_id);
+
+    CREATE TABLE IF NOT EXISTS room_results (
+      room_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      attempt_id TEXT,
+      percentage INTEGER,
+      completed_at TEXT,
+      joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (room_id, user_id),
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_room_results_user ON room_results(user_id);
+
+    CREATE TABLE IF NOT EXISTS exams (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      quiz_id TEXT,
+      exam_date TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_exams_user ON exams(user_id, exam_date);
+
+    CREATE TABLE IF NOT EXISTS reminders (
+      user_id TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      send_at TEXT NOT NULL DEFAULT '09:00',
+      last_sent_on TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(enabled, send_at);
+
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      user_id TEXT,
+      props TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_events_name ON events(name, created_at);
+    CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, created_at);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -573,6 +644,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 11, name: 'question_review_bot_blocked', up: migrate011ReviewAndBlocked },
   { version: 12, name: 'ai_usage_file_cache', up: migrate012AiCost },
   { version: 13, name: 'tickets_mistakes', up: migrate013Screens },
+  { version: 14, name: 'groups_exams_reminders_events', up: migrate014Groups },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

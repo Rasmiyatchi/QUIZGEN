@@ -35,6 +35,9 @@ import {
   type AttemptRecord,
   type QuizRecord,
 } from '../lib/db.ts';
+import { track } from '../lib/events.ts';
+import { recordRoomResult, roomOfQuiz } from '../lib/rooms.ts';
+import { refreshRooms } from '../services/room-board.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
 
 /** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
@@ -116,6 +119,8 @@ const createSchema = z.object({
   scope: z.enum(['quiz', 'mistakes']).optional(),
   mode: z.enum(['exam', 'study', 'retry_wrong']).optional(),
   retryWrongFromAttemptId: z.string().max(100).optional(),
+  /** scope = 'mistakes': kunlik eslatmadagi 10 ta savol kabi qisqa mashq */
+  limit: z.number().int().min(1).max(MISTAKES_PER_SESSION).optional(),
   shuffle: z.boolean().optional(),
   /** Tugallanmagan urinish o'rniga yangisini boshlash (rejim almashtirilganda) */
   restart: z.boolean().optional(),
@@ -152,7 +157,7 @@ export function finalizeAttempt(
   if (!quiz) return null;
   const g = gradeAnswers(quiz, attempt.question_order, answers);
   const uid = attempt.user_id;
-  const { completed, gamification } = inTransaction(() => {
+  const { completed, gamification, rooms } = inTransaction(() => {
     const completed = finishAttempt(attempt.id, {
       score: g.score,
       total: g.total,
@@ -164,8 +169,10 @@ export function finalizeAttempt(
     });
     noteMistakes(attempt, quiz, g.answers);
     const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
-    return { completed, gamification: uid.startsWith('demo_') ? null : updateUserGamification(uid, xp) };
+    return { completed, rooms: completed ? recordRoomResult(completed) : [], gamification: uid.startsWith('demo_') ? null : updateUserGamification(uid, xp) };
   });
+  refreshRooms(botToken, rooms);
+  track('quiz_finish', uid, { quiz: attempt.quiz_id, mode: attempt.mode || 'exam', scope: attempt.scope || 'quiz', percentage: g.percentage });
   if (notify && botToken && !uid.startsWith('demo_')) {
     const mins = Math.floor(timeSpent / 60);
     const secs = timeSpent % 60;
@@ -245,7 +252,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
   function startMistakes(req: any, res: any) {
     if (!mayRetryWrong(req, res)) return;
     const uid = req.user.uid;
-    const open = listOpenMistakes(getDatabase(), uid, { limit: MISTAKES_PER_SESSION });
+    const open = listOpenMistakes(getDatabase(), uid, { limit: req.body.limit ?? MISTAKES_PER_SESSION });
     if (!open.length) return res.status(400).json({ error: "Takrorlanadigan xato qolmadi.", code: 'NO_WRONG_QUESTIONS' });
     const ids = open.map((m) => ({ id: m.question_id, perm: [] }));
     const all = getAttemptQuiz({ quiz_id: open[0].quiz_id, user_id: uid, scope: 'mistakes', question_order: ids })!.questions!;
@@ -253,6 +260,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
     const order = buildOrder(open.map((m) => byId.get(m.question_id)!).filter(Boolean), true);
     abandonMistakeAttempts(uid);
     const attempt = createAttempt({ user_id: uid, quiz_id: open[0].quiz_id, mode: 'retry_wrong', scope: 'mistakes', total: order.length, question_order: order });
+    track('quiz_start', uid, { mode: 'retry_wrong', scope: 'mistakes' });
     res.json({
       success: true,
       attempt: { ...publicAttempt(attempt), time_limit_minutes: 0, quiz_title: MISTAKES_TITLE },
@@ -308,6 +316,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         time_limit_minutes: quiz.time_limit_minutes || 0,
         question_order: order,
       });
+      track('quiz_start', uid, { quiz: quiz.id, mode, scope: 'quiz' });
 
       const asked = resolveOrder(all, order);
       res.json({
@@ -430,6 +439,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       res.json({
         success: true,
         attempt: { ...publicAttempt(attempt), answers_given: kept.map((x) => x.answer) },
+        room: attempt.scope === 'quiz' && attempt.mode === 'exam' ? roomOfQuiz(attempt.user_id, attempt.quiz_id) : null,
         quiz: {
           ...quiz,
           // Birovning testida uning chipta raqami sizniki bilan chalkashadi

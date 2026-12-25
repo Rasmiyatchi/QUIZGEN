@@ -38,6 +38,8 @@ const baseSchema = z.object({
   TELEGRAM_MODE: z.enum(['webhook', 'polling']).optional(),
   /** BotFather → Payments dan olingan provayder tokeni (Telegram invoice uchun) */
   TELEGRAM_PAYMENT_TOKEN: optionalStr,
+  /** Telegram Stars bilan to'lov. Tarifga Stars narxi ham qo'yilgan bo'lishi kerak (admin panel, Tariflar) */
+  STARS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   ADMIN_TELEGRAM_IDS: csvIds,
 
   /** Tungi zaxira yuboriladigan yopiq kanal: -100... raqami (bot u yerda admin bo'lishi kerak) */

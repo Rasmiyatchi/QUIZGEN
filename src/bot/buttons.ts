@@ -20,12 +20,19 @@ function isLocalUrl(url: string): boolean {
   }
 }
 
-/** t.me havolasi: BotFather'da ochilgan ilova nomi bo'lsa `/<app>`, bo'lmasa botning asosiy Mini App'i. */
+/** Botning BotFather'dagi sozlamalari. launchBot() getMe javobidan to'ldiradi. */
+export const botFeatures = { inline: true, mainApp: true };
+
+/**
+ * t.me havolasi: BotFather'da ochilgan ilova nomi bo'lsa `/<app>`, bo'lmasa botning asosiy Mini App'i.
+ * Ikkalasi ham yo'q bo'lsa `startapp` hech narsa ochmaydi: o'rniga bot chati ochiladi va u yerda ilova tugmasi chiqadi.
+ */
 export function miniAppLink(path: string, botUsername = env.TELEGRAM_BOT_USERNAME): string | null {
   const param = pathToStartParam(path);
   if (param === null || !botUsername) return null;
   const app = env.TELEGRAM_MINI_APP_NAME;
   const base = `https://t.me/${botUsername}${app ? `/${app}` : ''}`;
+  if (!app && !botFeatures.mainApp) return `${base}${param && `?start=${pathToStartParam(path, true)}`}`;
   if (!param) return app ? base : `${base}?startapp`;
   return `${base}?startapp=${param}`;
 }
@@ -49,9 +56,6 @@ export function miniAppButton(
   return { text: opts.text, url: miniAppLink(path, opts.botUsername) ?? url };
 }
 
-/** Botning BotFather'dagi sozlamalari. launchBot() getMe javobidan to'ldiradi. */
-export const botFeatures = { inline: true };
-
 /**
  * "Guruhga yuborish": odam guruhni tanlaydi, inline natijada shu test chiqadi va u yerdagi tugma Mini App'da testni ochadi.
  * Inline rejim o'chiq bo'lsa Telegram bunday tugmani rad etadi, o'rniga oddiy ulashish oynasi ochiladi.
@@ -61,6 +65,12 @@ export function groupButton(quiz: { id: string; slug?: string; title: string }, 
   const link = miniAppLink(`/quiz/${quiz.id}`, botUsername);
   return link && { text, url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(quiz.title)}` };
 }
+
+/**
+ * "Guruh xonasi ochish": Telegram guruhni tanlatadi, botni qo'shadi va u yerga `/start@bot quiz_<id>` yuboradi.
+ * https://core.telegram.org/bots/features#deep-linking
+ */
+export const roomInviteUrl = (quizId: string, botUsername = env.TELEGRAM_BOT_USERNAME) => `https://t.me/${botUsername}?startgroup=quiz_${quizId}`;
 
 /** Tugmalar qatorlari: `null` tugmalar va bo'sh qatorlar tushib qoladi. */
 export function keyboardRows<T>(rows: (T | null | false | undefined)[][]): T[][] {

@@ -3,6 +3,7 @@
  *
  * Oqim: sendInvoice → pre_checkout_query (server tekshiradi: buyurtma, egasi, valyuta, SUMMA TIYINDA) →
  * successful_payment (qayta tekshiruv + completeOrder). Buyurtma faqat server tomonidan "paid" bo'ladi.
+ * Stars (XTR) ham shu tekshiruvdan o'tadi, summasi buyurtmaning stars_amount ustunida (stars.ts).
  */
 import { env } from '../../lib/env.ts';
 import { getOrder, completeOrder, recordPayment, type OrderRecord } from '../../lib/db.ts';
@@ -62,8 +63,9 @@ function validate(q: { from?: { id: number | string }; currency: string; total_a
   if (!order) return { ok: false as const, error: 'Buyurtma topilmadi' };
   if (order.user_id !== String(payerId)) return { ok: false as const, error: "Bu buyurtma sizniki emas" };
   if (order.status === 'cancelled' || order.status === 'refunded') return { ok: false as const, error: 'Buyurtma bekor qilingan' };
-  if (q.currency !== 'UZS') return { ok: false as const, error: "Valyuta noto'g'ri" };
-  if (!Number.isInteger(q.total_amount) || q.total_amount !== Math.round(order.amount * 100)) return { ok: false as const, error: "Summa noto'g'ri" };
+  const stars = q.currency === 'XTR' && Boolean(order.stars_amount);
+  if (q.currency !== 'UZS' && !stars) return { ok: false as const, error: "Valyuta noto'g'ri" };
+  if (!Number.isInteger(q.total_amount) || q.total_amount !== (stars ? order.stars_amount : Math.round(order.amount * 100))) return { ok: false as const, error: "Summa noto'g'ri" };
   return { ok: true as const, order };
 }
 
@@ -94,9 +96,9 @@ export function handleSuccessfulPayment(payerId: number | string, sp: Successful
     recordPayment({
       orderId: v.order.id, userId: v.order.user_id, provider: 'telegram',
       providerTxId: sp.telegram_payment_charge_id, amountTiyin: sp.total_amount, status: 'paid',
-      raw: { provider_payment_charge_id: sp.provider_payment_charge_id },
+      raw: { provider_payment_charge_id: sp.provider_payment_charge_id, currency: sp.currency },
     });
-    const r = completeOrder(v.order.id, 'telegram');
+    const r = completeOrder(v.order.id, sp.currency === 'XTR' ? 'stars' : 'telegram');
     return r.success ? { success: true, order: r.order } : { success: false, message: r.message };
   });
 }

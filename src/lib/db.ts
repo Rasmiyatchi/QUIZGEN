@@ -6,6 +6,9 @@ import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEff
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
 import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
+import { track } from './events.ts';
+import { listExams, solvedDays } from './planner.ts';
+import { addDays, tashkentDay } from '../../shared/tashkent.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -28,13 +31,16 @@ export interface UserRecord {
   created_at?: string;
 }
 
+export type PaymentMethod = 'click' | 'payme' | 'telegram' | 'stars' | 'manual' | 'demo';
 export interface OrderRecord {
   id: string;
   user_id: string;
   plan: 'start' | 'pro' | 'master';
   amount: number;
   status: 'pending' | 'pending_review' | 'completed' | 'cancelled' | 'refunded';
-  payment_method: 'click' | 'payme' | 'telegram' | 'manual' | 'demo';
+  payment_method: PaymentMethod;
+  /** Stars narxi so'ralgan bo'lsa. amount bu holda ham so'mda qoladi */
+  stars_amount?: number | null;
   proof_image?: string;
   admin_note?: string;
   reviewed_by?: string;
@@ -572,7 +578,8 @@ function publicQuizFilter(params: { q?: string; category?: string }): { where: s
   const conditions: string[] = [
     "q.visibility = 'public'",
     "(q.status IS NULL OR q.status IN ('published', 'active'))",
-    'q.total_questions > 0' // hamma savoli javobsiz test (javobini egasi belgilaguncha) ro'yxatda chiqmaydi
+    'q.total_questions > 0', // hamma savoli javobsiz test (javobini egasi belgilaguncha) ro'yxatda chiqmaydi
+    `${REPORTERS} < ${REPORT_HIDE_THRESHOLD}`
   ];
   const queryParams: any[] = [];
 
@@ -642,8 +649,7 @@ export function getFeaturedQuizzes(limit = 6): any[] {
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
     WHERE (q.is_featured = 1 OR q.total_questions >= 20) 
-      AND q.visibility = 'public'
-      AND (q.status IS NULL OR q.status IN ('published', 'active'))
+      AND ${publicQuizFilter({}).where}
     ORDER BY q.views_count DESC, q.created_at DESC
     LIMIT ?
   `).all(limit) as any[];
@@ -714,11 +720,14 @@ export function forkQuiz(userId: string, quizId: string): QuizRecord | null {
 }
 
 // 9. Shikoyat qilish (Report) — 5 ta shikoyatdan so'ng test avtomatik yashiriladi
-export const REPORT_HIDE_THRESHOLD = 5;
+export const REPORT_HIDE_THRESHOLD = 3;
+/** Admin hali ko'rmagan shikoyat qilganlar soni (turli odam) */
+const REPORTERS = "(SELECT COUNT(DISTINCT reporter_id) FROM quiz_reports r WHERE r.quiz_id = q.id AND r.status = 'pending')";
 
 /**
  * Shikoyat. Bir foydalanuvchi bir testga bitta ochiq shikoyat qoldira oladi; egasi o'z testiga shikoyat qila olmaydi.
- * Test yashiriladi (moderatsiyaga) FAQAT turli foydalanuvchilardan REPORT_HIDE_THRESHOLD ta ochiq shikoyat bo'lganda.
+ * REPORT_HIDE_THRESHOLD ta turli odam shikoyat qilsa, test admin ko'rguncha kutubxonadan yashirinadi (publicQuizFilter).
+ * Test holati o'zgarmaydi: havolasi va guruh xonasi ishlayveradi, shikoyat rad etilsa test ro'yxatga o'zi qaytadi.
  */
 export function reportQuiz(reporterId: string, quizId: string, reason: string, details?: string): { success: boolean; hidden: boolean; duplicate?: boolean; message?: string } {
   const quiz = dbInstance.prepare('SELECT id, user_id FROM quizzes WHERE id = ?').get(quizId) as any;
@@ -733,13 +742,8 @@ export function reportQuiz(reporterId: string, quizId: string, reason: string, d
     VALUES (?, ?, ?, ?, 'pending', datetime('now'))
   `).run(generateId(), reporterId, quizId, details ? `${reason}: ${details}`.slice(0, 500) : reason);
 
-  const count = (dbInstance.prepare("SELECT COUNT(DISTINCT reporter_id) AS c FROM quiz_reports WHERE quiz_id = ? AND status = 'pending'").get(quizId) as any).c || 0;
-  let hidden = false;
-  if (count >= REPORT_HIDE_THRESHOLD) {
-    dbInstance.prepare(`UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?`).run(quizId);
-    hidden = true;
-  }
-  return { success: true, hidden };
+  const { c } = dbInstance.prepare(`SELECT ${REPORTERS} AS c FROM quizzes q WHERE q.id = ?`).get(quizId) as any;
+  return { success: true, hidden: c >= REPORT_HIDE_THRESHOLD };
 }
 
 // 10. Papkalar boshqaruvi
@@ -982,9 +986,8 @@ export function listAttempts(userId: string, limit = 20, offset = 0): { attempts
 
 /** Ketma-ket kunlar. Kecha ham, bugun ham test yechilmagan bo'lsa zanjir uzilgan, bazadagi eski son ko'rsatilmaydi. */
 export function currentStreak(user: Pick<UserRecord, 'streak_days' | 'streak_updated_on'> | null): number {
-  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const last = user?.streak_updated_on;
-  return last === day(Date.now()) || last === day(Date.now() - 86_400_000) ? user?.streak_days || 0 : 0;
+  return last === tashkentDay() || last === addDays(tashkentDay(), -1) ? user?.streak_days || 0 : 0;
 }
 
 /** Kabinet: bitta javobda hammasi. Testlar soni oshsa ham so'rovlar soni o'zgarmaydi. */
@@ -996,7 +999,8 @@ export function getDashboard(userId: string, limit = 20) {
       FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong' AND scope <> 'bot'
     )
     SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, last.percentage, COUNT(*) OVER () AS all_count,
-           (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
+           (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count,
+           EXISTS (SELECT 1 FROM rooms r WHERE r.quiz_id = q.id) AS has_room
     FROM quizzes q LEFT JOIN last ON last.quiz_id = q.id AND last.n = 1
     WHERE q.user_id = ? AND ${QUIZ_NOT_DELETED}
     ORDER BY q.created_at DESC, q.rowid DESC LIMIT ?
@@ -1048,9 +1052,14 @@ export function getDashboard(userId: string, limit = 20) {
       reviewCount: r.review_count,
       percentage: r.percentage === null ? null : Math.round(r.percentage),
       mistakes: byQuiz[r.id] || 0,
+      hasRoom: Boolean(r.has_room),
     })),
     quizCount: rows[0]?.all_count || 0,
     streak: currentStreak(getUser(userId)),
+    // Kun raqami serverniki: telefon soat mintaqasi boshqa bo'lsa ham "N kun" va taqvim bir xil chiqadi
+    today: tashkentDay(),
+    solvedDays: solvedDays(userId),
+    exams: listExams(userId),
     mistakes: Object.values(byQuiz).reduce((s, n) => s + n, 0),
     cards: { due: cards.reduce((s, c) => s + Number(c.due), 0), quizId: (cards[0]?.id as string | undefined) ?? null },
   };
@@ -1066,9 +1075,8 @@ export function updateUserGamification(userId: string, xpEarned: number): {
     return { streak_days: 0, xp: xpEarned, streak_extended: false };
   }
 
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
-  const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+  const today = tashkentDay();
+  const yesterday = addDays(today, -1);
 
   let currentStreak = user.streak_days || 0;
   let streakExtended = false;
@@ -1203,7 +1211,7 @@ export function cancelUserSubscription(userId: string, reason: string = 'Admin t
 export function createOrder(data: {
   userId: string;
   plan: 'start' | 'pro' | 'master';
-  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo' | 'pending';
+  paymentMethod?: PaymentMethod | 'pending';
   promoCode?: string;
 }): OrderRecord {
   const planInfo = PRICING_PLANS[data.plan];
@@ -1236,6 +1244,10 @@ export function getOrder(orderId: string): OrderRecord | null {
   return (row as OrderRecord) || null;
 }
 
+export function setOrderStars(orderId: string, stars: number): void {
+  dbInstance.prepare("UPDATE orders SET stars_amount = ? WHERE id = ? AND status IN ('pending', 'pending_review')").run(stars, orderId);
+}
+
 /**
  * Buyurtmani "to'langan" qiladi. IDEMPOTENT: holat o'tishi bitta UPDATE ... WHERE status IN (pending, pending_review)
  * bilan bajariladi va obuna shu tranzaksiya ichida beriladi — buyurtmani 10 marta "to'landi" qilsangiz ham
@@ -1243,7 +1255,7 @@ export function getOrder(orderId: string): OrderRecord | null {
  */
 export function completeOrder(
   orderId: string,
-  paymentMethod?: 'click' | 'payme' | 'telegram' | 'manual' | 'demo'
+  paymentMethod?: PaymentMethod
 ): { success: boolean; user?: UserRecord; order?: OrderRecord; message?: string; alreadyCompleted?: boolean } {
   const order = getOrder(orderId);
   if (!order) return { success: false, message: "Buyurtma topilmadi" };
@@ -1254,7 +1266,7 @@ export function completeOrder(
   if (!PRICING_PLANS[order.plan]) return { success: false, message: "Tarif ma'lumoti xato" };
 
   try {
-    return inTransaction(() => {
+    const done = inTransaction(() => {
       const upd = dbInstance.prepare(`
         UPDATE orders SET status = 'completed', payment_method = ?, completed_at = datetime('now')
         WHERE id = ? AND status IN ('pending', 'pending_review')
@@ -1272,6 +1284,8 @@ export function completeOrder(
         order: getOrder(orderId) || undefined,
       };
     });
+    if (done.success) track('payment_done', order.user_id, { plan: order.plan, method: done.order?.payment_method });
+    return done;
   } catch (err: any) {
     return { success: false, message: err.message };
   }
@@ -1567,7 +1581,7 @@ export function getAuditLogs(limit = 50, offset = 0) {
 
 export function getAdminStats() {
   const empty = {
-    totalUsers: 0, totalQuizzes: 0, totalAttempts: 0, totalOrders: 0, totalRevenue: 0,
+    totalUsers: 0, totalQuizzes: 0, totalAttempts: 0, totalOrders: 0, totalRevenue: 0, totalStars: 0,
     newUsersToday: 0, newUsers7d: 0, newUsers30d: 0,
     revenueToday: 0, revenue7d: 0, revenue30d: 0,
     aiUsageToday: 0, aiUsage7d: 0,
@@ -1599,7 +1613,7 @@ export function getAdminStats() {
     activeSubs.free = Math.max(0, totalUsers - best.size);
 
     const sumRevenue = (sinceIso?: string) =>
-      one(`SELECT COALESCE(sum(amount), 0) AS c FROM orders WHERE status = 'completed' ${sinceIso ? 'AND completed_at >= ?' : ''}`, ...(sinceIso ? [sinceIso] : []));
+      one(`SELECT COALESCE(sum(amount), 0) AS c FROM orders WHERE status = 'completed' AND payment_method <> 'stars' ${sinceIso ? 'AND completed_at >= ?' : ''}`, ...(sinceIso ? [sinceIso] : []));
     const iso = (n: number) => new Date(now - n * 86400000).toISOString().replace('T', ' ').slice(0, 19);
 
     return {
@@ -1608,6 +1622,7 @@ export function getAdminStats() {
       totalAttempts: one('SELECT count(*) AS c FROM attempts'),
       totalOrders: one('SELECT count(*) AS c FROM orders'),
       totalRevenue: sumRevenue(),
+      totalStars: one("SELECT COALESCE(sum(stars_amount), 0) AS c FROM orders WHERE status = 'completed' AND payment_method = 'stars'"),
       newUsersToday: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', day),
       newUsers7d: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', dayAgo(7)),
       newUsers30d: one('SELECT count(*) AS c FROM users WHERE created_at >= ?', dayAgo(30)),
@@ -1818,7 +1833,7 @@ export function getReportedQuizzes(limit = 50, offset = 0): any[] {
   try {
     const sql = `
       SELECT r.id as report_id, r.quiz_id, r.reporter_id, r.reason, r.status as report_status, r.created_at as reported_at,
-             q.title as quiz_title, q.status as quiz_status, q.visibility, q.user_id as author_id,
+             q.title as quiz_title, q.status as quiz_status, q.visibility, q.user_id as author_id, ${REPORTERS} AS reporters, ${REPORTERS} >= ${REPORT_HIDE_THRESHOLD} AS unlisted,
              u.first_name as author_name, u.username as author_username
       FROM quiz_reports r
       LEFT JOIN quizzes q ON r.quiz_id = q.id
@@ -1838,15 +1853,10 @@ export function resolveReport(reportId: string, action: 'dismiss' | 'hide' | 'de
     const report = dbInstance.prepare('SELECT * FROM quiz_reports WHERE id = ?').get(reportId) as any;
     if (!report) return false;
 
-    if (action === 'dismiss') {
-      dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE id = ?").run(reportId);
-    } else if (action === 'hide') {
-      dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE id = ?").run(reportId);
-      dbInstance.prepare("UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?").run(report.quiz_id);
-    } else if (action === 'delete') {
-      dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE id = ?").run(reportId);
-      removeQuiz(report.quiz_id);
-    }
+    // Admin testni ko'rdi: qaror shu test ustidagi hamma ochiq shikoyatga tegishli
+    dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE quiz_id = ? AND status = 'pending'").run(report.quiz_id);
+    if (action === 'hide') dbInstance.prepare("UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?").run(report.quiz_id);
+    else if (action === 'delete') removeQuiz(report.quiz_id);
 
     addAuditLog(adminId, `resolve_report_${action}`, 'quiz_report', reportId, { quiz_id: report.quiz_id });
     return true;

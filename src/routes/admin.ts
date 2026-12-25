@@ -10,6 +10,8 @@ import { escapeHtml } from '../lib/security.ts';
 import { getDatabase, getUser, addAuditLog, updatePromoCode, bulkGrantSubscriptions } from '../lib/db.ts';
 import { PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
+import { env } from '../lib/env.ts';
+import { usageReport } from '../lib/events.ts';
 import { isAiEnabled, setSetting } from '../lib/settings.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
@@ -39,6 +41,8 @@ const planUpdateSchema = z
     name: z.string().trim().min(2).max(60).optional(),
     subtitle: z.string().trim().max(120).optional(),
     priceSom: z.number().int().min(1000).max(100_000_000).optional(),
+    /** Telegram Stars narxi; null — Stars bilan sotilmaydi */
+    starsPrice: z.number().int().min(1).max(100_000).nullable().optional(),
     durationDays: z.number().int().min(1).max(3650).optional(),
     isActive: z.boolean().optional(),
     badge: z.string().trim().max(30).nullable().optional(),
@@ -55,6 +59,7 @@ function listPlans() {
     name: r.name,
     subtitle: r.description,
     priceSom: Math.round(r.price_tiyin / 100),
+    starsPrice: r.stars_price ?? null,
     durationDays: r.duration_days,
     isActive: Boolean(r.is_active),
     badge: r.badge,
@@ -83,19 +88,20 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     const row = db.prepare('SELECT * FROM plans WHERE id = ?').get(id) as any;
     if (!row) return res.status(404).json({ error: 'Tarif topilmadi.' });
 
-    if (id === 'free' && (b.priceSom !== undefined || b.durationDays !== undefined || b.isActive === false)) {
+    if (id === 'free' && (b.priceSom !== undefined || b.starsPrice || b.durationDays !== undefined || b.isActive === false)) {
       return res.status(400).json({ error: "Bepul tarifning narxi, muddati va faolligini o'zgartirib bo'lmaydi." });
     }
     const ent = { ...JSON.parse(row.entitlements), ...(b.entitlements || {}) };
 
     db.prepare(`
-      UPDATE plans SET name = ?, description = ?, price_tiyin = ?, duration_days = ?, is_active = ?,
+      UPDATE plans SET name = ?, description = ?, price_tiyin = ?, stars_price = ?, duration_days = ?, is_active = ?,
         badge = ?, popular = ?, features = ?, entitlements = ?
       WHERE id = ?
     `).run(
       b.name ?? row.name,
       b.subtitle ?? row.description,
       b.priceSom !== undefined ? b.priceSom * 100 : row.price_tiyin,
+      b.starsPrice !== undefined ? b.starsPrice : row.stars_price,
       b.durationDays ?? row.duration_days,
       b.isActive !== undefined ? (b.isActive ? 1 : 0) : row.is_active,
       b.badge !== undefined ? b.badge : row.badge,
@@ -124,6 +130,12 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     loadPlansFromDb(db);
     addAuditLog(actor(req), 'plan_reset', 'plan', seed.id);
     res.json({ success: true, plan: listPlans().find((p) => p.id === seed.id) });
+  });
+
+  // ---------- O'lchov: voronka va qaytish (v5/F8.6) ----------
+  router.get('/usage', (req, res) => {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    res.json({ success: true, starsEnabled: env.STARS_ENABLED, ...usageReport(days) });
   });
 
   // ---------- Shaxsiy AI limiti (qo'lda) ----------

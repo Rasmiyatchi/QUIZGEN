@@ -13,10 +13,13 @@ import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
 import {
-  getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
+  getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getQuizCard, getUserOrders, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
   clearBotBlocked, setQuizVisibility, type QuizRecord,
 } from '../lib/db.ts';
 import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
+import { track } from '../lib/events.ts';
+import { getReminder, setReminder } from '../lib/planner.ts';
+import { moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { mergeDraft } from '../../shared/draft.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
@@ -24,13 +27,14 @@ import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility }
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, plansScreen, quizScreen, readyScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
 import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
+import { buildRoom, refreshRooms } from '../services/room-board.ts';
 import * as legacy from '../services/telegram-bot.ts';
 
 /** AI vazifasi tugaganda ishlatiladigan bot (bitta marta ro'yxatdan o'tadi). */
@@ -100,7 +104,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   const { token, appUrl } = opts;
   const bot = new Bot(token, opts.botInfo ? { botInfo: opts.botInfo } : undefined);
   registerJobHook();
-  const botUsername = () => opts.username || env.TELEGRAM_BOT_USERNAME || bot.botInfo?.username || 'quizgenrobot';
+  // Token kimniki bo'lsa, nom ham o'shaniki: sozlamadagi nom boshqa botniki bo'lib qolsa, guruhdagi /start@bot buyrug'i javobsiz qolardi
+  const botUsername = () => opts.username || (bot.isInited() ? bot.botInfo.username : env.TELEGRAM_BOT_USERNAME);
 
   // ---------- yordamchilar ----------
   const uidOf = (ctx: Context) => String(ctx.from!.id);
@@ -193,10 +198,33 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   bot.use(async (ctx, next) => {
     if (!ctx.chat || ctx.chat.type === 'private') return next();
     if (ctx.callbackQuery) return /^q:(pub|hide):/.test(ctx.callbackQuery.data || '') ? next() : void (await ack(ctx, 'Buni bot bilan shaxsiy chatda oching.'));
-    const command = /^\/([a-z]+)(?:@(\w+))?/i.exec(ctx.message?.text || '');
+    if (ctx.message?.migrate_to_chat_id) return refreshRooms(token, moveRooms(ctx.chat.id, ctx.message.migrate_to_chat_id));
+    const command = /^\/([a-z]+)(?:@(\w+))?(?:\s+(\S+))?/i.exec(ctx.message?.text || '');
     if (!command || (command[2] && command[2].toLowerCase() !== botUsername().toLowerCase())) return;
+    const invited = command[1].toLowerCase() === 'start' && /^quiz_([\w-]+)$/.exec(command[3] || '');
+    if (invited) return openRoomHere(ctx, invited[1]);
     if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(command[1].toLowerCase())) await say(ctx, groupScreen(botUsername()));
   });
+
+  /**
+   * "Guruh xonasi ochish" tugmasi guruhni tanlatib, shu yerga /start@bot quiz_<id> yuboradi. Xona shu guruhga bitta:
+   * qayta ochilsa, reyting saqlanadi, xabar esa pastga yangidan tushadi va eskisi o'chadi.
+   */
+  async function openRoomHere(ctx: Context, quizId: string) {
+    const quiz = getQuizCard(quizId);
+    // Guruhning yashirin admini GroupAnonymousBot nomidan yozadi: unda foydalanuvchi yozuvi yo'q
+    const uid = ctx.from && !ctx.from.is_bot ? uidOf(ctx) : null;
+    if (!quiz || quiz.visibility === 'private' || !quiz.total_questions || !canViewQuiz(quiz, { uid: uid ?? '' })) return void (await say(ctx, { text: ROOM_CLOSED }));
+    const room = openRoom(quiz.id, ctx.chat!.id, uid);
+    try {
+      setRoomMessage(room.id, await say(ctx, buildRoom(room, { appUrl, botUsername: botUsername() })!));
+      if (room.message_id) ctx.api.deleteMessage(ctx.chat!.id, room.message_id).catch(() => {});
+    } catch (e) {
+      if (!(e instanceof GrammyError) || !uid) throw e;
+      console.warn('[Xona] guruhga yozilmadi:', e.description);
+      await bot.api.sendMessage(uid, "Guruhga yoza olmadim. Guruh sozlamasida botga xabar yozishga ruxsat bering va xonani qayta oching.").catch(() => {});
+    }
+  }
 
   // ====================== BUYRUQLAR ======================
   const oldKeyboardGone = new Set<number>();
@@ -232,6 +260,30 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   bot.command(['hisobim', 'status', 'profil'], answer((ctx) => accountScreen(uidOf(ctx), ctx.from!.first_name)));
   bot.command(['yordam', 'help'], answer((ctx) => helpScreen(viewOf(ctx))));
   bot.command('cancel', answer(() => ({ text: 'Bekor qilindi. Test uchun faylni shu yerga yuboring.' })));
+
+  // To'lov bo'yicha murojaat: matni adminlarga boradi, 10 daqiqada bittadan ko'p emas
+  const supportAt = new Map<string, number>();
+  bot.command('paysupport', async (ctx) => {
+    leave(ctx);
+    const text = String(ctx.match || '').trim().slice(0, 2000);
+    if (!text || !env.ADMIN_TELEGRAM_IDS.length) return void (await say(ctx, paySupportScreen(viewOf(ctx), env.ADMIN_TELEGRAM_IDS.length > 0)));
+    const uid = uidOf(ctx);
+    if (Date.now() - (supportAt.get(uid) ?? 0) < 10 * 60_000) return void (await say(ctx, { text: 'Oldingi xabaringiz yetib borgan. Javobini shu yerda kuting.' }));
+    const orders = getUserOrders(uid).slice(0, 3).map((o) => `<code>${o.id}</code> ${o.plan}, ${orderPrice(o)}, ${o.status}`);
+    const from = `${escapeHtml(ctx.from!.first_name)}${ctx.from!.username ? ` (@${escapeHtml(ctx.from!.username)})` : ''}, ID <code>${uid}</code>`;
+    const card = `<b>To'lov bo'yicha murojaat</b>\n${from}\n\n${escapeHtml(text)}\n\n${orders.length ? orders.join('\n') : "Buyurtmasi yo'q."}\n\nJavob: admin panel, Foydalanuvchilar. Stars'ni qaytarish: /refund va buyurtma raqami`;
+    const sent = await Promise.all(env.ADMIN_TELEGRAM_IDS.map((id) => bot.api.sendMessage(id, card, html).then(() => true, () => false)));
+    if (!sent.some(Boolean)) return void (await say(ctx, { text: "Xabar yetib bormadi. Birozdan keyin qayta yuboring." }));
+    supportAt.set(uid, Date.now());
+    await say(ctx, { text: 'Xabaringiz administratorga yetdi. Javob shu chatga keladi.' });
+  });
+
+  // Har eslatma ostidagi tugma
+  bot.callbackQuery('r:off', async (ctx) => {
+    await ack(ctx);
+    setReminder(uidOf(ctx), false, getReminder(uidOf(ctx)).time);
+    await show(ctx, reminderOffScreen());
+  });
 
   const methods = () => cancelRow(
     new InlineKeyboard().text('Fayl', 'w:m:file').text('Matn', 'w:m:text').row().text('AI bilan', 'w:m:ai').text('Savolma-savol', 'w:m:manual').row().text("Telegram so'rovnomalaridan", 'w:m:poll'),
@@ -291,6 +343,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       const d = await QuizCreationService.draftFromFile(buf, fileName, doc.mime_type);
       if (!d.success) return void (await update({ text: `${label}\n\n${UNREADABLE}`, reply_markup: new InlineKeyboard().text('Qanday ishlaydi?', 's:how') }));
       const questions = mergeDraft(d.questions, d.review);
+      track('file_upload', uidOf(ctx), { from: 'bot', questions: questions.length, unclear: d.review.length });
       await update({ text: `${label}\n${questions.length} ta savol topildi, javoblarni tekshiryapman…` });
       await update(publish(ctx, { title: fileName.replace(/\.[^/.]+$/, ''), questions, sourceType: 'hemis', time: 'auto' }).screen);
     } catch (e: any) {
@@ -634,6 +687,10 @@ export async function setUpProfile(bot: Bot, appUrl: string, opts: { menuButton:
 /** Telegram bilan ulanadi: profil, webhook yoki polling. */
 export async function launchBot(bot: Bot, appUrl: string): Promise<void> {
   await bot.init();
+  if (bot.botInfo.username.toLowerCase() !== env.TELEGRAM_BOT_USERNAME.toLowerCase()) console.warn(`[DIQQAT] TELEGRAM_BOT_USERNAME=${env.TELEGRAM_BOT_USERNAME}, lekin token @${bot.botInfo.username} botiniki. Saytdagi havolalar boshqa botga olib boradi.`);
+  botFeatures.mainApp = bot.botInfo.has_main_web_app;
+  if (!botFeatures.mainApp && !env.TELEGRAM_MINI_APP_NAME) console.warn("[DIQQAT] Botning asosiy Mini App'i yo'q: @BotFather, Bot Settings, Configure Mini App. Ungacha guruhdagi tugma avval bot chatini ochadi.");
+  if (!bot.botInfo.can_join_groups) console.warn("[DIQQAT] Botni guruhga qo'shib bo'lmaydi: @BotFather, /setjoingroups. Guruh xonasi ochilmaydi.");
   // Menyu tugmasi botning HAMMA foydalanuvchisiga o'zgaradi. Polling sinov uchun: manzil vaqtinchalik bo'lsa, tugma keyin ishlamay qolardi
   await setUpProfile(bot, appUrl, { menuButton: botMode() === 'webhook' && appUrl.startsWith('https://') });
 
