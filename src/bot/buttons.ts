@@ -49,6 +49,19 @@ export function miniAppButton(
   return { text: opts.text, url: miniAppLink(path, opts.botUsername) ?? url };
 }
 
+/** Botning BotFather'dagi sozlamalari. launchBot() getMe javobidan to'ldiradi. */
+export const botFeatures = { inline: true };
+
+/**
+ * "Guruhga yuborish": odam guruhni tanlaydi, inline natijada shu test chiqadi va u yerdagi tugma Mini App'da testni ochadi.
+ * Inline rejim o'chiq bo'lsa Telegram bunday tugmani rad etadi, o'rniga oddiy ulashish oynasi ochiladi.
+ */
+export function groupButton(quiz: { id: string; slug?: string; title: string }, botUsername?: string, text = 'Guruhga yuborish') {
+  if (botFeatures.inline) return { text, switch_inline_query_chosen_chat: { query: quiz.slug || quiz.id, allow_group_chats: true } };
+  const link = miniAppLink(`/quiz/${quiz.id}`, botUsername);
+  return link && { text, url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(quiz.title)}` };
+}
+
 /** Tugmalar qatorlari: `null` tugmalar va bo'sh qatorlar tushib qoladi. */
 export function keyboardRows<T>(rows: (T | null | false | undefined)[][]): T[][] {
   return rows.map((r) => r.filter(Boolean) as T[]).filter((r) => r.length > 0);

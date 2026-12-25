@@ -13,7 +13,7 @@ import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitle
 import { isAiEnabled, setSetting } from '../lib/settings.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
-import { sendTelegramMessage } from '../services/telegram-bot.ts';
+import { giftText, sendTelegramMessage } from '../services/telegram-bot.ts';
 
 const planIdSchema = z.enum(['free', 'start', 'pro', 'master']);
 
@@ -207,10 +207,10 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     const result = bulkGrantSubscriptions(ids, b.plan, days, actor(req), b.reason || 'Admin ommaviy obunasi');
 
     if (b.notifyUsers !== false && opts.botToken) {
-      const planName = escapeHtml(PRICING_PLANS[b.plan as PaidPlanId].name);
+      const planName = PRICING_PLANS[b.plan as PaidPlanId].name;
       for (const r of result.results) {
         if (r.success && r.id && !String(r.id).startsWith('demo_')) {
-          sendTelegramMessage(opts.botToken, r.id, `🎁 <b>Sizga obuna taqdim etildi!</b>\n\nTarif: <b>${planName}</b>\nMuddat: <b>${days} kun</b>`).catch(() => {});
+          sendTelegramMessage(opts.botToken, r.id, giftText(planName, days)).catch(() => {});
         }
       }
     }

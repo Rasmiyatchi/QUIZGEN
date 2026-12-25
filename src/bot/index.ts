@@ -1,12 +1,14 @@
 /**
- * M4 — Telegram bot (grammY). Webhook (production) yoki long-polling (development).
+ * Telegram bot (grammY). Webhook (production) yoki long-polling (development).
  *
- * Menyu: ➕ Test yaratish · 📚 Kutubxona · ▶️ Yechish · 💎 Obuna · 👤 Profil
- * "Test yaratish" ustasi 5 usul: fayl, matn, AI, savol-savol, quiz-poll forward.
- * Usta holati bazada (bot_sessions). Test yaratish web bilan bir xil QuizCreationService orqali.
- * Eski buyruqlar (admin, to'lov, kirish, inline) telegram-bot.ts dagi ishlovchilarga o'tkaziladi.
+ * v5/F7 qoidasi: bitta ish — bitta xabar. Tugma bosilsa yangi xabar yuborilmaydi, o'sha xabar yangilanadi (`show`).
+ * Ustada odam matn yozsa, botning oldingi savoli o'chiriladi va keyingisi pastda chiqadi (`step`).
+ * Fayl kelganda bitta xabar uch holatdan o'tadi: o'qilyapti, tekshirilyapti, test tayyor.
+ *
+ * Matnlar va tugmalar: cards.ts. Botda 10 ta savol: chat-solve.ts. Usta holati bazada (bot_sessions).
+ * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
-import { Bot, InlineKeyboard, Keyboard, webhookCallback, type Context } from 'grammy';
+import { Bot, GrammyError, InlineKeyboard, webhookCallback, type Context } from 'grammy';
 import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
@@ -18,16 +20,21 @@ import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { mergeDraft } from '../../shared/draft.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
-import { QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
+import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
-import { miniAppButton, miniAppLink, keyboardRows, type ChatType } from './buttons.ts';
+import { botFeatures } from './buttons.ts';
+import {
+  accountScreen, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, plansScreen, quizScreen, readyScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
+} from './cards.ts';
+import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
 import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
 import * as legacy from '../services/telegram-bot.ts';
 
 /** AI vazifasi tugaganda ishlatiladigan bot (bitta marta ro'yxatdan o'tadi). */
-let jobBot: { api: Bot['api']; reportDraftTo: (...a: any[]) => Promise<void> } | null = null;
+let jobBot: { api: Bot['api']; askName: (chatId: number | string, uid: string, questions: DraftQuestion[], notes: string[]) => Promise<void> } | null = null;
 let jobHookRegistered = false;
 function registerJobHook() {
   if (jobHookRegistered) return;
@@ -36,17 +43,21 @@ function registerJobHook() {
     if (job.source !== 'bot' || !job.chat_id || !jobBot) return;
     const cur = getSession(job.user_id);
     if (cur.state !== 'ai_wait' || cur.data.jobId !== job.id) return; // foydalanuvchi /cancel qilgan
+    // Fonda tugagan ish yangi xabar bilan keladi (tahrirda telefon jiringlamaydi), "tayyorlayapman" xabari esa o'chadi
+    if (cur.data.messageId) jobBot.api.deleteMessage(job.chat_id, cur.data.messageId).catch(() => {});
     if (job.status === 'done' && job.questions?.length) {
-      const extra = (job.notice ? `\n⚠️ ${escapeHtml(job.notice)}` : '')
-        + (job.dropped ? `\n⚠️ AI javobidagi ${job.dropped} ta yaroqsiz/takror savol tashlandi.` : '');
-      await jobBot.reportDraftTo(jobBot.api, job.chat_id, job.user_id, job.questions, 'gemini', undefined, extra);
+      await jobBot.askName(job.chat_id, job.user_id, job.questions, [
+        ...(job.notice ? [job.notice] : []),
+        ...(job.dropped ? [`AI javobidagi ${job.dropped} ta yaroqsiz yoki takror savol tashlandi.`] : []),
+      ]);
     } else {
       clearSession(job.user_id);
-      await jobBot.api.sendMessage(job.chat_id, `❌ ${escapeHtml(publicJobError(job) || '')}\nBu so'rov limitingizdan yechilmadi.`, { parse_mode: 'HTML' });
+      await jobBot.api.sendMessage(job.chat_id, `${escapeHtml(publicJobError(job) || 'AI test tuza olmadi.')}\nBu so'rov limitingizdan yechilmadi.`, html);
     }
   });
 }
 
+/** Eski versiyadagi pastki klaviatura yozuvlari. Klaviatura endi yuborilmaydi, lekin odamlarning telefonida turibdi va ishlashi kerak. */
 export const MENU = {
   create: '➕ Test yaratish',
   library: '📚 Kutubxona',
@@ -55,17 +66,21 @@ export const MENU = {
   profile: '👤 Profil',
 } as const;
 
+/** Telegram'dagi "Menyu" ro'yxati. /create, /cancel, /premium va /status ham ishlaydi, lekin bu yerda ko'rinmaydi. */
+export const COMMANDS = [
+  { command: 'start', description: 'Boshlash' },
+  { command: 'testlarim', description: 'Mening testlarim' },
+  { command: 'tariflar', description: 'Narxlar va imkoniyatlar' },
+  { command: 'hisobim', description: 'Tarifim va bugungi limit' },
+  { command: 'yordam', description: 'Yordam' },
+];
+
 const MAX_FILE_BYTES = env.MAX_UPLOAD_MB * 1024 * 1024; // F0.7: web bilan bir xil chegara
-const TIME_OPTIONS = [0, 10, 20, 30, 45, 60];
-const VIS_LABEL: Record<Visibility, string> = { private: '🔒 Faqat men', unlisted: '🔗 Havola orqali', public: '🌍 Kutubxonada' };
-const SIMPLE_ERROR = "⚠️ Nimadir xato ketdi. Birozdan keyin qayta urinib ko'ring.";
-const timeLabel = (min: number | 'auto') => (min === 'auto' ? 'savol soniga qarab' : min === 0 ? 'cheklanmagan' : `${min} daqiqa`);
-
-export function mainMenu() {
-  return new Keyboard().text(MENU.create).text(MENU.library).row().text(MENU.solve).text(MENU.plans).row().text(MENU.profile).resized().persistent();
-}
-
-const html = { parse_mode: 'HTML' as const };
+const TIME_OPTIONS = [10, 20, 30, 45, 60];
+const SIMPLE_ERROR = "Nimadir xato ketdi. Birozdan keyin qayta urinib ko'ring.";
+const html = { parse_mode: 'HTML' as const, link_preview_options: { is_disabled: true } };
+const plansButton = () => new InlineKeyboard().text('Tariflar', 'view_plans');
+const cancelRow = (kb = new InlineKeyboard()) => kb.row().text('Bekor qilish', 'w:cancel');
 
 interface BotOptions {
   token: string;
@@ -73,13 +88,6 @@ interface BotOptions {
   username?: string;
   /** Har chat uchun navbat (ishga tushganda). Berilmasa xabar shu zahoti, ketma-ket ishlanadi. */
   queue?: UpdateQueue;
-}
-
-interface DraftReport {
-  totalFound: number;
-  warnings: string[];
-  /** To'g'ri javobi ko'rinmagani uchun olinmagan pollar */
-  skippedPolls?: number;
 }
 
 /** Xabar qaysi navbatda turadi. Inline so'rov chatdagi faylni kutib qolmasin: uning navbati alohida. */
@@ -91,13 +99,56 @@ function queueKey(ctx: Context): string {
 export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   const { token, appUrl } = opts;
   const bot = new Bot(token, opts.botInfo ? { botInfo: opts.botInfo } : undefined);
-  const https = appUrl.startsWith('https://');
   registerJobHook();
   const botUsername = () => opts.username || env.TELEGRAM_BOT_USERNAME || bot.botInfo?.username || 'quizgenrobot';
 
   // ---------- yordamchilar ----------
   const uidOf = (ctx: Context) => String(ctx.from!.id);
-  const say = (ctx: Context, text: string, extra: Record<string, any> = {}) => ctx.reply(text, { ...html, ...extra });
+  const viewOf = (ctx: Context): View => ({ uid: uidOf(ctx), appUrl, chatType: ctx.chat?.type, botUsername: botUsername() });
+  const ack = (ctx: Context, alert?: string) => ctx.answerCallbackQuery(alert ? { text: alert, show_alert: true } : undefined).catch(() => {});
+
+  const say = async (ctx: Context, { text, ...extra }: Screen) => (await ctx.reply(text, { ...html, ...extra })).message_id;
+
+  /** Yuborilgan xabarni yangilaydi. Tahrirlab bo'lmasa (eski yoki o'chirilgan xabar), yangisini yuboradi. Ko'rinib turgan xabar raqamini qaytaradi. */
+  async function edit(chatId: number, messageId: number, { text, ...extra }: Screen): Promise<number> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await bot.api.editMessageText(chatId, messageId, text, { ...html, ...extra });
+        return messageId;
+      } catch (e) {
+        if (!(e instanceof GrammyError)) throw e;
+        if (/not modified/i.test(e.description)) return messageId;
+        const wait = e.parameters?.retry_after;
+        if (wait && wait <= 5 && attempt === 0) { await new Promise((r) => setTimeout(r, wait * 1000)); continue; }
+        return (await bot.api.sendMessage(chatId, text, { ...html, ...extra })).message_id;
+      }
+    }
+  }
+
+  /** Tugma bosilgan bo'lsa o'sha xabar yangilanadi, buyruq yoki matn kelgan bo'lsa yangi xabar yuboriladi. */
+  async function show(ctx: Context, s: Screen): Promise<number> {
+    const pressed = ctx.callbackQuery?.message;
+    return pressed ? edit(pressed.chat.id, pressed.message_id, s) : say(ctx, s);
+  }
+
+  /** Ustaning javob kutayotgan savoli: chat -> xabar raqami. Server qayta yonsa unutiladi, shunda eski savol o'chmay qoladi, xolos. */
+  const asked = new Map<number, number>();
+  function dropQuestion(ctx: Context) {
+    const id = asked.get(ctx.chat!.id);
+    asked.delete(ctx.chat!.id);
+    if (id && id !== ctx.callbackQuery?.message?.message_id) ctx.api.deleteMessage(ctx.chat!.id, id).catch(() => {});
+  }
+  /** Ustaning navbatdagi savoli */
+  async function step(ctx: Context, text: string, kb: InlineKeyboard | null = cancelRow()) {
+    const id = await show(ctx, { text, ...(kb ? { reply_markup: kb } : {}) });
+    dropQuestion(ctx);
+    asked.set(ctx.chat!.id, id);
+  }
+  /** Usta tugadi yoki tashlab ketildi */
+  function leave(ctx: Context) {
+    clearSession(uidOf(ctx));
+    dropQuestion(ctx);
+  }
 
   if (opts.queue) {
     const queue = opts.queue;
@@ -118,142 +169,103 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     }
   });
 
-  function categories(): string[] {
-    return (getDatabase().prepare('SELECT name FROM categories WHERE is_active = 1 ORDER BY sort').all() as any[]).map((r) => r.name);
-  }
-
-  async function sendMenu(ctx: Context, text = 'Bo\'limni tanlang 👇') {
-    await say(ctx, text, { reply_markup: mainMenu() });
-  }
-
-  function methodKeyboard() {
-    return new InlineKeyboard()
-      .text('📄 Fayl (.docx/.txt/.pdf)', 'w:m:file').row()
-      .text('📝 Matn joylash', 'w:m:text').row()
-      .text('🤖 AI orqali', 'w:m:ai').row()
-      .text('✍️ Savol-savol qo\'lda', 'w:m:manual').row()
-      .text('📊 Quiz-poll forward', 'w:m:poll').row()
-      .text('✖️ Bekor qilish', 'w:cancel');
-  }
-
-  async function showCreateMenu(ctx: Context) {
-    clearSession(uidOf(ctx));
-    await say(ctx, '➕ <b>Test yaratish</b>\n\nQaysi usulda yaratamiz?', { reply_markup: methodKeyboard() });
-  }
-
-  // ---------- savollar qoralamasi -> nom/kategoriya/vaqt/ko'rinish -> nashr ----------
-  async function reportDraftTo(
-    api: Bot['api'],
-    chatId: number | string,
-    uid: string,
-    questions: DraftQuestion[],
-    sourceType: 'hemis' | 'gemini' | 'manual',
-    report?: DraftReport,
-    extra = ''
-  ) {
-    setSession(uid, 'name', { questions, sourceType });
-    const ent = getEffectiveEntitlements(uid).entitlements;
-    const unsure = questions.filter((q) => q.needsReview).length;
-    let msg = `✅ <b>${questions.length - unsure} ta savol</b> o'qildi.`;
-    if (unsure) msg += `\n⚠️ ${unsure} ta savolda to'g'ri javob aniqlanmadi. Test saqlangach, javobini o'zingiz belgilaysiz. Unga qadar ular testda chiqmaydi.`;
-    if (report) {
-      msg += `\n📋 Topildi: ${report.totalFound}`;
-      if (report.skippedPolls) msg += `\n⚠️ ${report.skippedPolls} ta poll o'tkazib yuborildi: to'g'ri javobi ko'rinmaydi.`;
-      for (const w of report.warnings.slice(0, 4)) msg += `\n• ${escapeHtml(w)}`;
+  // ====================== MIDDLEWARE ======================
+  /** Shu xabari bilan birinchi marta kelganlar: ularda eski klaviatura bo'lmaydi */
+  const newcomers = new WeakSet<Context>();
+  // Foydalanuvchini yozish + ban tekshiruvi
+  bot.use(async (ctx, next) => {
+    const from = ctx.from;
+    if (from && !from.is_bot) {
+      if (!getUser(String(from.id))) newcomers.add(ctx);
+      upsertUser({ id: String(from.id), first_name: from.first_name || 'Foydalanuvchi', last_name: from.last_name, username: from.username, role: 'student' });
+      clearBotBlocked(String(from.id));
+      const u: any = getUser(String(from.id));
+      if (u?.is_banned) {
+        if (ctx.callbackQuery) await ack(ctx, 'Hisobingiz bloklangan');
+        else if (ctx.message) await say(ctx, { text: 'Hisobingiz bloklangan.' });
+        return;
+      }
     }
-    if (extra) msg += extra;
-    if (questions.length > ent.max_questions) msg += `\n⚠️ Tarifingizda bir testda ${ent.max_questions} tagacha savol saqlanadi — ortig'i kesiladi.`;
-    msg += `\n\n✏️ Endi <b>test nomini</b> yozing:`;
-    await api.sendMessage(chatId, msg, { ...html, reply_markup: new InlineKeyboard().text('Avtomatik nom', 'w:name:auto').text('✖️ Bekor', 'w:cancel') });
+    await next();
+  });
+
+  // Guruh: bot begona suhbatga aralashmaydi, birovning testlari va hisobi u yerda ko'rinmaydi. Kelgan fayldan test ham yaratilmaydi.
+  bot.use(async (ctx, next) => {
+    if (!ctx.chat || ctx.chat.type === 'private') return next();
+    if (ctx.callbackQuery) return /^q:(pub|hide):/.test(ctx.callbackQuery.data || '') ? next() : void (await ack(ctx, 'Buni bot bilan shaxsiy chatda oching.'));
+    const command = /^\/([a-z]+)(?:@(\w+))?/i.exec(ctx.message?.text || '');
+    if (!command || (command[2] && command[2].toLowerCase() !== botUsername().toLowerCase())) return;
+    if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(command[1].toLowerCase())) await say(ctx, groupScreen(botUsername()));
+  });
+
+  // ====================== BUYRUQLAR ======================
+  const oldKeyboardGone = new Set<number>();
+  /** Eski klaviaturani faqat yangi xabar olib tashlay oladi, shu xabar darhol o'chiriladi. */
+  async function dropOldKeyboard(ctx: Context) {
+    const chatId = ctx.chat!.id;
+    if (newcomers.has(ctx) || oldKeyboardGone.has(chatId)) return;
+    oldKeyboardGone.add(chatId);
+    try {
+      const m = await ctx.reply('Menyu yangilandi.', { reply_markup: { remove_keyboard: true }, disable_notification: true });
+      await ctx.api.deleteMessage(chatId, m.message_id);
+    } catch { /* javob allaqachon ketgan, klaviatura keyingi safar olinadi */ oldKeyboardGone.delete(chatId); }
   }
 
-  const reportDraft = (
-    ctx: Context,
-    questions: DraftQuestion[],
-    sourceType: 'hemis' | 'gemini' | 'manual',
-    report?: DraftReport
-  ) => reportDraftTo(ctx.api, ctx.chat!.id, uidOf(ctx), questions, sourceType, report);
+  const startOf = (ctx: Context) => startScreen(viewOf(ctx), ctx.from!.first_name);
+  const myTests = (ctx: Context) => listScreen('Mening testlarim', getUserQuizzes(uidOf(ctx)), viewOf(ctx), {
+    empty: NO_TESTS, more: '/',
+    rows: [[{ text: 'Saqlanganlar', callback_data: 'b:saved' }, { text: 'Kutubxona', callback_data: 'b:public' }], [{ text: 'Orqaga', callback_data: 's:start' }]],
+  });
+  /** Buyruq va eski klaviatura tugmasi: chala usta yopiladi, javob bitta yangi xabar */
+  const answer = (build: (ctx: Context) => Screen) => async (ctx: Context) => {
+    leave(ctx);
+    await say(ctx, build(ctx));
+    await dropOldKeyboard(ctx);
+  };
 
-  // AI fon vazifasi tugaganda natija chatga yuboriladi va usta davom etadi
-  jobBot = { api: bot.api, reportDraftTo };
+  bot.command('start', async (ctx, next) => {
+    if (ctx.match) return next(); // havola orqali: login_, q_, quiz_ (telegram-bot.ts)
+    await answer(startOf)(ctx);
+  });
+  bot.command('testlarim', answer(myTests));
+  bot.command(['tariflar', 'premium'], answer(() => plansScreen()));
+  bot.command(['hisobim', 'status', 'profil'], answer((ctx) => accountScreen(uidOf(ctx), ctx.from!.first_name)));
+  bot.command(['yordam', 'help'], answer((ctx) => helpScreen(viewOf(ctx))));
+  bot.command('cancel', answer(() => ({ text: 'Bekor qilindi. Test uchun faylni shu yerga yuboring.' })));
 
-  async function askCategory(ctx: Context) {
-    const cats = categories();
-    const kb = new InlineKeyboard();
-    cats.forEach((c, i) => { kb.text(c, `w:cat:${i}`); if (i % 2 === 1) kb.row(); });
-    await say(ctx, '🗂 <b>Kategoriyani</b> tanlang:', { reply_markup: kb });
+  const methods = () => cancelRow(
+    new InlineKeyboard().text('Fayl', 'w:m:file').text('Matn', 'w:m:text').row().text('AI bilan', 'w:m:ai').text('Savolma-savol', 'w:m:manual').row().text("Telegram so'rovnomalaridan", 'w:m:poll'),
+  );
+  async function askMethod(ctx: Context) {
+    leave(ctx);
+    await step(ctx, '<b>Test yaratish</b>\n\nTest fayli bo\'lsa, uni shu yerga yuborsangiz kifoya. Boshqa usullar:', methods());
+    if (!ctx.callbackQuery) await dropOldKeyboard(ctx);
   }
+  bot.command('create', askMethod);
+  bot.hears(MENU.create, askMethod);
+  bot.hears(MENU.plans, answer(() => plansScreen()));
+  bot.hears(MENU.profile, answer((ctx) => accountScreen(uidOf(ctx), ctx.from!.first_name)));
+  bot.hears(MENU.library, answer(() => ({
+    text: '<b>Kutubxona</b>',
+    reply_markup: new InlineKeyboard().text('Mening testlarim', 'b:mine').row().text('Saqlanganlar', 'b:saved').text('Hamma testlar', 'b:public'),
+  })));
+  bot.hears(MENU.solve, async (ctx) => {
+    leave(ctx);
+    setSession(uidOf(ctx), 'solve_search', {});
+    await step(ctx, "Test havolasini yoki nomidan bir so'z yuboring.", new InlineKeyboard().text('Mening testlarim', 'b:mine').text('Hamma testlar', 'b:public'));
+    await dropOldKeyboard(ctx);
+  });
 
-  async function askTime(ctx: Context) {
-    const kb = new InlineKeyboard();
-    TIME_OPTIONS.forEach((m, i) => { kb.text(m === 0 ? 'Cheklanmagan' : `${m} daq`, `w:time:${m}`); if (i % 3 === 2) kb.row(); });
-    kb.row().text('⚡ Avto (savol soniga qarab)', 'w:time:auto');
-    await say(ctx, '⏱ <b>Vaqt chegarasi:</b>', { reply_markup: kb });
-  }
+  // Bosh xabardagi tugmalar
+  bot.callbackQuery(/^s:/, async (ctx) => {
+    await ack(ctx);
+    const kind = ctx.callbackQuery.data.slice(2);
+    if (kind === 'how') return void (await show(ctx, howScreen()));
+    if (kind === 'sample') return void (await show(ctx, sampleScreen(sampleQuiz(autoMinutes), viewOf(ctx))));
+    await show(ctx, startOf(ctx));
+  });
 
-  async function askVisibility(ctx: Context) {
-    const kb = new InlineKeyboard()
-      .text(VIS_LABEL.unlisted, 'w:vis:unlisted').row()
-      .text(VIS_LABEL.private, 'w:vis:private').row()
-      .text(VIS_LABEL.public, 'w:vis:public');
-    await say(ctx, "👁 <b>Testni kim ochadi?</b>\n🔗 Havola orqali: havolani olganlar, kutubxonada ko'rinmaydi\n🔒 Faqat men: boshqa hech kim ocholmaydi\n🌍 Kutubxonada: hamma qidirib topadi", { reply_markup: kb });
-  }
-
-  async function askPublish(ctx: Context) {
-    const d = getSession(uidOf(ctx)).data;
-    await say(
-      ctx,
-      `📦 <b>Tayyor!</b>\n\n📖 Nom: <b>${escapeHtml(d.title)}</b>\n🗂 Kategoriya: ${escapeHtml(d.category)}\n⏱ Vaqt: ${timeLabel(d.time)}\n👁 Ko'rinish: ${VIS_LABEL[d.visibility as Visibility]}\n❓ Savollar: ${d.questions.length}`,
-      { reply_markup: new InlineKeyboard().text('🚀 Nashr qilish', 'w:pub').text('✖️ Bekor', 'w:cancel') }
-    );
-  }
-
-  function quizKeyboard(quiz: QuizRecord, isOwner: boolean, chatType?: ChatType) {
-    const web = (text: string, path: string) => miniAppButton(path, chatType, { text, appUrl, botUsername: botUsername() });
-    const cb = (text: string, data: string) => ({ text, callback_data: data });
-    const solvable = Boolean(quiz.total_questions);
-    const unsure = isOwner ? quiz.review_count || 0 : 0;
-    const inLibrary = (quiz.visibility || 'public') === 'public';
-    return {
-      inline_keyboard: keyboardRows<any>([
-        [solvable && web('▶️ Boshlash', `/quiz/${quiz.id}`)],
-        [unsure > 0 && web(`✅ Javoblarni belgilash (${unsure})`, `/create?review=${quiz.id}`)],
-        [solvable && cb('💬 Chatda yechish', `q:chat:${quiz.id}`), cb('🔗 Ulashish', `q:share:${quiz.id}`)],
-        [isOwner && solvable && (inLibrary ? cb('📚 Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("📚 Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
-        [isOwner && web('✏️ Tahrirlash', `/editor/${quiz.id}`)],
-      ]),
-    };
-  }
-
-  async function sendQuizCard(ctx: Context, quiz: QuizRecord, header = '') {
-    const isOwner = quiz.user_id === uidOf(ctx);
-    const vis = (quiz.visibility || 'public') as Visibility;
-    const text = `${header}📖 <b>${escapeHtml(quiz.title)}</b>\n❓ ${quiz.total_questions} ta savol · ${VIS_LABEL[vis]}` +
-      (quiz.time_limit_minutes ? ` · ⏱ ${quiz.time_limit_minutes} daq` : '') +
-      (isOwner && quiz.review_count ? `\n⚠️ ${quiz.review_count} ta savolning javobi belgilanmagan` : '') +
-      (!https ? `\n🌐 ${appUrl}/quiz/${quiz.id}` : '');
-    await say(ctx, text, { reply_markup: quizKeyboard(quiz, isOwner, ctx.chat?.type) });
-  }
-
-  async function finishPublish(ctx: Context) {
-    const uid = uidOf(ctx);
-    const d = getSession(uid).data;
-    const timeLimit = d.time === 'auto' ? Math.max(5, Math.ceil(d.questions.length * 0.8)) : Number(d.time) || 0;
-    const res = QuizCreationService.publish({
-      userId: uid, title: d.title, category: d.category, timeLimitMinutes: timeLimit,
-      visibility: d.visibility, questions: d.questions, sourceType: d.sourceType,
-    });
-    if (!res.success || !res.quiz) {
-      await say(ctx, `❌ Nashr qilib bo'lmadi: ${escapeHtml(res.message || 'xatolik')}`);
-      return;
-    }
-    clearSession(uid);
-    const extra = res.truncated ? `\n⚠️ Tarif chegarasi sababli faqat ${res.max} ta savol saqlandi.` : '';
-    await sendQuizCard(ctx, res.quiz, `🎉 <b>Test nashr qilindi!</b>${extra}\n\n`);
-    await sendMenu(ctx, 'Yana nima qilamiz?');
-  }
-
-  // ---------- fayl yuklab olish ----------
+  // ====================== FAYL ======================
   async function downloadFile(ctx: Context, fileId: string): Promise<Buffer> {
     const f = await ctx.api.getFile(fileId);
     if (!f.file_path) throw new Error('Fayl yo\'li olinmadi');
@@ -262,242 +274,239 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     return Buffer.from(await r.arrayBuffer());
   }
 
-  // ====================== MIDDLEWARE ======================
-  // Foydalanuvchini yozish + ban tekshiruvi
-  bot.use(async (ctx, next) => {
-    const from = ctx.from;
-    if (from && !from.is_bot) {
-      upsertUser({ id: String(from.id), first_name: from.first_name || 'Foydalanuvchi', last_name: from.last_name, username: from.username, role: 'student' });
-      clearBotBlocked(String(from.id));
-      const u: any = getUser(String(from.id));
-      if (u?.is_banned) {
-        if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: 'Hisobingiz bloklangan', show_alert: true }).catch(() => {});
-        else if (ctx.message) await say(ctx, '🚫 Hisobingiz bloklangan.');
-        return;
-      }
+  bot.on('message:document', async (ctx) => {
+    leave(ctx);
+    const doc = ctx.message.document;
+    const fileName = doc.file_name || '';
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    if (ext === 'doc') return void (await say(ctx, { text: "Bu Word'ning eski formati. Faylni Word'da <b>.docx</b> qilib saqlang va qayta yuboring." }));
+    if (!['docx', 'pdf', 'txt'].includes(ext)) return void (await say(ctx, { text: "Faqat <b>.docx</b>, <b>.pdf</b> va <b>.txt</b> fayllarni o'qiyman." }));
+    if ((doc.file_size || 0) > MAX_FILE_BYTES) return void (await say(ctx, { text: `Fayl ${env.MAX_UPLOAD_MB} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.` }));
+
+    const label = escapeHtml(fileName);
+    const message = await say(ctx, { text: `${label}\nO'qiyapman…` });
+    const update = (s: Screen) => edit(ctx.chat.id, message, s);
+    try {
+      const buf = await downloadFile(ctx, doc.file_id);
+      const d = await QuizCreationService.draftFromFile(buf, fileName, doc.mime_type);
+      if (!d.success) return void (await update({ text: `${label}\n\n${UNREADABLE}`, reply_markup: new InlineKeyboard().text('Qanday ishlaydi?', 's:how') }));
+      const questions = mergeDraft(d.questions, d.review);
+      await update({ text: `${label}\n${questions.length} ta savol topildi, javoblarni tekshiryapman…` });
+      await update(publish(ctx, { title: fileName.replace(/\.[^/.]+$/, ''), questions, sourceType: 'hemis', time: 'auto' }).screen);
+    } catch (e: any) {
+      // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
+      const known = e instanceof FileParseError;
+      if (!known) console.error('[Bot] fayl:', e?.stack || e);
+      const reason = !known ? "Faylni o'qib bo'lmadi. Qayta yuboring yoki boshqa fayl tanlang."
+        : e.code === 'PARSE_BUSY' ? "Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring." : escapeHtml(e.message);
+      await update({ text: `${label}\n\n${reason}` });
     }
-    await next();
   });
 
-  // ====================== BUYRUQLAR ======================
-  bot.command('cancel', async (ctx) => {
-    clearSession(uidOf(ctx));
-    await sendMenu(ctx, '✖️ Bekor qilindi.');
-  });
+  interface NewQuiz {
+    title?: string;
+    questions: DraftQuestion[];
+    sourceType: 'hemis' | 'gemini' | 'manual';
+    time: number | 'auto';
+    category?: string;
+    visibility?: Visibility;
+  }
+  /** Testni saqlaydi. "Test tayyor" yoki saqlanmagani sababi. */
+  function publish(ctx: Context, { time, ...quiz }: NewQuiz): { saved: boolean; screen: Screen } {
+    const res = QuizCreationService.publish({ userId: uidOf(ctx), timeLimitMinutes: time, ...quiz });
+    if (!res.success || !res.quiz) return { saved: false, screen: { text: escapeHtml(res.message || 'Test saqlanmadi.'), ...(res.quizLimit ? { reply_markup: plansButton() } : {}) } };
+    return { saved: true, screen: readyScreen(res.quiz, viewOf(ctx), res.truncated ? res.max : undefined) };
+  }
 
-  bot.command('start', async (ctx, next) => {
-    if (ctx.match) return next(); // deep-link (login_, q_, quiz_) — eski ishlovchi
-    clearSession(uidOf(ctx));
-    await say(ctx, `Assalomu alaykum, <b>${escapeHtml(ctx.from!.first_name || '')}</b>! 👋\n\n<b>QUIZGEN</b> — testlarni yarating, ulashing va yeching.\nQuyidagi menyudan foydalaning 👇`, { reply_markup: mainMenu() });
-  });
+  // ====================== USTA (/create) ======================
+  const categories = () => (getDatabase().prepare('SELECT name FROM categories WHERE is_active = 1 ORDER BY sort').all() as any[]).map((r) => r.name as string);
 
-  bot.command('create', showCreateMenu);
+  /** Savollar tayyor, endi test nomi so'raladi */
+  function draftScreen(uid: string, questions: DraftQuestion[], sourceType: NewQuiz['sourceType'], notes: string[] = []): Screen {
+    setSession(uid, 'name', { questions, sourceType });
+    const max = getEffectiveEntitlements(uid).entitlements.max_questions;
+    const unclear = questions.filter((q) => q.needsReview).length;
+    const lines = [
+      `<b>${questions.length - unclear} ta savol tayyor</b>`,
+      ...(unclear ? [`${unclear} ta savolda to'g'ri javob belgilanmagan. Test saqlangach, o'zingiz belgilaysiz.`] : []),
+      ...notes.map(escapeHtml),
+      ...(questions.length > max ? [`Tarifingizda bitta testga ${max} ta savol sig'adi, qolgani saqlanmaydi.`] : []),
+    ];
+    return { text: `${lines.join('\n')}\n\nTest nomini yozing.`, reply_markup: new InlineKeyboard().text('Avtomatik nom', 'w:name:auto').text('Bekor qilish', 'w:cancel') };
+  }
+  async function askName(ctx: Context, questions: DraftQuestion[], sourceType: NewQuiz['sourceType'], notes?: string[]) {
+    const s = draftScreen(uidOf(ctx), questions, sourceType, notes);
+    await step(ctx, s.text, s.reply_markup as InlineKeyboard);
+  }
+  jobBot = {
+    api: bot.api,
+    askName: async (chatId, uid, questions, notes) => {
+      const { text, ...extra } = draftScreen(uid, questions, 'gemini', notes);
+      asked.set(Number(chatId), (await bot.api.sendMessage(chatId, text, { ...html, ...extra })).message_id);
+    },
+  };
 
-  // ====================== MENYU ======================
-  bot.hears(MENU.create, showCreateMenu);
+  async function askCategory(ctx: Context) {
+    const kb = new InlineKeyboard();
+    categories().forEach((c, i) => { kb.text(c, `w:cat:${i}`); if (i % 2 === 1) kb.row(); });
+    await step(ctx, 'Fan yoki kategoriyani tanlang.', kb);
+  }
+  async function askTime(ctx: Context) {
+    const kb = new InlineKeyboard().text('Savol soniga qarab', 'w:time:auto').text('Vaqtsiz', 'w:time:0').row();
+    TIME_OPTIONS.forEach((m) => kb.text(`${m} daqiqa`, `w:time:${m}`));
+    await step(ctx, 'Imtihonga qancha vaqt beriladi?', kb.toFlowed(2));
+  }
+  async function askVisibility(ctx: Context) {
+    const kb = new InlineKeyboard().text('Havola orqali', 'w:vis:unlisted').row().text('Faqat men', 'w:vis:private').row().text('Kutubxonada', 'w:vis:public');
+    await step(ctx, "<b>Testni kim ochadi?</b>\n\nHavola orqali: havolani olganlar ochadi, qidiruvda chiqmaydi.\nFaqat men: boshqa hech kim ocholmaydi.\nKutubxonada: hamma qidirib topadi.", kb);
+  }
+  async function askSave(ctx: Context) {
+    const d = getSession(uidOf(ctx)).data;
+    const minutes = d.time === 'auto' ? autoMinutes(d.questions.length) : d.time;
+    await step(ctx, `<b>${escapeHtml(d.title)}</b>\n${sizeLine(d.questions.length, minutes)}\n${escapeHtml(d.category)}\n${VISIBILITY_TEXT[d.visibility as Visibility]}`,
+      new InlineKeyboard().text('Saqlash', 'w:pub').text('Bekor qilish', 'w:cancel'));
+  }
 
-  bot.hears(MENU.library, async (ctx) => {
-    clearSession(uidOf(ctx));
-    await say(ctx, '📚 <b>Kutubxona</b>', {
-      reply_markup: new InlineKeyboard().text('📁 Mening testlarim', 'b:mine').row().text('⭐ Saqlanganlar', 'b:saved').row().text('🌍 Ommaviy testlar', 'b:public'),
-    });
-  });
-
-  bot.hears(MENU.solve, async (ctx) => {
-    setSession(uidOf(ctx), 'solve_search', {});
-    await say(ctx, '▶️ <b>Yechish</b>\n\nTest <b>havolasi</b>, kodi yoki qidiruv so\'zini yuboring, yoki ro\'yxatdan tanlang:', {
-      reply_markup: new InlineKeyboard().text('📁 Mening testlarim', 'b:mine').row().text('🌍 Ommaviy testlar', 'b:public'),
-    });
-  });
-
-  bot.hears(MENU.plans, async (ctx) => {
-    clearSession(uidOf(ctx));
-    await legacy.sendPricingMenu(token, ctx.chat!.id, appUrl);
-  });
-
-  bot.hears(MENU.profile, async (ctx) => {
-    clearSession(uidOf(ctx));
-    await legacy.sendStatusMenu(token, ctx.chat!.id, ctx.from, appUrl);
-  });
-
-  // ====================== USTA: CALLBACKLAR ======================
   bot.callbackQuery(/^w:/, async (ctx) => {
     const uid = uidOf(ctx);
     const data = ctx.callbackQuery.data;
-    await ctx.answerCallbackQuery().catch(() => {});
+    await ack(ctx);
     const s = getSession(uid);
 
     if (data === 'w:cancel') {
-      clearSession(uid);
-      return sendMenu(ctx, '✖️ Bekor qilindi.');
+      leave(ctx);
+      return void (await show(ctx, { text: 'Bekor qilindi. Test uchun faylni shu yerga yuboring.' }));
     }
-    if (data === 'w:new') return showCreateMenu(ctx);
+    if (data === 'w:new') return askMethod(ctx);
 
-    if (data.startsWith('w:m:')) {
-      const m = data.slice(4);
-      if (m === 'file') { setSession(uid, 'await_file', {}); return say(ctx, '📄 <b>.docx, .txt yoki .pdf</b> faylni yuboring (HEMIS shabloni).\n\nBekor qilish: /cancel'); }
-      if (m === 'text') { setSession(uid, 'await_text', {}); return say(ctx, '📝 Test matnini yuboring (HEMIS: <code>++++ savol ==== variant ==== #to\'g\'ri</code> yoki <code>1. Savol A) … Javob: A</code>).\n\nBekor qilish: /cancel'); }
-      if (m === 'ai') { setSession(uid, 'ai_prompt', {}); return say(ctx, '🤖 <b>Mavzu</b> yoki <b>matn</b> yuboring — AI shundan test tuzadi.\n\nBekor qilish: /cancel'); }
-      if (m === 'manual') { setSession(uid, 'man_q', { questions: [] }); return say(ctx, '✍️ <b>1-savol</b> matnini yuboring.\n\nBekor qilish: /cancel'); }
-      if (m === 'poll') { setSession(uid, 'poll_collect', { questions: [], skipped: 0 }); return say(ctx, '📊 Quiz-turdagi <b>pollarni shu chatga forward</b> qiling (bir nechta bo\'lishi mumkin). Tugagach "Tugatish" ni bosing.', { reply_markup: new InlineKeyboard().text('✅ Tugatish', 'w:poll:done').text('✖️ Bekor', 'w:cancel') }); }
-    }
+    if (data === 'w:m:file') { setSession(uid, 'await_file', {}); return step(ctx, 'Test faylini yuboring: .docx, .pdf yoki .txt.'); }
+    if (data === 'w:m:text') { setSession(uid, 'await_text', {}); return step(ctx, `Test matnini yuboring. ${TEXT_SAMPLE}`); }
+    if (data === 'w:m:ai') { setSession(uid, 'ai_prompt', {}); return step(ctx, 'Mavzuni yozing yoki matnni yuboring, AI shundan savol tuzadi.'); }
+    if (data === 'w:m:manual') { setSession(uid, 'man_q', { questions: [] }); return step(ctx, '<b>1-savol</b> matnini yuboring.'); }
+    if (data === 'w:m:poll') { setSession(uid, 'poll_collect', { questions: [], skipped: 0 }); return step(ctx, "Quiz turidagi so'rovnomalarni shu chatga uzating (forward). Tugagach «Tugatish» ni bosing.", pollKeyboard()); }
 
     if (data.startsWith('w:ai:n:') && s.state === 'ai_count') {
-      const count = Number(data.slice(7));
-      const r = enqueueAiJob({ userId: uid, prompt: s.data.prompt, count, source: 'bot', chatId: ctx.chat!.id });
+      const r = enqueueAiJob({ userId: uid, prompt: s.data.prompt, count: Number(data.slice(7)), source: 'bot', chatId: ctx.chat!.id });
       if (r.ok === false) {
         clearSession(uid);
-        return say(ctx, `❌ ${escapeHtml(r.message)}`, r.code === 'QUOTA_EXCEEDED' ? { reply_markup: new InlineKeyboard().text('💎 Tarifni oshirish', 'view_plans') } : {});
+        return void (await show(ctx, { text: escapeHtml(r.message), ...(r.code === 'QUOTA_EXCEEDED' ? { reply_markup: plansButton() } : {}) }));
       }
-      setSession(uid, 'ai_wait', { jobId: r.job.id });
-      return say(ctx, "⏳ AI test tayyorlamoqda (fonda). Tayyor bo'lgach shu yerga yuboraman — kutish shart emas.\n\nBekor qilish: /cancel");
+      setSession(uid, 'ai_wait', { jobId: r.job.id, messageId: ctx.callbackQuery.message?.message_id });
+      return void (await show(ctx, { text: "AI savollarni fonda tuzyapti. Tayyor bo'lgach shu yerga yozaman, kutib turish shart emas.", reply_markup: cancelRow() }));
     }
 
     if (data === 'w:poll:done' && s.state === 'poll_collect') {
-      if (!s.data.questions.length) return say(ctx, '⚠️ Hali hech qanday quiz-poll qabul qilinmadi.');
-      return reportDraft(ctx, s.data.questions, 'manual', { totalFound: s.data.questions.length + s.data.skipped, skippedPolls: s.data.skipped, warnings: [] });
+      if (!s.data.questions.length) return step(ctx, "Hali birorta so'rovnoma olinmadi. Quiz turidagi so'rovnomalarni shu chatga uzating.", pollKeyboard());
+      return askName(ctx, s.data.questions, 'manual', s.data.skipped ? [`${s.data.skipped} ta so'rovnoma olinmadi: to'g'ri javobi ko'rinmaydi.`] : []);
     }
 
-    // savol-savol: to'g'ri variantni tanlash
+    // savolma-savol: to'g'ri variantni tanlash
     if (data.startsWith('w:man:c:') && s.state === 'man_correct') {
-      const idx = Number(data.slice(8));
-      const q: DraftQuestion = { question: s.data.cur.question, options: s.data.cur.options, correctAnswer: idx };
+      const q: DraftQuestion = { question: s.data.cur.question, options: s.data.cur.options, correctAnswer: Number(data.slice(8)) };
       const questions = [...s.data.questions, q];
       setSession(uid, 'man_next', { questions });
-      return say(ctx, `✅ ${questions.length}-savol qo'shildi.`, { reply_markup: new InlineKeyboard().text('➕ Yana savol', 'w:man:more').text('✅ Tugatish', 'w:man:done') });
+      return step(ctx, `${questions.length}-savol qo'shildi.`, new InlineKeyboard().text('Yana savol', 'w:man:more').text('Tugatish', 'w:man:done'));
     }
     if (data === 'w:man:more' && s.state === 'man_next') {
       setSession(uid, 'man_q', { questions: s.data.questions });
-      return say(ctx, `✍️ <b>${s.data.questions.length + 1}-savol</b> matnini yuboring.`);
+      return step(ctx, `<b>${s.data.questions.length + 1}-savol</b> matnini yuboring.`);
     }
-    if (data === 'w:man:done' && s.state === 'man_next') return reportDraft(ctx, s.data.questions, 'manual');
+    if (data === 'w:man:done' && s.state === 'man_next') return askName(ctx, s.data.questions, 'manual');
 
     if (data === 'w:name:auto' && s.state === 'name') {
-      patchSession(uid, { title: s.data.suggestedTitle || '' }, 'category');
+      patchSession(uid, { title: `Test (${s.data.questions.length} ta savol)` }, 'category');
       return askCategory(ctx);
     }
     if (data.startsWith('w:cat:') && s.state === 'category') {
-      const cat = categories()[Number(data.slice(6))];
-      if (!cat) return;
-      patchSession(uid, { category: cat }, 'time');
+      const category = categories()[Number(data.slice(6))];
+      if (!category) return;
+      patchSession(uid, { category }, 'time');
       return askTime(ctx);
     }
     if (data.startsWith('w:time:') && s.state === 'time') {
       const v = data.slice(7);
-      patchSession(uid, { time: v === 'auto' ? 'auto' : Number(v) }, 'visibility');
+      patchSession(uid, { time: v === 'auto' ? 'auto' : Number(v) || 0 }, 'visibility');
       return askVisibility(ctx);
     }
     if (data.startsWith('w:vis:') && s.state === 'visibility') {
-      const vis = data.slice(6) as Visibility;
-      if (!['private', 'unlisted', 'public'].includes(vis)) return;
-      patchSession(uid, { visibility: vis }, 'confirm');
-      const d = getSession(uid).data;
-      if (!d.title) patchSession(uid, { title: `Test (${d.questions.length} ta savol)` });
-      return askPublish(ctx);
+      const visibility = data.slice(6) as Visibility;
+      if (!(visibility in VISIBILITY_TEXT)) return;
+      patchSession(uid, { visibility }, 'confirm');
+      return askSave(ctx);
     }
-    if (data === 'w:pub' && s.state === 'confirm') return finishPublish(ctx);
+    if (data === 'w:pub' && s.state === 'confirm') {
+      const { title, category, time, visibility, questions, sourceType } = s.data as NewQuiz;
+      const { saved, screen } = publish(ctx, { title, category, time, visibility, questions, sourceType });
+      // Savollar yo'qolmasin: odam joy bo'shatib yoki tarifni oshirib, shu yerdan qayta saqlaydi
+      if (!saved) return step(ctx, screen.text, cancelRow(new InlineKeyboard().text('Qayta saqlash', 'w:pub').text('Tariflar', 'view_plans')));
+      leave(ctx);
+      return void (await show(ctx, screen));
+    }
 
     // eskirgan tugma
-    return say(ctx, 'Bu tugma eskirgan. /create ni bosing.');
+    await show(ctx, { text: 'Bu tugma eskirgan. Qaytadan boshlash: /create' });
   });
 
-  // ====================== TEST KARTASI TUGMALARI ======================
+  const TEXT_SAMPLE = 'Namuna:\n<pre>1. Poytaxt qaysi shahar?\nA) Toshkent\nB) Buxoro\nJavob: A</pre>';
+  const pollKeyboard = () => cancelRow(new InlineKeyboard().text('Tugatish', 'w:poll:done'));
+
+  // ====================== TEST KARTASI ======================
+  const card = (ctx: Context, quiz: QuizRecord, note?: string) => quizScreen(quiz, viewOf(ctx), { note, back: ctx.chat?.type === 'private' ? 'b:mine' : undefined });
+
   bot.callbackQuery(/^q:(chat|share|pub|hide):/, async (ctx) => {
-    await ctx.answerCallbackQuery().catch(() => {});
+    const uid = uidOf(ctx);
     const [, kind, id] = ctx.callbackQuery.data.split(':');
     const quiz = getQuiz(id);
-    if (!quiz || !canViewQuiz(quiz, { uid: uidOf(ctx) })) return say(ctx, 'Test topilmadi yoki yopiq.');
-    if (kind === 'pub' || kind === 'hide') {
-      if (!canEditQuiz(quiz, { uid: uidOf(ctx) })) return say(ctx, "Buni faqat test egasi o'zgartira oladi.");
-      if (kind === 'pub' && !quiz.total_questions) return say(ctx, "Avval kamida bitta savolning javobini belgilang.");
-      setQuizVisibility(quiz.id, kind === 'pub' ? 'public' : 'unlisted');
-      const done = kind === 'pub'
-        ? "📚 Test kutubxonaga qo'shildi. Endi uni hamma qidirib topadi.\n\n"
-        : '🔗 Test kutubxonadan olindi. Havolasi ishlaydi.\n\n';
-      return sendQuizCard(ctx, getQuiz(quiz.id)!, done);
+    if (!quiz || !canViewQuiz(quiz, { uid })) {
+      await ack(ctx);
+      return void (await show(ctx, { text: NOT_FOUND }));
     }
-    if (kind === 'chat') {
-      const err = await startChatSolve(ctx.api, ctx.chat!.id, ctx.from, id);
-      if (err) await say(ctx, `⚠️ ${escapeHtml(err)}`);
-      return;
+    // So'rovnoma alohida xabar: karta tugmalari bilan joyida qoladi
+    if (kind === 'chat') return void (await ack(ctx, (await startChatSolve(ctx.api, uid, id)) ?? undefined));
+    if (kind === 'share') {
+      await ack(ctx);
+      return void (await show(ctx, shareScreen(quiz, viewOf(ctx))));
     }
-    const slug = quiz.slug || quiz.id;
-    const vis = quiz.visibility || 'public';
-    let text = `🔗 <b>Ulashish:</b> ${escapeHtml(quiz.title)}\n\n`;
-    if (vis === 'private') text += "🔒 Test yopiq: havola faqat sizda ochiladi. Ulashish uchun testni kutubxonaga qo'shing yoki saytda \"Havola orqali\" ni tanlang.\n\n";
-    const app = miniAppLink(`/q/${slug}`, botUsername());
-    text += `🌐 Veb: ${appUrl}/q/${slug}\n🤖 Bot: https://t.me/${botUsername()}?start=q_${slug}${app ? `\n📱 Mini App: ${app}` : ''}`;
-    await say(ctx, text);
+    if (!canEditQuiz(quiz, { uid })) return void (await ack(ctx, "Buni faqat test egasi o'zgartira oladi."));
+    if (kind === 'pub' && !quiz.total_questions) return void (await ack(ctx, 'Avval kamida bitta savolning javobini belgilang.'));
+    await ack(ctx);
+    setQuizVisibility(quiz.id, kind === 'pub' ? 'public' : 'unlisted');
+    await show(ctx, card(ctx, getQuiz(quiz.id)!, kind === 'pub' ? "Test kutubxonaga qo'shildi." : 'Test kutubxonadan olindi. Havolasi ishlaydi.'));
   });
-
-  // ====================== KUTUBXONA / YECHISH RO'YXATLARI ======================
-  async function listQuizzes(ctx: Context, title: string, quizzes: any[]) {
-    if (!quizzes.length) return say(ctx, `${title}\n\nHozircha bo'sh.`);
-    const kb = new InlineKeyboard();
-    quizzes.slice(0, 10).forEach((q) => kb.text(`${String(q.title).slice(0, 40)} (${q.total_questions})`, `b:q:${q.id}`).row());
-    await say(ctx, title, { reply_markup: kb });
-  }
 
   bot.callbackQuery(/^b:/, async (ctx) => {
-    await ctx.answerCallbackQuery().catch(() => {});
-    const data = ctx.callbackQuery.data;
+    await ack(ctx);
+    leave(ctx);
     const uid = uidOf(ctx);
-    if (data === 'b:mine') return listQuizzes(ctx, '📁 <b>Mening testlarim</b>', getUserQuizzes(uid));
-    if (data === 'b:saved') return listQuizzes(ctx, '⭐ <b>Saqlanganlar</b>', getUserSavedQuizzes(uid));
-    if (data === 'b:public') return listQuizzes(ctx, '🌍 <b>Ommaviy testlar</b> (mashhur)', searchPublicQuizzes({ sort: 'popular', limit: 10 }));
+    const data = ctx.callbackQuery.data;
+    const rows = [[{ text: 'Orqaga', callback_data: 'b:mine' }]];
+    if (data === 'b:mine') return void (await show(ctx, myTests(ctx)));
+    if (data === 'b:saved') return void (await show(ctx, listScreen('Saqlanganlar', getUserSavedQuizzes(uid), viewOf(ctx), { rows })));
+    if (data === 'b:public') return void (await show(ctx, listScreen("Kutubxona, ko'p ochilganlar", searchPublicQuizzes({ sort: 'popular', limit: 8 }), viewOf(ctx), { rows })));
     if (data.startsWith('b:q:')) {
       const quiz = getQuiz(data.slice(4));
-      if (!quiz || !canViewQuiz(quiz, { uid })) return say(ctx, 'Test topilmadi yoki yopiq.');
-      return sendQuizCard(ctx, quiz);
+      await show(ctx, quiz && canViewQuiz(quiz, { uid }) ? card(ctx, quiz) : { text: NOT_FOUND, reply_markup: { inline_keyboard: rows } });
     }
   });
 
-  // legacy ishlovchiga tegishli bo'lmagan "q:" / "b:" / "w:" dan tashqari barcha callbacklar
+  // To'lov, kirish va admin tugmalari
   bot.on('callback_query:data', async (ctx) => {
     await legacy.handleCallbackQuery(token, appUrl, ctx.callbackQuery);
   });
 
-  // ====================== FAYL ======================
-  bot.on('message:document', async (ctx) => {
-    const uid = uidOf(ctx);
-    const doc = ctx.message.document;
-    const ext = (doc.file_name || '').split('.').pop()?.toLowerCase() || '';
-    if (!['docx', 'txt', 'pdf'].includes(ext)) {
-      return say(ctx, '⚠️ Faqat <b>.docx</b>, <b>.txt</b> yoki <b>.pdf</b> fayllarni qabul qilaman.');
-    }
-    if ((doc.file_size || 0) > MAX_FILE_BYTES) return say(ctx, `⚠️ Fayl hajmi ${env.MAX_UPLOAD_MB} MB dan oshmasligi kerak.`);
-    const wait = await say(ctx, '⏳ Fayl o\'qilmoqda…');
-    try {
-      const buf = await downloadFile(ctx, doc.file_id);
-      const r = await QuizCreationService.draftFromFile(buf, doc.file_name || `file.${ext}`, doc.mime_type);
-      ctx.api.deleteMessage(ctx.chat.id, wait.message_id).catch(() => {});
-      if (!r.success) {
-        const warn = r.report.warnings.slice(0, 3).map((w) => `• ${escapeHtml(w)}`).join('\n');
-        return say(ctx, `❌ ${escapeHtml(r.message || 'Fayl o\'qilmadi')}${warn ? '\n\n' + warn : ''}`);
-      }
-      const base = (doc.file_name || '').replace(/\.[^/.]+$/, '');
-      await reportDraft(ctx, mergeDraft(r.questions, r.review), 'hemis', r.report);
-      patchSession(uid, { suggestedTitle: base });
-    } catch (e: any) {
-      // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
-      if (!(e instanceof FileParseError)) console.error('[Bot] fayl:', e?.stack || e);
-      await say(ctx, `❌ ${e instanceof FileParseError ? escapeHtml(e.message) : "Faylni o'qib bo'lmadi. Qayta yuboring yoki boshqa fayl tanlang."}`);
-    }
-  });
-
-  // ====================== QUIZ-POLL FORWARD ======================
+  // ====================== SO'ROVNOMA UZATISH ======================
   bot.on('message:poll', async (ctx) => {
     const uid = uidOf(ctx);
     const s = getSession(uid);
-    if (s.state !== 'poll_collect') return say(ctx, 'Pollni qabul qilish uchun avval ➕ Test yaratish → 📊 Quiz-poll forward ni tanlang.');
+    if (s.state !== 'poll_collect') return void (await say(ctx, { text: "So'rovnomadan test tuzish uchun avval /create ni bosing va «Telegram so'rovnomalaridan» ni tanlang." }));
     const q = QuizCreationService.draftFromPoll(ctx.message.poll as any);
     if (!q) {
       patchSession(uid, { skipped: (s.data.skipped || 0) + 1 });
-      return say(ctx, '⚠️ Bu poll o\'tkazib yuborildi: quiz turida emas yoki to\'g\'ri javobi ko\'rinmaydi (faqat shaxsiy chatda forward qilingan quiz-pollda ko\'rinadi).');
+      return step(ctx, "Bu so'rovnoma o'tkazib yuborildi: quiz turida emas yoki to'g'ri javobi ko'rinmaydi.", pollKeyboard());
     }
     const questions = [...s.data.questions, q];
     patchSession(uid, { questions });
-    await say(ctx, `✅ ${questions.length}-savol qabul qilindi.`, { reply_markup: new InlineKeyboard().text('✅ Tugatish', 'w:poll:done') });
+    await step(ctx, `${questions.length} ta savol olindi.`, pollKeyboard());
   });
 
   // ====================== MATN (holatga qarab) ======================
@@ -510,47 +519,48 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     switch (s.state) {
       case 'await_text': {
         const r = QuizCreationService.draftFromText(text);
-        if (!r.success) return say(ctx, `❌ ${escapeHtml(r.message || '')}\n\nNamuna:\n<code>1. Poytaxt?\nA) Toshkent\nB) Buxoro\nJavob: A</code>`);
-        return reportDraft(ctx, mergeDraft(r.questions, r.review), 'hemis', r.report);
+        if (!r.success) return step(ctx, `Bu matndan savol topa olmadik. ${TEXT_SAMPLE}`);
+        return askName(ctx, mergeDraft(r.questions, r.review), 'hemis');
       }
-      case 'ai_prompt': {
-        if (text.length < 3) return say(ctx, 'Mavzu juda qisqa.');
+      case 'ai_prompt':
+        if (text.length < 3) return step(ctx, "Mavzu juda qisqa. To'liqroq yozing.");
         setSession(uid, 'ai_count', { prompt: text.slice(0, 8000) });
-        return say(ctx, '🔢 Nechta savol?', { reply_markup: new InlineKeyboard().text('10', 'w:ai:n:10').text('20', 'w:ai:n:20').text('30', 'w:ai:n:30') });
-      }
+        return step(ctx, 'Nechta savol tuzilsin?', cancelRow(new InlineKeyboard().text('10', 'w:ai:n:10').text('20', 'w:ai:n:20').text('30', 'w:ai:n:30')));
       case 'man_q':
-        if (text.length > 1000) return say(ctx, 'Savol juda uzun (1000 belgigacha).');
+        if (text.length > 1000) return step(ctx, 'Savol juda uzun, 1000 belgidan oshmasin. Qaytadan yuboring.');
         setSession(uid, 'man_opts', { questions: s.data.questions, question: text });
-        return say(ctx, '🔤 Endi <b>variantlarni</b> yuboring — har qatorga bittadan (2 tadan 6 tagacha).');
+        return step(ctx, 'Variantlarni yuboring: har qatorga bittadan, 2 tadan 6 tagacha.');
       case 'man_opts': {
         const options = text.split('\n').map((l) => l.replace(/^\s*[A-Fa-f][).]\s*/, '').trim()).filter(Boolean);
-        if (options.length < 2 || options.length > 6) return say(ctx, '⚠️ Variantlar soni 2 dan 6 gacha bo\'lishi kerak. Qaytadan yuboring.');
+        if (options.length < 2 || options.length > 6) return step(ctx, "Variantlar soni 2 dan 6 gacha bo'lsin. Qaytadan yuboring.");
         setSession(uid, 'man_correct', { questions: s.data.questions, cur: { question: s.data.question, options } });
         const kb = new InlineKeyboard();
         options.forEach((o, i) => kb.text(`${String.fromCharCode(65 + i)}) ${o.slice(0, 30)}`, `w:man:c:${i}`).row());
-        return say(ctx, '✅ <b>To\'g\'ri javobni</b> tanlang:', { reply_markup: kb });
+        return step(ctx, "To'g'ri javobni tanlang.", kb);
       }
-      case 'name': {
-        if (text.length < 2 || text.length > 200) return say(ctx, 'Nom 2–200 belgi bo\'lsin.');
+      case 'name':
+        if (text.length < 2 || text.length > 200) return step(ctx, "Nom 2 dan 200 belgigacha bo'lsin. Qaytadan yozing.");
         patchSession(uid, { title: text }, 'category');
         return askCategory(ctx);
-      }
       case 'solve_search': {
         const m = /(?:\/q\/|startapp=|[?&]start=q_|quiz_|\/quiz\/)([\w-]{4,80})/.exec(text);
-        const key = m ? m[1] : text;
-        const direct = getQuizBySlug(key);
-        if (direct && canViewQuiz(direct, { uid })) { clearSession(uid); return sendQuizCard(ctx, direct); }
+        const direct = getQuizBySlug(m ? m[1] : text);
+        if (direct && canViewQuiz(direct, { uid })) {
+          leave(ctx);
+          return void (await say(ctx, card(ctx, direct)));
+        }
         const found = searchPublicQuizzes({ q: text.slice(0, 80), limit: 8 });
-        return listQuizzes(ctx, `🔎 <b>"${escapeHtml(text.slice(0, 40))}"</b> bo'yicha:`, found);
+        const s2 = listScreen(`«${text.slice(0, 40)}» bo'yicha`, found, viewOf(ctx), { empty: "Bunday test hali yo'q. Faylingiz bo'lsa, yuklang, guruhdoshlaringizga ham asqotadi." });
+        return step(ctx, s2.text, (s2.reply_markup as InlineKeyboard) ?? null);
       }
       case 'await_file':
-        return say(ctx, '📄 Iltimos, fayl yuboring (.docx/.txt/.pdf) yoki /cancel.');
+        return step(ctx, 'Test faylini yuboring: .docx, .pdf yoki .txt.');
       default:
         return next();
     }
   });
 
-  // ====================== TO'LOV, INLINE, POLL JAVOBI ======================
+  // ====================== TO'LOV, INLINE, SO'ROVNOMA JAVOBI ======================
   bot.on('pre_checkout_query', async (ctx) => {
     await answerPreCheckout(token, ctx.preCheckoutQuery as any);
   });
@@ -564,7 +574,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await legacy.handleInlineQuery(token, appUrl, ctx.inlineQuery);
   });
 
-  // qolgan hamma xabar (admin buyruqlari, login/deep-link, /premium, /status va h.k.) — eski ishlovchi
+  // qolgan hamma xabar (admin buyruqlari, login va test havolalari, oddiy gap)
   bot.on('message', async (ctx) => {
     await legacy.handleBotMessage(token, appUrl, ctx.message);
   });
@@ -605,18 +615,22 @@ export function prepareBot(token: string, appUrl: string): Bot | null {
   return activeBot;
 }
 
-/** Telegram bilan ulanadi: buyruqlar, webhook yoki polling. */
+/** Bot profili: buyruqlar ro'yxati va xabar maydoni yonidagi "Ochish" tugmasi. */
+export async function setUpProfile(bot: Bot, appUrl: string, opts: { menuButton: boolean }): Promise<void> {
+  botFeatures.inline = Boolean(bot.botInfo.supports_inline_queries);
+  if (!botFeatures.inline) console.warn("[DIQQAT] Botda inline rejim o'chiq: @BotFather, /setinline. Ungacha \"Guruhga yuborish\" oddiy havola yuboradi.");
+  await bot.api.setMyCommands(COMMANDS).catch((e) => console.warn("[Bot] buyruqlar ro'yxati o'rnatilmadi:", e.message));
+  if (!opts.menuButton) return;
+  await bot.api
+    .setChatMenuButton({ menu_button: { type: 'web_app', text: 'Ochish', web_app: { url: appUrl } } })
+    .catch((e) => console.warn("[Bot] menyu tugmasi o'rnatilmadi:", e.message));
+}
+
+/** Telegram bilan ulanadi: profil, webhook yoki polling. */
 export async function launchBot(bot: Bot, appUrl: string): Promise<void> {
   await bot.init();
-  await bot.api
-    .setMyCommands([
-      { command: 'start', description: 'Bosh menyu' },
-      { command: 'create', description: '➕ Test yaratish' },
-      { command: 'cancel', description: '✖️ Bekor qilish' },
-      { command: 'premium', description: '💎 Tariflar va obuna' },
-      { command: 'status', description: '👤 Profil va limitlar' },
-    ])
-    .catch(() => {});
+  // Menyu tugmasi botning HAMMA foydalanuvchisiga o'zgaradi. Polling sinov uchun: manzil vaqtinchalik bo'lsa, tugma keyin ishlamay qolardi
+  await setUpProfile(bot, appUrl, { menuButton: botMode() === 'webhook' && appUrl.startsWith('https://') });
 
   if (botMode() === 'webhook') {
     await bot.api.setWebhook(`${appUrl}/api/telegram/webhook`, { secret_token: env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: [...ALLOWED_UPDATES] });

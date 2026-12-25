@@ -105,7 +105,7 @@ import {
   exportUsersCsv,
   exportQuizzesCsv
 } from './src/lib/db.ts';
-import { sendTelegramMessage } from './src/services/telegram-bot.ts';
+import { giftText, sendTelegramMessage } from './src/services/telegram-bot.ts';
 import { prepareBot, launchBot, createWebhookHandler, botMode, stopBot } from './src/bot/index.ts';
 import { 
   createAccessToken, 
@@ -352,7 +352,7 @@ async function startServer() {
 
   // Kunlik AI budjeti tugasa adminga bitta xabar (kuniga bir marta)
   onAiBudgetExhausted(({ spentUsd, budgetUsd }) => {
-    const text = `⚠️ <b>Bugungi AI budjeti tugadi</b>\n\nSarflandi: $${spentUsd.toFixed(2)}, budjet: $${budgetUsd}.\nAI ertaga (Toshkent vaqti bilan 00:00 da) o'zi yoqiladi. HEMIS fayl o'qish ishlayapti.\n\nKim qancha sarflagani: Admin panel, Tariflar bo'limi. Budjetni oshirish: .env dagi AI_DAILY_BUDGET_USD.`;
+    const text = `<b>Bugungi AI budjeti tugadi</b>\n\nSarflandi: $${spentUsd.toFixed(2)}, budjet: $${budgetUsd}.\nAI ertaga (Toshkent vaqti bilan 00:00 da) o'zi yoqiladi. HEMIS fayl o'qish ishlayapti.\n\nKim qancha sarflagani: Admin panel, Tariflar bo'limi. Budjetni oshirish: .env dagi AI_DAILY_BUDGET_USD.`;
     for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text);
   });
 
@@ -1711,10 +1711,7 @@ async function startServer() {
       // Foydalanuvchiga Telegramda bildirishnoma yuborish
       if (notifyUser !== false && telegramBotToken && !req.params.id.startsWith('demo_')) {
         const planName = PRICING_PLANS[plan as 'start' | 'pro' | 'master'].name;
-        const msg = `🎁 <b>Xushxabar! Sizga maxsus obuna taqdim etildi!</b> 🚀\n\n` +
-          `Administrator tomonidan hisobingizga <b>${planName}</b> tarifi <b>${days} kunga</b> faollashtirildi!\n\n` +
-          `Barcha testlar, 3D Flashcardlar va Test Muharriri siz uchun to'liq ochiq. O'qishlaringizda omad tilaymiz! 🌟`;
-        sendTelegramMessage(telegramBotToken, req.params.id, msg);
+        sendTelegramMessage(telegramBotToken, req.params.id, giftText(planName, days));
       }
 
       const updatedEnt = getEffectiveEntitlements(req.params.id);

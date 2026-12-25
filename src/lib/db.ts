@@ -123,8 +123,11 @@ export interface AttemptRecord {
   user_id: string;
   quiz_id: string;
   mode?: 'study' | 'exam' | 'retry_wrong';
-  /** 'mistakes' — savollar bir nechta testdan olingan (barcha xatolarni birga yechish). quiz_id bunda birinchi savolniki. */
-  scope?: 'quiz' | 'mistakes';
+  /**
+   * 'mistakes' — savollar bir nechta testdan olingan (barcha xatolarni birga yechish). quiz_id bunda birinchi savolniki.
+   * 'bot' — botdagi qisqa mashq: testning bir bo'lagi. Saytdagi imtihon o'rnida davom ettirilmaydi va test natijasi deb ko'rsatilmaydi.
+   */
+  scope?: 'quiz' | 'mistakes' | 'bot';
   status?: 'in_progress' | 'completed' | 'expired';
   started_at?: string;
   deadline_at?: string;
@@ -402,7 +405,7 @@ export function getPublicQuizzes(limit = 20): QuizRecord[] {
 /** Sahifa sarlavhasi uchun (savollarsiz). Ko'rishlar soni oshmaydi: buni odam emas, havola boti so'raydi. */
 export function getQuizCard(slugOrId: string): QuizRecord | null {
   return (dbInstance.prepare(
-    `SELECT id, user_id, title, category, total_questions, visibility, is_public, status, slug FROM quizzes WHERE (slug = ? OR id = ?) AND ${NOT_DELETED}`
+    `SELECT id, user_id, title, category, total_questions, time_limit_minutes, visibility, is_public, status, slug FROM quizzes WHERE (slug = ? OR id = ?) AND ${NOT_DELETED}`
   ).get(slugOrId, slugOrId) as QuizRecord) || null;
 }
 
@@ -777,6 +780,11 @@ export function abandonMistakeAttempts(userId: string): number {
   return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND status = 'in_progress' AND scope = 'mistakes'").run(userId).changes);
 }
 
+/** Botda bir vaqtda bitta mashq: yangisi boshlansa, javob kutib turgan eski savollar hisobga olinmaydi. */
+export function abandonBotAttempts(userId: string): number {
+  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND status = 'in_progress' AND scope = 'bot'").run(userId).changes);
+}
+
 // 3. NATIJALAR / URINISHLAR (Attempts)
 export function saveAttempt(attempt: AttemptRecord): AttemptRecord {
   const attemptId = attempt.id || generateId();
@@ -814,7 +822,7 @@ export function createAttempt(data: {
   user_id: string;
   quiz_id: string;
   mode?: 'study' | 'exam' | 'retry_wrong';
-  scope?: 'quiz' | 'mistakes';
+  scope?: AttemptRecord['scope'];
   total: number;
   time_limit_minutes?: number;
   question_order?: QuestionOrder;
@@ -957,7 +965,7 @@ export function getUserAttempts(userId: string): AttemptRecord[] {
   return (dbInstance.prepare(`${ATTEMPT_SELECT} WHERE a.user_id = ? ORDER BY COALESCE(a.completed_at, a.started_at) DESC`).all(userId) as any[]).map(mapAttempt);
 }
 
-/** "Tarix" ro'yxati: savollar va javoblarsiz, sahifalab. Yechilgan sonli test o'chirilgan bo'lsa ham natijasi turadi. */
+/** "Tarix" ro'yxati: savollar va javoblarsiz, sahifalab. Yechilgan sonli test o'chirilgan bo'lsa ham natijasi turadi. Botda chala qolgan mashq chiqmaydi. */
 export function listAttempts(userId: string, limit = 20, offset = 0): { attempts: any[]; total: number } {
   const attempts = dbInstance.prepare(`
     SELECT a.id, a.quiz_id, COALESCE(a.scope, 'quiz') AS scope, COALESCE(a.mode, 'exam') AS mode, COALESCE(a.status, 'completed') AS status,
@@ -965,9 +973,10 @@ export function listAttempts(userId: string, limit = 20, offset = 0): { attempts
            CASE WHEN a.scope = 'mistakes' THEN '${MISTAKES_TITLE}' ELSE q.title END AS quiz_title,
            CASE WHEN a.status = 'in_progress' THEN (SELECT COUNT(*) FROM json_each(a.answers_given) WHERE value >= 0) END AS answered
     FROM attempts a LEFT JOIN quizzes q ON a.quiz_id = q.id
-    WHERE a.user_id = ? ORDER BY COALESCE(a.completed_at, a.started_at) DESC, a.rowid DESC LIMIT ? OFFSET ?
+    WHERE a.user_id = ? AND NOT (a.scope = 'bot' AND a.status = 'in_progress')
+    ORDER BY COALESCE(a.completed_at, a.started_at) DESC, a.rowid DESC LIMIT ? OFFSET ?
   `).all(userId, limit, offset) as any[];
-  const total = (dbInstance.prepare('SELECT COUNT(*) AS c FROM attempts WHERE user_id = ?').get(userId) as any).c;
+  const total = (dbInstance.prepare("SELECT COUNT(*) AS c FROM attempts WHERE user_id = ? AND NOT (scope = 'bot' AND status = 'in_progress')").get(userId) as any).c;
   return { attempts, total };
 }
 
@@ -984,7 +993,7 @@ export function getDashboard(userId: string, limit = 20) {
   const rows = dbInstance.prepare(`
     WITH last AS (
       SELECT quiz_id, percentage, ROW_NUMBER() OVER (PARTITION BY quiz_id ORDER BY completed_at DESC, rowid DESC) AS n
-      FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong'
+      FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong' AND scope <> 'bot'
     )
     SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, last.percentage, COUNT(*) OVER () AS all_count,
            (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
@@ -1007,7 +1016,7 @@ export function getDashboard(userId: string, limit = 20) {
   const active = dbInstance.prepare(`
     SELECT a.id, a.scope, a.mode, a.quiz_id, a.total, a.answers_given, q.title, q.ticket_no, q.user_id AS owner_id
     FROM attempts a JOIN quizzes q ON q.id = a.quiz_id AND ${QUIZ_NOT_DELETED}
-    WHERE a.user_id = ? AND a.status = 'in_progress' AND (a.deadline_at IS NULL OR a.deadline_at > ?)
+    WHERE a.user_id = ? AND a.status = 'in_progress' AND a.scope <> 'bot' AND (a.deadline_at IS NULL OR a.deadline_at > ?)
       AND EXISTS (SELECT 1 FROM json_each(a.answers_given) WHERE value >= 0)
     ORDER BY a.started_at DESC, a.rowid DESC LIMIT 1
   `).get(userId, new Date().toISOString()) as any;
@@ -1141,7 +1150,7 @@ export function getUserStats(userId: string) {
   };
 }
 
-/** Har bir talabaning eng yaxshi natijasi. "Xatolar ustida ishlash" kirmaydi: u testning bir bo'lagi, 2 savoldan 2 tasi butun testga teng emas. */
+/** Har bir talabaning eng yaxshi natijasi. "Xatolar ustida ishlash" va botdagi mashq kirmaydi: ular testning bir bo'lagi, 2 savoldan 2 tasi butun testga teng emas. */
 export function getQuizLeaderboard(quizId: string, limit = 10) {
 
   const rows = dbInstance.prepare(`
@@ -1150,7 +1159,7 @@ export function getQuizLeaderboard(quizId: string, limit = 10) {
       SELECT a.user_id, a.score, a.total, a.percentage, a.time_spent_seconds, a.completed_at,
              ROW_NUMBER() OVER (PARTITION BY a.user_id ORDER BY a.percentage DESC, a.time_spent_seconds ASC) AS n
       FROM attempts a
-      WHERE a.quiz_id = ? AND (a.status = 'completed' OR a.status IS NULL) AND COALESCE(a.mode, 'exam') <> 'retry_wrong'
+      WHERE a.quiz_id = ? AND (a.status = 'completed' OR a.status IS NULL) AND COALESCE(a.mode, 'exam') <> 'retry_wrong' AND a.scope <> 'bot'
     ) b
     LEFT JOIN users u ON b.user_id = u.id
     WHERE b.n = 1

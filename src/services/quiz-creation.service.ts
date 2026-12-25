@@ -35,6 +35,8 @@ export { decodeText } from '../lib/file-extract.ts';
 
 export type { DraftQuestion, ReviewDraft };
 export type Visibility = 'private' | 'unlisted' | 'public';
+/** Botda yaratilgan testga vaqt: savol boshiga 48 soniya, kamida 5 daqiqa. Egasi muharrirda o'zgartiradi. */
+export const autoMinutes = (questions: number) => Math.max(5, Math.ceil(questions * 0.8));
 /** Yangi test kutubxonaga o'zi chiqmaydi: havola bilan ochiladi (TZ v5, E1). Kutubxonaga egasi qo'shadi. */
 export const DEFAULT_VISIBILITY: Visibility = 'unlisted';
 
@@ -152,12 +154,17 @@ export class QuizCreationService {
     return { ...d, hash, text };
   }
 
-  /** Telegram quiz-poll dan bitta savol. To'g'ri javobi noma'lum bo'lsa null (jimgina "A" olinmaydi). */
-  static draftFromPoll(poll: { question?: string; options?: { text: string }[]; type?: string; correct_option_id?: number; explanation?: string }): DraftQuestion | null {
-    if (!poll || poll.type !== 'quiz' || typeof poll.correct_option_id !== 'number') return null;
+  /**
+   * Telegram quiz-poll dan bitta savol. To'g'ri javobi noma'lum bo'lsa null (jimgina "A" olinmaydi).
+   * Bot API to'g'ri javobni `correct_option_ids` ro'yxatida beradi, eskisi `correct_option_id` edi. Bir nechta to'g'ri javobli savol olinmaydi.
+   */
+  static draftFromPoll(poll: { question?: string; options?: { text: string }[]; type?: string; correct_option_ids?: number[]; correct_option_id?: number; explanation?: string }): DraftQuestion | null {
+    const ids = poll?.correct_option_ids ?? [poll?.correct_option_id];
+    const [right] = ids;
+    if (!poll || poll.type !== 'quiz' || ids.length !== 1 || typeof right !== 'number') return null;
     const options = (poll.options || []).map((o) => String(o.text).trim()).filter(Boolean);
-    if (!poll.question || options.length < 2 || poll.correct_option_id < 0 || poll.correct_option_id >= options.length) return null;
-    return { question: poll.question.trim(), options, correctAnswer: poll.correct_option_id, explanation: poll.explanation || '' };
+    if (!poll.question || options.length < 2 || right < 0 || right >= options.length) return null;
+    return { question: poll.question.trim(), options, correctAnswer: right, explanation: poll.explanation || '' };
   }
 
   /**
@@ -168,7 +175,8 @@ export class QuizCreationService {
     userId: string;
     title?: string;
     category?: string;
-    timeLimitMinutes?: number;
+    /** 'auto': saqlangan savollar soniga qarab */
+    timeLimitMinutes?: number | 'auto';
     visibility?: Visibility;
     questions: DraftQuestion[];
     sourceType?: 'hemis' | 'gemini' | 'manual';
@@ -206,7 +214,7 @@ export class QuizCreationService {
       category: options.category || 'Umumiy',
       source_type: options.sourceType || 'manual',
       total_questions: qs.length,
-      time_limit_minutes: options.timeLimitMinutes ?? 0,
+      time_limit_minutes: options.timeLimitMinutes === 'auto' ? autoMinutes(qs.length) : options.timeLimitMinutes ?? 0,
       is_public: visibility === 'public' ? 1 : 0,
       visibility,
       status: 'published',

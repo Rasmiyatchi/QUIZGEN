@@ -15,6 +15,8 @@ import {
   getDatabase,
   cancelUserSubscription,
   searchPublicQuizzes,
+  getQuizCard,
+  getUserQuizzes,
   getQuizBySlug,
   getQuiz,
   getAllOrders,
@@ -22,12 +24,13 @@ import {
   getUser
 } from '../lib/db.ts';
 import { escapeHtml } from '../lib/security.ts';
-import { PLAN_ENTITLEMENTS, PLAN_NAMES } from '../lib/plan-defaults.ts';
+import { formatSom } from '../lib/plan-defaults.ts';
 import { keyboardRows, miniAppButton, siteButton } from '../bot/buttons.ts';
+import { accountScreen, FORMATS, NOT_FOUND, plansScreen, quizScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
 import { startBroadcast } from './broadcast.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { env } from '../lib/env.ts';
-import { getEffectiveEntitlements, activateSubscription, clearEntitlementsCache } from '../lib/entitlements.ts';
+import { activateSubscription, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { 
   handleApproveManualPayment, 
   handleRejectManualPayment, 
@@ -62,6 +65,29 @@ export async function sendTelegramMessage(botToken: string, chatId: number | str
   } catch (err: any) {
     console.warn("Telegram sendMessage error:", err.message);
   }
+}
+
+/**
+ * Tugma bosilgan xabarni yangilaydi: bitta ish — bitta xabar (v5/F7). Rasmli xabarda (to'lov cheki) izohi yangilanadi.
+ * Tahrirlab bo'lmasa (eski yoki o'chirilgan xabar), yangisi yuboriladi.
+ */
+async function editPressed(botToken: string, message: any, { text, reply_markup }: Screen) {
+  const caption = Boolean(message?.photo);
+  if (botToken && message?.message_id) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/${caption ? 'editMessageCaption' : 'editMessageText'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: message.chat.id, message_id: message.message_id, [caption ? 'caption' : 'text']: text, parse_mode: 'HTML', reply_markup }),
+      });
+      const data = await res.json();
+      if (data.ok || /not modified/i.test(data.description || '')) return data;
+      console.warn('[Telegram] xabar yangilanmadi:', data.description);
+    } catch (err: any) {
+      console.warn('[Telegram] xabar yangilanmadi:', err.message);
+    }
+  }
+  return sendTelegramMessage(botToken, message?.chat?.id, text, reply_markup);
 }
 
 /** Mini App `shareMessage` uchun xabar (Bot API 8.0). Shu odam uni o'zi tanlagan chatga yuboradi. null: Telegram rad etdi. */
@@ -129,7 +155,9 @@ export async function answerInlineQuery(botToken: string, inlineQueryId: string,
       body: JSON.stringify({
         inline_query_id: inlineQueryId,
         results,
-        cache_time: 10
+        cache_time: 10,
+        // Natijada odamning o'z testlari ham bor: Telegram uni boshqalarga keshdan bermasin
+        is_personal: true
       })
     });
   } catch (err: any) {
@@ -175,7 +203,8 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
   const data = query.data || '';
   const chatId = query.message?.chat?.id;
   const user = query.from;
-  const site = (path: string, text: string) => siteButton(path, text, appUrl);
+  const show = (s: Screen) => editPressed(botToken, query.message, s);
+  const refuse = (text: string) => answerCallbackQuery(botToken, queryId, text, true);
 
   if (!chatId || !user) {
     return answerCallbackQuery(botToken, queryId);
@@ -186,100 +215,63 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     const planKey = data.replace('buy_plan_', '') as 'start' | 'pro' | 'master';
     const planInfo = PRICING_PLANS[planKey];
 
-    if (!planInfo?.isActive) {
-      return answerCallbackQuery(botToken, queryId, "Tarif topilmadi", true);
-    }
+    if (!planInfo?.isActive) return refuse('Tarif topilmadi.');
     // Birorta usul sozlanmagan bo'lsa buyurtma ochilmaydi: odam to'lay olmaydigan buyurtma qoladi
-    if (!hasPaymentMethod()) {
-      return answerCallbackQuery(botToken, queryId, "Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.", true);
-    }
+    if (!hasPaymentMethod()) return refuse("Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.");
 
     const order = createOrder({
       userId: String(user.id),
       plan: planKey,
       paymentMethod: 'pending' as any
     });
-
     await answerCallbackQuery(botToken, queryId);
 
-    const invoiceText = `🧾 <b>Buyurtma rasmiylashtirildi!</b>\n\n` +
-      `🆔 Buyurtma raqami: <code>${order.id}</code>\n` +
-      `💎 Tarif: <b>${planInfo.name}</b> (${planInfo.subtitle})\n` +
-      `⏳ Muddati: <b>${planInfo.durationDays} kun</b>\n` +
-      `💰 To'lov summasi: <b>${planInfo.priceFormatted}</b>\n\n` +
-      `📌 <i>Tarif imkoniyatlari:</i>\n` +
-      planInfo.features.map(f => `• ${f}`).join('\n') + `\n\n` +
-      `Quyidagi to'lov usullaridan birini tanlang:`;
-
-    const paymentButtons: any[] = [];
-
-    // Click to'lov havolasi (faqat sozlangan bo'lsa)
-    if (env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY) {
-      const clickUrl = generateClickPaymentUrl({
-        serviceId: env.CLICK_SERVICE_ID,
-        merchantId: env.CLICK_MERCHANT_ID,
-        amount: planInfo.price,
-        orderId: order.id,
-        returnUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
-      });
-      paymentButtons.push([{ text: "💳 Click orqali to'lash", url: clickUrl }]);
-    }
-
-    // Payme to'lov havolasi (faqat sozlangan bo'lsa)
-    if (env.PAYME_MERCHANT_ID && env.PAYME_KEY) {
-      const paymeUrl = generatePaymePaymentUrl({
-        merchantId: env.PAYME_MERCHANT_ID,
-        orderId: order.id,
-        amount: planInfo.price,
-        callbackUrl: `${appUrl}/pricing?paid=1&order=${order.id}`
-      });
-      paymentButtons.push([{ text: "🅿️ Payme orqali to'lash", url: paymeUrl }]);
-    }
-
-    // Telegram invoice (bot ichida, faqat sozlangan bo'lsa)
-    if (isTelegramPaymentsConfigured()) {
-      paymentButtons.push([{ text: "💬 Telegram orqali to'lash", callback_data: `pay_tg_${order.id}` }]);
-    }
-
-    // Karta orqali to'lov (qo'lda, faqat karta sozlangan bo'lsa)
-    if (MANUAL_PAYMENT_CONFIG.cardNumber) paymentButtons.push([{ text: "🏦 Karta orqali o'tkazma (Chek bilan)", callback_data: `manual_pay_${order.id}` }]);
-
-    // Test muhiti uchun Demo to'lov
-    if (isDemoPaymentEnabled()) {
-      paymentButtons.push([{ text: "⚡ Tezkor Sinov To'lovi (Dev)", callback_data: `pay_demo_${order.id}` }]);
-    }
-
-    paymentButtons.push([{ text: "⬅️ Boshqa tariflar", callback_data: "view_plans" }]);
-
-    return sendTelegramMessage(botToken, chatId, invoiceText, {
-      inline_keyboard: paymentButtons
+    const returnUrl = `${appUrl}/pricing?paid=1&order=${order.id}`;
+    return show({
+      text: `<b>${escapeHtml(planInfo.name)}</b>\n${planInfo.priceFormatted}, ${planInfo.durationDays} kun\n\n` +
+        planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n') +
+        `\n\nBuyurtma: <code>${order.id}</code>\nTo'lov usulini tanlang.`,
+      reply_markup: {
+        inline_keyboard: keyboardRows<any>([
+          // Har bir usul faqat sozlangan bo'lsa ko'rinadi
+          [env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY && {
+            text: 'Click', url: generateClickPaymentUrl({ serviceId: env.CLICK_SERVICE_ID, merchantId: env.CLICK_MERCHANT_ID, amount: planInfo.price, orderId: order.id, returnUrl }),
+          }],
+          [env.PAYME_MERCHANT_ID && env.PAYME_KEY && {
+            text: 'Payme', url: generatePaymePaymentUrl({ merchantId: env.PAYME_MERCHANT_ID, orderId: order.id, amount: planInfo.price, callbackUrl: returnUrl }),
+          }],
+          [isTelegramPaymentsConfigured() && { text: "Telegram'ning o'zida", callback_data: `pay_tg_${order.id}` }],
+          [MANUAL_PAYMENT_CONFIG.cardNumber && { text: "Kartaga o'tkazish, chek bilan", callback_data: `manual_pay_${order.id}` }],
+          [isDemoPaymentEnabled() && { text: "Sinov to'lovi (dasturchi uchun)", callback_data: `pay_demo_${order.id}` }],
+          [{ text: 'Orqaga', callback_data: 'view_plans' }],
+        ]),
+      },
     });
   }
 
   // 1.1. Karta orqali qo'lda to'lov ma'lumotlari
   if (data.startsWith('manual_pay_')) {
-    const orderId = data.replace('manual_pay_', '');
-    const order = getOrder(orderId);
-    if (!order || order.user_id !== String(user.id)) return answerCallbackQuery(botToken, queryId, "Buyurtma topilmadi", true);
-    if (!MANUAL_PAYMENT_CONFIG.cardNumber) return answerCallbackQuery(botToken, queryId, "Karta orqali to'lov hozircha sozlanmagan", true);
+    const order = getOrder(data.replace('manual_pay_', ''));
+    if (!order || order.user_id !== String(user.id)) return refuse('Buyurtma topilmadi.');
+    if (!MANUAL_PAYMENT_CONFIG.cardNumber) return refuse("Karta orqali to'lov hozircha sozlanmagan.");
 
     await answerCallbackQuery(botToken, queryId);
-    const manualMsg = `🏦 <b>Karta orqali to'lov qilish tartibi:</b>\n\n` +
-      `📦 Buyurtma: <code>${order.id}</code>\n` +
-      `💰 To'lov summasi: <b>${order.amount.toLocaleString()} so'm</b>\n\n` +
-      `💳 <b>Karta raqami:</b> <code>${MANUAL_PAYMENT_CONFIG.cardNumber}</code>\n` +
-      `👤 <b>Karta egasi:</b> ${MANUAL_PAYMENT_CONFIG.cardHolder}\n` +
-      (MANUAL_PAYMENT_CONFIG.bankName ? `🏛 <b>Bank:</b> ${MANUAL_PAYMENT_CONFIG.bankName}\n\n` : '\n') +
-      `📌 <b>Ko'rsatma:</b>\n` +
-      `1. Yuqoridagi karta raqamiga aynan <b>${order.amount.toLocaleString()} so'm</b> o'tkazing.\n` +
-      `2. To'lov chekining skrinshotini (rasmini) saytga (Tariflar sahifasida chek yuklash tugmasi orqali) yoki to'g'ridan-to'g'ri administratorga yuboring.\n` +
-      `3. Administrator to'lovni tasdiqlashi bilan obunangiz avtomatik faollashadi! ✨`;
-
-    return sendTelegramMessage(botToken, chatId, manualMsg, {
-      inline_keyboard: keyboardRows<any>([
-        [site('/pricing', '🌐 Saytda chek yuklash')],
-        [{ text: "⬅️ Boshqa tariflar", callback_data: "view_plans" }]
-      ])
+    return show({
+      text: `<b>Kartaga o'tkazish</b>\n\n` +
+        `Summa: <b>${formatSom(order.amount)}</b>\n` +
+        `Karta: <code>${escapeHtml(MANUAL_PAYMENT_CONFIG.cardNumber)}</code>\n` +
+        `Egasi: ${escapeHtml(MANUAL_PAYMENT_CONFIG.cardHolder)}\n` +
+        (MANUAL_PAYMENT_CONFIG.bankName ? `Bank: ${escapeHtml(MANUAL_PAYMENT_CONFIG.bankName)}\n` : '') +
+        `Buyurtma: <code>${order.id}</code>\n\n` +
+        `1. Shu kartaga aynan shu summani o'tkazing.\n` +
+        `2. Chek rasmini Tariflar sahifasida yuklang.\n` +
+        `3. Chek tekshirilgach obuna ochiladi, shu yerga yozamiz.`,
+      reply_markup: {
+        inline_keyboard: keyboardRows<any>([
+          [miniAppButton('/pricing', query.message.chat.type, { text: 'Chekni yuklash', appUrl })],
+          [{ text: 'Orqaga', callback_data: 'view_plans' }],
+        ]),
+      },
     });
   }
 
@@ -287,172 +279,96 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
   // shuning uchun tugma ko'rinmasligi yetarli emas: rejim va buyurtma egasi shu yerda tekshiriladi.
   if (data.startsWith('pay_demo_')) {
     const orderId = data.replace('pay_demo_', '');
-    if (!isDemoPaymentEnabled()) return answerCallbackQuery(botToken, queryId, "Bu to'lov usuli mavjud emas", true);
-    if (getOrder(orderId)?.user_id !== String(user.id)) return answerCallbackQuery(botToken, queryId, "Buyurtma topilmadi", true);
+    if (!isDemoPaymentEnabled()) return refuse("Bu to'lov usuli mavjud emas.");
+    if (getOrder(orderId)?.user_id !== String(user.id)) return refuse('Buyurtma topilmadi.');
     const res = completeOrder(orderId, 'demo');
-
-    if (!res.success) {
-      return answerCallbackQuery(botToken, queryId, res.message || "To'lovda xatolik", true);
-    }
-
-    await answerCallbackQuery(botToken, queryId, "🎉 To'lov qabul qilindi!", true);
-
-    const planInfo = PRICING_PLANS[res.order?.plan || 'pro'];
-
-    const successMsg = `🎉 <b>Tabriklaymiz! Obunangiz faollashtirildi!</b> 🚀\n\n` +
-      `Tarif: <b>${planInfo.name}</b>\n` +
-      `Amal qilish muddati: <b>${planInfo.durationDays} kun</b>\n\n` +
-      planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n');
-
-    return sendTelegramMessage(botToken, chatId, successMsg, {
-      inline_keyboard: [
-        [
-          { text: "👤 Shaxsiy hisobim", callback_data: "view_status" }
-        ],
-        [
-          { text: "💎 Barcha tariflar", callback_data: "view_plans" }
-        ]
-      ]
-    });
+    if (!res.success) return refuse(res.message || "To'lovda xatolik.");
+    await answerCallbackQuery(botToken, queryId);
+    return show(paidScreen(res.order?.plan));
   }
 
-  // Telegram invoice yuborish
+  // Telegram invoice yuborish: hisob alohida xabar, uni tahrirlab bo'lmaydi
   if (data.startsWith('pay_tg_')) {
     const r = await sendInvoice(botToken, chatId, data.replace('pay_tg_', ''), String(user.id));
-    return answerCallbackQuery(botToken, queryId, r.ok ? 'Hisob-faktura yuborildi' : (r.message || 'Xatolik'), !r.ok);
+    return answerCallbackQuery(botToken, queryId, r.ok ? undefined : (r.message || 'Xatolik'), !r.ok);
   }
 
-  // 3. Tariflar ro'yxatini ko'rsatish
-  if (data === 'view_plans') {
+  // 3. Tariflar va hisob
+  if (data === 'view_plans' || data === 'view_status') {
     await answerCallbackQuery(botToken, queryId);
-    return sendPricingMenu(botToken, chatId, appUrl);
+    return show(data === 'view_plans' ? plansScreen() : accountScreen(String(user.id), user.first_name));
   }
 
-  // 4. Shaxsiy hisob holatini ko'rsatish
-  if (data === 'view_status') {
-    await answerCallbackQuery(botToken, queryId);
-    return sendStatusMenu(botToken, chatId, user, appUrl);
-  }
-
-  // 5. Kirishni tasdiqlash
+  // 4. Kirishni tasdiqlash
   if (data.startsWith('auth_reject_')) {
     const rec = getAuthTokenByStartCode(data.replace('auth_reject_', ''));
     if (rec) rejectAuthToken(rec.token);
-    await answerCallbackQuery(botToken, queryId, "Rad etildi", true);
-    return sendTelegramMessage(botToken, chatId, `<b>Kirish rad etildi.</b> Boshqa hech narsa qilish shart emas.`);
+    await answerCallbackQuery(botToken, queryId);
+    return show({ text: `<b>Kirish rad etildi.</b> Boshqa hech narsa qilish shart emas.` });
   }
 
   if (data.startsWith('auth_confirm_')) {
     const rec = getAuthTokenByStartCode(data.replace('auth_confirm_', ''));
     const success = rec ? authorizeAuthToken(rec.token, user) : false;
-    if (success) {
-      await answerCallbackQuery(botToken, queryId, "Kirish tasdiqlandi!", true);
-      return sendTelegramMessage(botToken, chatId, `✅ <b>Muvaffaqiyatli!</b>\n\nBrauzeringizda QUIZGEN profiliga kirildi.`);
-    } else {
-      return answerCallbackQuery(botToken, queryId, "So'rov muddati tugagan. Saytdan qayta kiring.", true);
-    }
+    await answerCallbackQuery(botToken, queryId);
+    return show({ text: success ? `<b>Kirish tasdiqlandi.</b> Brauzerga qayting.` : LOGIN_EXPIRED });
   }
 
-  // 6. Admin: Qo'lda to'lov chekini tasdiqlash
-  if (data.startsWith('approve_order_')) {
-    const adminIds = env.ADMIN_TELEGRAM_IDS;
-    if (!adminIds.includes(String(user.id))) {
-      return answerCallbackQuery(botToken, queryId, "Kirish huquqi yo'q (Faqat adminlar uchun)", true);
-    }
-    const orderId = data.replace('approve_order_', '');
-    const res = await handleApproveManualPayment(orderId, String(user.id), "Telegram bot orqali tasdiqlandi", botToken);
-    if (res.success) {
-      await answerCallbackQuery(botToken, queryId, "✅ Buyurtma tasdiqlandi!", true);
-      return sendTelegramMessage(botToken, chatId, `✅ <b>Buyurtma ${orderId} muvaffaqiyatli tasdiqlandi!</b> Foydalanuvchiga obuna ochildi.`);
-    } else {
-      return answerCallbackQuery(botToken, queryId, `❌ Xatolik: ${res.message}`, true);
-    }
-  }
-
-  // 7. Admin: Qo'lda to'lov chekini rad etish
-  if (data.startsWith('reject_order_')) {
-    const adminIds = env.ADMIN_TELEGRAM_IDS;
-    if (!adminIds.includes(String(user.id))) {
-      return answerCallbackQuery(botToken, queryId, "Kirish huquqi yo'q", true);
-    }
-    const orderId = data.replace('reject_order_', '');
-    const res = await handleRejectManualPayment(orderId, String(user.id), "Chekdagi summa mos kelmadi yoki to'lov tasdiqlanmadi", botToken);
-    if (res.success) {
-      await answerCallbackQuery(botToken, queryId, "Buyurtma rad etildi", true);
-      return sendTelegramMessage(botToken, chatId, `❌ <b>Buyurtma ${orderId} rad etildi.</b> Foydalanuvchiga bildirishnoma yuborildi.`);
-    } else {
-      return answerCallbackQuery(botToken, queryId, `❌ Xatolik: ${res.message}`, true);
-    }
+  // 5. Admin: to'lov chekini tasdiqlash yoki rad etish
+  const review = /^(approve|reject)_order_(.+)$/.exec(data);
+  if (review) {
+    if (!env.ADMIN_TELEGRAM_IDS.includes(String(user.id))) return refuse("Kirish huquqi yo'q, bu tugma faqat adminlar uchun.");
+    const [, action, orderId] = review;
+    const res = action === 'approve'
+      ? await handleApproveManualPayment(orderId, String(user.id), 'Telegram bot orqali tasdiqlandi', botToken)
+      : await handleRejectManualPayment(orderId, String(user.id), "Chekdagi summa mos kelmadi yoki to'lov tasdiqlanmadi", botToken);
+    if (!res.success) return refuse(res.message || 'Xatolik.');
+    await answerCallbackQuery(botToken, queryId);
+    const card = escapeHtml(query.message.caption || query.message.text || `Buyurtma: ${orderId}`);
+    return show({ text: `${card}\n\n<b>${action === 'approve' ? 'Tasdiqlandi, obuna ochildi.' : 'Rad etildi, foydalanuvchiga yozildi.'}</b>` });
   }
 
   await answerCallbackQuery(botToken, queryId);
 }
 
-/** Narx, muddat va limitlar faqat tarif jadvalidan (PRICING_PLANS). */
-export function sendPricingMenu(botToken: string, chatId: number | string, _appUrl: string) {
-  const plans = Object.values(PRICING_PLANS).filter((p) => p.isActive);
-  if (!plans.length) return sendTelegramMessage(botToken, chatId, "Hozircha sotuvda tarif yo'q.");
-  const text = `💎 <b>Tariflar</b>\n\n` +
-    plans.map((p) => `<b>${escapeHtml(p.name)}</b>: ${p.priceFormatted}, ${p.durationDays} kun\n` + p.features.map((f) => `• ${escapeHtml(f)}`).join('\n')).join('\n\n') +
-    `\n\nHEMIS fayl yuklash va test yechish bepul. Tarifni tanlang:`;
+const LOGIN_EXPIRED = "Kirish so'rovining muddati tugagan. Saytda kirish tugmasini qaytadan bosing.";
 
-  return sendTelegramMessage(botToken, chatId, text, {
-    inline_keyboard: [
-      ...plans.map((p) => [{ text: `${p.name}: ${p.priceFormatted}`, callback_data: `buy_plan_${p.id}` }]),
-      [{ text: '👤 Mening hisobim', callback_data: 'view_status' }]
-    ]
-  });
-}
-
-export function sendStatusMenu(botToken: string, chatId: number | string, user: any, _appUrl: string) {
-  const effective = getEffectiveEntitlements(String(user?.id || chatId));
-  const ent = effective.entitlements;
-  const planWith = (has: (e: typeof ent) => boolean) => {
-    const id = (['start', 'pro', 'master'] as const).find((k) => has(PLAN_ENTITLEMENTS[k]));
-    return id ? `🔒 ${escapeHtml(PLAN_NAMES[id])} tarifida` : '🔒 Yopiq';
+/** To'lov o'tdi, obuna ochildi */
+function paidScreen(plan?: string): Screen {
+  const info = plan ? PRICING_PLANS[plan as keyof typeof PRICING_PLANS] : null;
+  return {
+    text: `<b>To'lov qabul qilindi, obuna ochildi.</b>` + (info ? `\n${escapeHtml(info.name)}, ${info.durationDays} kun\n\n${info.features.map((f) => `• ${escapeHtml(f)}`).join('\n')}` : ''),
+    reply_markup: { inline_keyboard: [[{ text: 'Hisobim', callback_data: 'view_status' }]] },
   };
-
-  const statusText = `👤 <b>Sizning profilingiz</b>\n\n` +
-    `Ism: <b>${escapeHtml(user?.first_name || 'Foydalanuvchi')}</b>\n` +
-    `Telegram ID: <code>${user?.id || chatId}</code>\n` +
-    `Tarif: <b>${escapeHtml(PLAN_NAMES[effective.plan] || effective.plan)}</b>\n` +
-    (effective.is_active ? `Qolgan vaqt: <b>${effective.days_left} kun</b>\n` : '') +
-    `Bugungi AI testlar: <b>${effective.ai_today} / ${ent.ai_daily_limit} ta</b>\n` +
-    `Test muharriri: <b>${ent.editor ? '✅ Ochiq' : planWith((e) => e.editor)}</b>\n` +
-    `Kartochkalar: <b>${ent.flashcards ? '✅ Ochiq' : planWith((e) => e.flashcards)}</b>\n` +
-    `HEMIS fayl yuklash: <b>bepul</b>`;
-
-  return sendTelegramMessage(botToken, chatId, statusText, {
-    inline_keyboard: [[{ text: '💎 Tariflar', callback_data: 'view_plans' }]]
-  });
 }
 
 /** Inline natija istalgan chatga yuboriladi, u yerda web_app tugmasi ishlamaydi: t.me havolasi beriladi. */
-function inlineStartButton(quizId: string, appUrl: string) {
-  const button = miniAppButton(`/quiz/${quizId}`, 'inline', { text: '▶️ Testni boshlash', appUrl });
-  return button ? { reply_markup: { inline_keyboard: [[button]] } } : {};
-}
-
-export async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: any) {
-  const query = (inlineQuery.query || '').trim();
-  const results = searchPublicQuizzes({ q: query, limit: 10 });
-  const articles = results.map((quiz: any) => ({
+function inlineArticle(quiz: any, appUrl: string) {
+  const size = sizeLine(quiz.total_questions || 0, quiz.time_limit_minutes);
+  const button = miniAppButton(`/quiz/${quiz.id}`, 'inline', { text: 'Testni yechish', appUrl });
+  return {
     type: 'article',
     id: quiz.id,
     title: quiz.title,
-    description: `${quiz.total_questions || 0} ta savol • ${quiz.category || 'Umumiy'} • ${quiz.views_count || 0} ko'rish`,
-    input_message_content: {
-      message_text: `📚 <b>${escapeHtml(quiz.title)}</b>\n\n` +
-        `📂 Kategoriya: <b>${escapeHtml(quiz.category || 'Umumiy')}</b>\n` +
-        `❓ Savollar soni: <b>${quiz.total_questions || 0} ta</b>\n` +
-        `👁 Ko'rishlar: <b>${quiz.views_count || 0}</b>\n\n` +
-        `Testni yechish uchun quyidagi tugmani bosing:`,
-      parse_mode: 'HTML'
-    },
-    ...inlineStartButton(quiz.id, appUrl)
-  }));
+    description: size,
+    input_message_content: { message_text: `<b>${escapeHtml(quiz.title)}</b>\n${size}`, parse_mode: 'HTML' },
+    ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+  };
+}
 
-  await answerInlineQuery(botToken, inlineQuery.id, articles);
+/**
+ * "Guruhga yuborish" tugmasi testning kodini yozib beradi: faqat o'sha test chiqadi. Aks holda qidiruv: avval odamning o'z testlari,
+ * keyin kutubxona. Yopiq test chiqmaydi: guruhdagilar uni ocholmaydi.
+ */
+export async function handleInlineQuery(botToken: string, appUrl: string, inlineQuery: any) {
+  const query = (inlineQuery.query || '').trim();
+  const uid = String(inlineQuery.from?.id ?? '');
+  const shareable = (q: any) => q.visibility !== 'private' && q.total_questions > 0 && canViewQuiz(q, { uid });
+  const exact = query ? getQuizCard(query) : null;
+  const own = () => getUserQuizzes(uid).filter((q) => shareable(q) && q.title.toLowerCase().includes(query.toLowerCase())).slice(0, 10);
+  const found = exact && shareable(exact) ? [exact] : [...own(), ...searchPublicQuizzes({ q: query, limit: 10 }).filter(shareable)];
+  const unique = [...new Map(found.map((q) => [q.id, q])).values()];
+  await answerInlineQuery(botToken, inlineQuery.id, unique.map((q) => inlineArticle(q, appUrl)));
 }
 
 /** Soat va daqiqa, Toshkent vaqti bilan: 14:05 */
@@ -463,8 +379,6 @@ function tashkentTime(ms: number): string {
 export async function handleBotMessage(botToken: string, appUrl: string, msg: any) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
-  const appButton = (path: string, text: string) => miniAppButton(path, msg.chat?.type, { text, appUrl });
-
   const user = msg.from;
   if (user) {
     upsertUser({
@@ -483,15 +397,7 @@ export async function handleBotMessage(botToken: string, appUrl: string, msg: an
   const loginMatch = /^\/start login_([A-Za-z0-9_-]{20,58})$/.exec(rawText);
   if (loginMatch) {
     const rec = getAuthTokenByStartCode(loginMatch[1]);
-    if (!rec || rec.status !== 'pending' || rec.expires_at < Date.now()) {
-      return sendTelegramMessage(
-        botToken,
-        chatId,
-        `⚠️ <b>Kirish so'rovi yaroqsiz yoki muddati tugagan.</b>
-
-Saytdan yangi kirish tugmasini bosing.`
-      );
-    }
+    if (!rec || rec.status !== 'pending' || rec.expires_at < Date.now()) return sendTelegramMessage(botToken, chatId, LOGIN_EXPIRED);
     return sendTelegramMessage(
       botToken,
       chatId,
@@ -507,78 +413,34 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
     );
   }
 
-  // 2. Quiz Deep-link: /start quiz_<slugOrId> yoki /start q_<slugOrId>
-  if (rawText.startsWith('/start quiz_') || rawText.startsWith('/start q_')) {
-    const param = rawText.replace(/^\/start\s+(quiz_|q_)/, '').trim();
-    const quiz = getQuizBySlug(param) || getQuiz(param);
-    if (quiz && canViewQuiz(quiz, { uid: String(user?.id || '') })) {
-      const safeTitle = escapeHtml(quiz.title);
-      const cat = escapeHtml(quiz.category || 'Umumiy');
-      const qCount = quiz.total_questions || 0;
-      const keyboard = keyboardRows([
-        [appButton(`/quiz/${quiz.id}`, '▶️ Testni boshlash')],
-        [appButton(`/flashcards/${quiz.id}`, '🎴 Kartochkalar')]
-      ]);
+  const view: View = { uid: String(user?.id ?? chatId), appUrl, chatType: msg.chat?.type, botUsername: env.TELEGRAM_BOT_USERNAME };
+  const send = (s: Screen) => sendTelegramMessage(botToken, chatId, s.text, s.reply_markup);
 
-      return sendTelegramMessage(botToken, chatId,
-        `📚 <b>${safeTitle}</b>\n\n` +
-        `📂 Kategoriya: <b>${cat}</b>\n` +
-        `❓ Savollar soni: <b>${qCount} ta</b>\n` +
-        `👁 Ko'rishlar: <b>${quiz.views_count || 0}</b>\n\n` +
-        (keyboard.length ? `Testni yechish uchun pastdagi tugmani bosing:` : `${appUrl}/quiz/${quiz.id}`),
-        { inline_keyboard: keyboard }
-      );
-    } else {
-      return sendTelegramMessage(botToken, chatId, "⚠️ Kechirasiz, bunday test topilmadi yoki yopiq.");
-    }
+  // 2. Test havolasi: /start quiz_<slug yoki id>, /start q_<slug yoki id>
+  const link = /^\/start\s+(?:quiz_|q_)(.+)$/.exec(rawText);
+  if (link) {
+    const quiz = getQuizBySlug(link[1].trim());
+    return send(quiz && canViewQuiz(quiz, view) ? quizScreen(quiz, view) : { text: NOT_FOUND });
   }
 
-  // 3. /start buyrug'i (oddiy)
-  if (rawText === '/start' || rawText.startsWith('/start')) {
-    // S12 — HTML escape
-    const safeName = escapeHtml(user?.first_name || 'Hurmatli foydalanuvchi');
-    const welcome = `Assalomu alaykum, <b>${safeName}</b>! 👋\n\n` +
-      `<b>QUIZGEN</b> HEMIS test fayllarini imtihonga aylantiradi.\n\n` +
-      `📄 Test faylini (<b>.docx</b>, <b>.txt</b> yoki <b>.pdf</b>) shu yerga yuboring.\n` +
-      `💎 /premium: tariflar\n` +
-      `👤 /status: profil va kunlik limitlar`;
+  // 3. Boshqa /start havolalari
+  if (rawText.startsWith('/start')) return send(startScreen(view, user?.first_name));
 
-    return sendTelegramMessage(botToken, chatId, welcome, {
-      inline_keyboard: keyboardRows<any>([
-        [appButton('/', '▶️ Ilovani ochish')],
-        [{ text: '💎 Tariflar', callback_data: 'view_plans' }],
-        [{ text: '👤 Mening hisobim', callback_data: 'view_status' }]
-      ])
-    });
-  }
-
-  // 3. /premium yoki /tariflar buyrug'i
-  if (rawText.startsWith('/premium') || rawText.startsWith('/tariflar') || rawText === '💎 Premium') {
-    return sendPricingMenu(botToken, chatId, appUrl);
-  }
-
-  // 4. /status yoki /profil buyrug'i
-  if (rawText.startsWith('/status') || rawText.startsWith('/profil')) {
-    return sendStatusMenu(botToken, chatId, user, appUrl);
-  }
-
-  // 4.1. Admin buyruqlari (/admin, /stats, /grant, /revoke)
+  // 4. Admin buyruqlari
   const adminIds = env.ADMIN_TELEGRAM_IDS;
   const isAdmin = adminIds.includes(String(user?.id || chatId));
 
   if (isAdmin) {
     if (rawText === '/admin') {
-      const adminText = `👑 <b>QUIZGEN Administrator Paneli</b>\n\n` +
-        `Siz tizim administratori sifatida tanildingiz.\n\n` +
-        `Mavjud buyruqlar:\n` +
-        `• /stats — Umumiy platforma statistikasi\n` +
-        `• /pending — Kutilayotgan to'lovlar navbati\n` +
-        `• /user &lt;id|username&gt; — Foydalanuvchi qidirish\n` +
-        `• /grant &lt;userId&gt; &lt;start|pro|master&gt; [kun] — Obuna berish\n` +
-        `• /revoke &lt;userId&gt; — Obunani bekor qilish\n` +
-        `• /broadcast &lt;xabar&gt; — Barcha foydalanuvchilarga xabar yuborish`;
+      const adminText = `<b>Admin buyruqlari</b>\n\n` +
+        `/stats: statistika\n` +
+        `/pending: kutayotgan to'lovlar\n` +
+        `/user &lt;id yoki username&gt;: foydalanuvchini topish\n` +
+        `/grant &lt;id&gt; &lt;start|pro|master&gt; [kun]: obuna berish\n` +
+        `/revoke &lt;id&gt;: obunani bekor qilish\n` +
+        `/broadcast &lt;matn&gt;: hammaga xabar`;
       return sendTelegramMessage(botToken, chatId, adminText, {
-        inline_keyboard: keyboardRows([[siteButton('/admin', '🌐 Admin panel', appUrl)]])
+        inline_keyboard: keyboardRows([[siteButton('/admin', 'Admin panel', appUrl)]])
       });
     }
 
@@ -586,20 +448,19 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       // Avval cheki kelganlar, keyin cheksiz kutayotganlar
       const orders = [...getAllOrders('pending_review', 10), ...getAllOrders('pending', 10)].slice(0, 10);
       if (orders.length === 0) {
-        return sendTelegramMessage(botToken, chatId, "✅ Kutilayotgan to'lovlar mavjud emas.");
+        return sendTelegramMessage(botToken, chatId, "Kutayotgan to'lov yo'q.");
       }
       for (const ord of orders) {
-        const msgText = `📦 <b>Buyurtma:</b> <code>${ord.id}</code>\n` +
-          `👤 Foydalanuvchi: <b>${escapeHtml(ord.first_name || ord.user_id)}</b> (@${escapeHtml(ord.username || 'yo\'q')})\n` +
-          `💰 Summa: <b>${ord.amount.toLocaleString()} so'm</b>\n` +
-          `💎 Tarif: <b>${ord.plan}</b>\n` +
-          `🧾 Chek: <b>${ord.proof_image ? 'bor (admin panelda)' : "yo'q"}</b>\n` +
-          `🕒 Vaqti: ${ord.created_at}`;
+        const msgText = `Buyurtma: <code>${ord.id}</code>\n` +
+          `Foydalanuvchi: <b>${escapeHtml(ord.first_name || ord.user_id)}</b> (${ord.username ? `@${escapeHtml(ord.username)}` : `ID ${escapeHtml(ord.user_id)}`})\n` +
+          `Tarif: ${escapeHtml(ord.plan)}, <b>${formatSom(ord.amount)}</b>\n` +
+          `Chek: ${ord.proof_image ? 'bor, admin panelda' : "yo'q"}\n` +
+          `Vaqti: ${ord.created_at}`;
         await sendTelegramMessage(botToken, chatId, msgText, {
           inline_keyboard: [
             [
-              { text: "✅ Tasdiqlash", callback_data: `approve_order_${ord.id}` },
-              { text: "❌ Rad etish", callback_data: `reject_order_${ord.id}` }
+              { text: 'Tasdiqlash', callback_data: `approve_order_${ord.id}` },
+              { text: 'Rad etish', callback_data: `reject_order_${ord.id}` }
             ]
           ]
         });
@@ -609,46 +470,37 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
 
     if (rawText.startsWith('/user')) {
       const term = rawText.replace('/user', '').trim();
-      if (!term) return sendTelegramMessage(botToken, chatId, "⚠️ Format: <code>/user 123456789</code> yoki <code>/user username</code>");
+      if (!term) return sendTelegramMessage(botToken, chatId, "Format: <code>/user 123456789</code> yoki <code>/user username</code>");
       const found = getUser(term) || (searchUsers(term, 1)[0]);
-      if (!found) return sendTelegramMessage(botToken, chatId, "❌ Foydalanuvchi topilmadi.");
-      const uMsg = `👤 <b>Foydalanuvchi ma'lumotlari:</b>\n\n` +
-        `Ism: <b>${escapeHtml(found.first_name)}</b>\n` +
-        `Username: @${escapeHtml(found.username || 'yo\'q')}\n` +
-        `Telegram ID: <code>${found.id}</code>\n` +
-        `Tarif: <b>${found.subscription_plan || 'free'}</b>\n` +
-        `Seriya (Streak): <b>${found.streak_days || 0} kun</b>\n` +
-        `XP: <b>${found.xp || 0}</b>\n` +
-        `Holati: <b>${found.is_banned ? '🚫 Bloklangan' : '✅ Faol'}</b>`;
+      if (!found) return sendTelegramMessage(botToken, chatId, 'Foydalanuvchi topilmadi.');
+      const uMsg = `<b>${escapeHtml(found.first_name)}</b> ${found.username ? `@${escapeHtml(found.username)}` : ''}\n\n` +
+        `Telegram ID: <code>${escapeHtml(found.id)}</code>\n` +
+        `Tarif: ${escapeHtml(found.subscription_plan || 'free')}\n` +
+        `Ketma-ket kunlar: ${found.streak_days || 0}\nXP: ${found.xp || 0}\n` +
+        `Holati: ${found.is_banned ? 'bloklangan' : 'faol'}`;
       return sendTelegramMessage(botToken, chatId, uMsg);
     }
 
     if (rawText.startsWith('/broadcast')) {
       const bText = rawText.replace('/broadcast', '').trim();
-      if (!bText) return sendTelegramMessage(botToken, chatId, "⚠️ Format: <code>/broadcast Xabar matni...</code>");
+      if (!bText) return sendTelegramMessage(botToken, chatId, "Format: <code>/broadcast Xabar matni...</code>");
       const b = startBroadcast({ adminId: String(user?.id || chatId), message: bText, botToken });
-      if (b.ok === false) return sendTelegramMessage(botToken, chatId, `⚠️ ${escapeHtml(b.message)}`);
+      if (b.ok === false) return sendTelegramMessage(botToken, chatId, escapeHtml(b.message));
       // Fonda ishlaydi: bot shu payt boshqa xabarlarga javob beraveradi
       b.done
         .then((r) => sendTelegramMessage(botToken, chatId,
-          `📢 <b>Xabarnoma ${r.status === 'completed' ? 'yuborildi' : "to'xtatildi"}</b>\n` +
+          `<b>Xabarnoma ${r.status === 'completed' ? 'yuborildi' : "to'xtatildi"}</b>\n` +
           `Yetdi: <b>${r.sent}</b> / ${r.total}\nBotni bloklagan: ${r.blocked}\nYetmadi: ${r.failed}`))
         .catch(() => {});
-      return sendTelegramMessage(botToken, chatId, `📢 Yuborish boshlandi: <b>${b.broadcast.total_count} ta</b> foydalanuvchi. Tugagach natijasini yozaman.`);
+      return sendTelegramMessage(botToken, chatId, `Yuborish boshlandi: <b>${b.broadcast.total_count} ta</b> foydalanuvchi. Tugagach natijasini yozaman.`);
     }
 
     if (rawText === '/stats') {
       const stats = getAdminStats();
-      const statsMsg = `📊 <b>QUIZGEN Tizim Statistikasi:</b>\n\n` +
-        `👥 Foydalanuvchilar: <b>${stats.totalUsers} ta</b>\n` +
-        `📖 Yaratilgan testlar: <b>${stats.totalQuizzes} ta</b>\n` +
-        `🎯 Urinishlar soni: <b>${stats.totalAttempts} ta</b>\n` +
-        `🧾 Buyurtmalar: <b>${stats.totalOrders} ta</b>\n` +
-        `💰 Jami daromad: <b>${stats.totalRevenue.toLocaleString()} so'm</b>\n\n` +
-        `💎 <b>Faol obunalar:</b>\n` +
-        `• Start: <b>${stats.activeSubscriptions.start} ta</b>\n` +
-        `• Pro: <b>${stats.activeSubscriptions.pro} ta</b>\n` +
-        `• Master: <b>${stats.activeSubscriptions.master} ta</b>`;
+      const statsMsg = `<b>Statistika</b>\n\n` +
+        `Foydalanuvchilar: ${stats.totalUsers}\nTestlar: ${stats.totalQuizzes}\nUrinishlar: ${stats.totalAttempts}\n` +
+        `Buyurtmalar: ${stats.totalOrders}\nDaromad: <b>${formatSom(stats.totalRevenue)}</b>\n\n` +
+        `<b>Faol obunalar</b>\nStart: ${stats.activeSubscriptions.start}\nPro: ${stats.activeSubscriptions.pro}\nMaster: ${stats.activeSubscriptions.master}`;
       return sendTelegramMessage(botToken, chatId, statsMsg);
     }
 
@@ -659,7 +511,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       const days = parseInt(parts[3]) || (PRICING_PLANS[targetPlan]?.durationDays || 30);
 
       if (!targetUserId || !['start', 'pro', 'master'].includes(targetPlan)) {
-        return sendTelegramMessage(botToken, chatId, "⚠️ Noto'g'ri format. Namunalar:\n<code>/grant 123456789 pro 30</code>\n<code>/grant 123456789 master 90</code>");
+        return sendTelegramMessage(botToken, chatId, "Noto'g'ri format. Namunalar:\n<code>/grant 123456789 pro 30</code>\n<code>/grant 123456789 master 90</code>");
       }
 
       const res = activateSubscription(targetUserId, targetPlan, {
@@ -671,10 +523,10 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       if (res.success) {
         addAuditLog(String(user?.id || chatId), 'grant_via_bot', 'user', targetUserId, { plan: targetPlan, days });
         const planName = PRICING_PLANS[targetPlan].name;
-        sendTelegramMessage(botToken, targetUserId, `🎁 <b>Xushxabar!</b> Administrator sizga <b>${planName}</b> tarifini <b>${days} kunga</b> taqdim etdi!`);
-        return sendTelegramMessage(botToken, chatId, `✅ <b>Muvaffaqiyatli!</b>\nFoydalanuvchi <code>${targetUserId}</code> ga <b>${planName}</b> tarifi (${days} kun) berildi.`);
+        sendTelegramMessage(botToken, targetUserId, giftText(planName, days));
+        return sendTelegramMessage(botToken, chatId, `<code>${escapeHtml(targetUserId)}</code> ga ${escapeHtml(planName)} tarifi berildi, ${days} kun.`);
       } else {
-        return sendTelegramMessage(botToken, chatId, `❌ ${escapeHtml(res.message || "Obuna berilmadi.")}`);
+        return sendTelegramMessage(botToken, chatId, escapeHtml(res.message || 'Obuna berilmadi.'));
       }
     }
 
@@ -682,29 +534,24 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
       const parts = rawText.split(/\s+/);
       const targetUserId = parts[1];
       if (!targetUserId) {
-        return sendTelegramMessage(botToken, chatId, "⚠️ Format: <code>/revoke 123456789</code>");
+        return sendTelegramMessage(botToken, chatId, "Format: <code>/revoke 123456789</code>");
       }
       cancelUserSubscription(targetUserId, "Bot orqali admin bekor qildi");
       clearEntitlementsCache(targetUserId);
       addAuditLog(String(user?.id || chatId), 'revoke_via_bot', 'user', targetUserId);
-      return sendTelegramMessage(botToken, chatId, `✅ Foydalanuvchi <code>${targetUserId}</code> obunasi bekor qilindi.`);
+      return sendTelegramMessage(botToken, chatId, `<code>${escapeHtml(targetUserId)}</code> obunasi bekor qilindi.`);
     }
   }
 
-  // 5. Hujjat/fayl: src/bot/index.ts (ustada) qayta ishlaydi
-
-  // 6. Yordam xabari
-  return sendTelegramMessage(
-    botToken,
-    chatId,
-    `Savollaringiz bormi? Quyidagi buyruqlardan foydalaning:\n` +
-    `• /start — Bosh menyu\n` +
-    `• /premium — Tariflar va obuna\n` +
-    `• /status — Shaxsiy hisob holati\n\n` +
-    `Yoki HEMIS test Word (<b>.docx</b>) faylini shu yerga yuboring!`
-  );
+  // 5. Boshqa har qanday gap (fayl va usta javoblari src/bot/index.ts da)
+  return send({
+    text: `Test faylini shu yerga yuboring: ${FORMATS}. Boshqa imkoniyatlar: /yordam`,
+    reply_markup: { inline_keyboard: keyboardRows<any>([[miniAppButton('/', msg.chat?.type, { text: 'Ilovani ochish', appUrl }), { text: 'Qanday ishlaydi?', callback_data: 's:how' }]]) },
+  });
 }
 
+/** Admin obuna berganda odamga boradigan xabar */
+export const giftText = (planName: string, days: number) => `<b>Sizga ${escapeHtml(planName)} tarifi berildi.</b>\nMuddati: ${days} kun. Imkoniyatlari: /hisobim`;
 
 /** successful_payment: server tekshirib, buyurtmani yopadi va foydalanuvchiga xabar beradi. */
 export async function onTelegramPaid(botToken: string, msg: any) {
@@ -712,8 +559,8 @@ export async function onTelegramPaid(botToken: string, msg: any) {
   const chatId = msg.chat?.id ?? msg.from?.id;
   if (!res.success) {
     console.warn('[Telegram Payment] rad etildi:', res.message);
-    return sendTelegramMessage(botToken, chatId, `⚠️ To'lov qayta ishlanmadi: ${escapeHtml(res.message || 'xatolik')}. Savol bo'lsa administratorga murojaat qiling.`);
+    return sendTelegramMessage(botToken, chatId, `To'lov qayta ishlanmadi: ${escapeHtml(res.message || 'xatolik')}. Biz bilan bog'lanish: /yordam`);
   }
-  const plan = res.order ? PRICING_PLANS[res.order.plan] : null;
-  return sendTelegramMessage(botToken, chatId, `🎉 <b>To'lov qabul qilindi!</b>${plan ? `\nTarif: <b>${escapeHtml(plan.name)}</b> (${plan.durationDays} kun)` : ''}\n\nObunangiz faollashtirildi.`);
+  const { text, reply_markup } = paidScreen(res.order?.plan);
+  return sendTelegramMessage(botToken, chatId, text, reply_markup);
 }

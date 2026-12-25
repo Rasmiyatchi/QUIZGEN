@@ -12,7 +12,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 interface Row {
   id: string;
   quiz_id: string;
-  scope: 'quiz' | 'mistakes';
+  scope: 'quiz' | 'mistakes' | 'bot';
   mode: 'exam' | 'study' | 'retry_wrong';
   status: 'in_progress' | 'completed' | 'expired';
   score: number;
@@ -27,6 +27,7 @@ interface Row {
 interface Stats { total_attempts: number; avg_percentage: number; best_score: number }
 
 const MODES: Record<Row['mode'], string> = { exam: 'imtihon', study: "o'rganish", retry_wrong: 'xatolar' };
+const modeOf = (r: Row) => (r.scope === 'bot' ? 'botda' : MODES[r.mode]);
 /** Natija rangi: 70 foizdan boshlab "yaxshi" (kabinetdagi bilan bir xil) */
 const GOOD = 70;
 
@@ -104,10 +105,10 @@ export default function History() {
                       <td className={cn(td, 'text-ink-2 max-sm:hidden')}>{when}</td>
                       <th scope="row" className={cn(td, 'font-normal')}>
                         <span className="line-clamp-2 py-1.5 text-[17px] leading-snug font-bold break-words">{r.quiz_title || "O'chirilgan test"}</span>
-                        <span className="block text-ink-3 md:hidden"><span className="sm:hidden">{when}, </span>{MODES[r.mode]}<span className="sm:hidden">, {live ? `${score} javob berilgan` : `${score} to'g'ri`}</span></span>
+                        <span className="block text-ink-3 md:hidden"><span className="sm:hidden">{when}, </span>{modeOf(r)}<span className="sm:hidden">, {live ? `${score} javob berilgan` : `${score} to'g'ri`}</span></span>
                         <span className="sm:hidden">{link('inline-flex')}</span>
                       </th>
-                      <td className={cn(td, 'text-ink-2 max-md:hidden')}>{MODES[r.mode]}</td>
+                      <td className={cn(td, 'text-ink-2 max-md:hidden')}>{modeOf(r)}</td>
                       <td className={cn(td, 'text-right font-mono whitespace-nowrap max-sm:hidden')}>{live ? '—' : score}</td>
                       <td className={cn(td, 'text-right max-sm:pr-0 max-sm:align-top max-sm:pt-4')}>{result(r)}</td>
                       <td className={cn(td, 'pr-0 text-right max-sm:hidden')}>{link('inline-flex')}</td>

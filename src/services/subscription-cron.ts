@@ -12,11 +12,11 @@ export function buildNoticeText(n: CronNotice): string {
   const date = new Date(n.expiresAt).toISOString().slice(0, 10);
   switch (n.kind) {
     case 'expiring_3d':
-      return `⏳ <b>Obunangiz tugashiga 3 kun qoldi</b>\n\nTarif: <b>${plan}</b>\nTugash sanasi: <b>${date}</b>\n\nUzluksiz foydalanish uchun obunani oldindan uzaytiring: /start → 💎 Obuna`;
+      return `<b>Obunangiz tugashiga 3 kun qoldi</b>\n${plan}, ${date} gacha\n\nUzaytirish: /tariflar`;
     case 'expiring_1d':
-      return `⚠️ <b>Obunangiz ertaga tugaydi</b>\n\nTarif: <b>${plan}</b>\nTugash sanasi: <b>${date}</b>\n\nEditor, Flashcards va eksport imkoniyatlarini yo'qotmaslik uchun hoziroq uzaytiring: /start → 💎 Obuna`;
+      return `<b>Obunangiz ertaga tugaydi</b>\n${plan}, ${date} gacha\n\nUzaytirish: /tariflar`;
     case 'expired':
-      return `🔔 <b>Obunangiz muddati tugadi</b>\n\nTarif: <b>${plan}</b>\n\nBepul tarifga o'tkazildingiz. Testlaringiz saqlanib qoladi. Qayta faollashtirish: /start → 💎 Obuna`;
+      return `<b>Obunangiz muddati tugadi</b>\n${plan}\n\nBepul tarifga o'tdingiz, testlaringiz joyida qoldi. Qayta ochish: /tariflar`;
   }
 }
 

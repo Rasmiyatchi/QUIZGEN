@@ -1,0 +1,216 @@
+/**
+ * v5/F7: bot xabarlarining matni va tugmalari (docs/TZ_V5.md, F7; docs/design/README.md, "Bot").
+ *
+ * Har biri tayyor ekran qaytaradi: u yangi xabar bo'lib ketadimi yoki eskisining o'rniga yoziladimi, chaqiruvchi hal qiladi.
+ * Emoji yo'q. Narx tarif jadvalidan, limit entitlements.ts dan olinadi, matnga son yozilmaydi.
+ */
+import { canEditQuiz } from '../lib/access.ts';
+import { countUserQuizzes, type QuizRecord } from '../lib/db.ts';
+import { env } from '../lib/env.ts';
+import { getEffectiveEntitlements } from '../lib/entitlements.ts';
+import { PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
+import { escapeHtml } from '../lib/security.ts';
+import type { Visibility } from '../services/quiz-creation.service.ts';
+import { groupButton, keyboardRows, miniAppButton, miniAppLink, type ChatType } from './buttons.ts';
+import { botQuestionCount } from './poll.ts';
+
+export interface Screen {
+  text: string;
+  reply_markup?: { inline_keyboard: any[][] };
+}
+/** Ekran kimga va qayerda ko'rsatilyapti */
+export interface View {
+  uid: string;
+  appUrl: string;
+  chatType?: ChatType;
+  botUsername?: string;
+}
+
+const screen = (text: string, rows: any[][] = []): Screen => {
+  const inline_keyboard = keyboardRows<any>(rows);
+  return { text, ...(inline_keyboard.length ? { reply_markup: { inline_keyboard } } : {}) };
+};
+const cb = (text: string, data: string) => ({ text, callback_data: data });
+const app = (v: View, path: string, text: string) => miniAppButton(path, v.chatType, { text, appUrl: v.appUrl, botUsername: v.botUsername });
+const back = (data = 's:start') => cb('Orqaga', data);
+
+export const FORMATS = '.docx, .pdf, .txt';
+export const VISIBILITY_TEXT: Record<Visibility, string> = {
+  private: 'Faqat siz ochasiz',
+  unlisted: 'Havolasi bor odam ochadi',
+  public: 'Kutubxonada, hamma topa oladi',
+};
+export const UNREADABLE = 'Bu fayldan savol topa olmadik. Savollar ++++ yoki 1., 2. bilan ajratilganini tekshiring.';
+export const NOT_FOUND = 'Test topilmadi yoki yopiq.';
+export const NO_TESTS = "Hali test yo'q. O'qituvchi bergan faylni yuklang.";
+
+/** "412 savol, 330 daqiqa" */
+export const sizeLine = (questions: number, minutes?: number) => `${questions} savol${minutes ? `, ${minutes} daqiqa` : ''}`;
+
+// ---------- Boshlash va yordam ----------
+
+export function startScreen(v: View, firstName: string): Screen {
+  const mine = countUserQuizzes(v.uid);
+  return screen(
+    `<b>Salom, ${escapeHtml(firstName || 'talaba')}!</b>\n\nO'qituvchingiz bergan test faylini shu yerga yuboring, imtihonga aylantirib beraman.\n\nHEMIS formati bepul: ${FORMATS}`,
+    [
+      [app(v, '/', 'Ilovani ochish')],
+      [cb('Namuna test', 's:sample'), cb('Qanday ishlaydi?', 's:how')],
+      [mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')],
+    ],
+  );
+}
+
+export function howScreen(): Screen {
+  return screen(
+    `<b>Qanday ishlaydi</b>\n\n` +
+      `1. Test faylini yuborasiz: ${FORMATS}, ${env.MAX_UPLOAD_MB} MB gacha.\n` +
+      `2. Savollarni ajrataman. To'g'ri javobi belgilanmaganini alohida ko'rsataman, uni o'zingiz belgilaysiz.\n` +
+      `3. Imtihonni ilovada vaqt bilan yechasiz yoki shu yerda bir nechta savolga javob berasiz.\n` +
+      `4. Xato qilgan savollaringiz bitta ro'yxatga yig'iladi.\n\n` +
+      `Fayldagi savol shunday yoziladi, # belgisi to'g'ri javobni bildiradi:\n` +
+      `<pre>++++\nPoytaxt qaysi shahar?\n====\n#Toshkent\n====\nBuxoro\n====\nXiva</pre>`,
+    [[cb('Namuna test', 's:sample'), back()]],
+  );
+}
+
+export function helpScreen(v: View): Screen {
+  return screen(
+    `<b>Yordam</b>\n\nTest faylini yuboring (${FORMATS}), imtihonga aylantirib beraman.\n\n` +
+      `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n` +
+      `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish`,
+    [[cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")]],
+  );
+}
+
+/** Guruhda bot test yaratmaydi: u yerga tayyor test "Guruhga yuborish" bilan keladi */
+export function groupScreen(botUsername: string): Screen {
+  return screen(`Test yaratish va natijalar bot bilan shaxsiy chatda. Tayyor testni bu yerga «Guruhga yuborish» tugmasi bilan yuborasiz.`, [
+    [{ text: 'Botni ochish', url: `https://t.me/${botUsername}` }],
+  ]);
+}
+
+// ---------- Testlar ----------
+
+/** Test kartasidagi asosiy tugmalar: yechish, botda mashq, guruhga yuborish */
+function solveRows(quiz: QuizRecord, v: View, share = true): any[][] {
+  const ready = Boolean(quiz.total_questions);
+  const inBot = ready && (v.chatType ?? 'private') === 'private' ? botQuestionCount(quiz) : 0;
+  return [
+    [ready && app(v, `/quiz/${quiz.id}`, 'Imtihonni boshlash')],
+    [
+      inBot > 0 && cb(`Botda ${inBot} ta savol`, `q:chat:${quiz.id}`),
+      // Yopiq testni guruhdagilar ocholmaydi
+      share && ready && quiz.visibility !== 'private' && groupButton(quiz, v.botUsername),
+    ],
+  ];
+}
+const fixButton = (quiz: QuizRecord, v: View) => Boolean(quiz.review_count) && app(v, `/create?review=${quiz.id}`, `${quiz.review_count} savolni tuzatish`);
+
+/** Fayl (yoki matn, AI, so'rovnoma) testga aylandi. Faqat egasiga ko'rsatiladi. */
+export function readyScreen(quiz: QuizRecord, v: View, cut?: number): Screen {
+  const unclear = quiz.review_count || 0;
+  const all = (quiz.total_questions || 0) + unclear;
+  const title = escapeHtml(quiz.title);
+  const limit = cut ? `\nTarifingizda bitta testga ${cut} ta savol sig'adi, qolgani saqlanmadi.` : '';
+  if (!quiz.total_questions) {
+    return screen(`<b>Javoblarni belgilang</b>\n${title}\n\n${all} ta savol topildi, birortasida ham to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.${limit}`, [[fixButton(quiz, v)]]);
+  }
+  return screen(
+    `<b>Test tayyor</b>\n${title}\n\n${sizeLine(all, quiz.time_limit_minutes)}` +
+      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.` : '') + limit,
+    [...solveRows(quiz, v), [fixButton(quiz, v)]],
+  );
+}
+
+/** Test kartasi: ro'yxatdan yoki havoladan ochilganda */
+export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?: string } = {}): Screen {
+  const own = canEditQuiz(quiz, { uid: v.uid });
+  const unclear = own ? quiz.review_count || 0 : 0;
+  const visibility = (quiz.visibility || 'public') as Visibility;
+  // Dasturchi kompyuteri: localhost manziliga tugma qo'yib bo'lmaydi, havola matnda turadi
+  const local = !app(v, '/', '') ? `\n${v.appUrl}/quiz/${quiz.id}` : '';
+  return screen(
+    (o.note ? `${o.note}\n\n` : '') +
+      `<b>${escapeHtml(quiz.title)}</b>\n${sizeLine((quiz.total_questions || 0) + unclear, quiz.time_limit_minutes)}` +
+      (own ? `\n${VISIBILITY_TEXT[visibility]}` : '') +
+      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan.` : '') +
+      local,
+    [
+      ...solveRows(quiz, v),
+      [own && fixButton(quiz, v)],
+      [cb('Havola', `q:share:${quiz.id}`), own && Boolean(quiz.total_questions) && (visibility === 'public' ? cb('Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
+      [own && app(v, `/editor/${quiz.id}`, 'Tahrirlash'), o.back && back(o.back)],
+    ],
+  );
+}
+
+export function sampleScreen(quiz: QuizRecord, v: View): Screen {
+  return screen(`<b>${escapeHtml(quiz.title)}</b>\n${sizeLine(quiz.total_questions || 0, quiz.time_limit_minutes)}\n\nO'zingizning faylingiz ham shunday testga aylanadi.`, [
+    ...solveRows(quiz, v, false),
+    [back()],
+  ]);
+}
+
+export function shareScreen(quiz: QuizRecord, v: View): Screen {
+  const slug = quiz.slug || quiz.id;
+  const mini = miniAppLink(`/q/${slug}`, v.botUsername);
+  return screen(
+    `<b>${escapeHtml(quiz.title)}</b>\n\n` +
+      (quiz.visibility === 'private' ? "Test yopiq: havola faqat sizda ochiladi. Boshqalar ham ochishi uchun uni kutubxonaga qo'shing yoki ilovada «Havola orqali» ni tanlang.\n\n" : '') +
+      `Sayt: ${v.appUrl}/q/${slug}\nBot: https://t.me/${v.botUsername}?start=q_${slug}${mini ? `\nMini App: ${mini}` : ''}`,
+    [[quiz.visibility !== 'private' && Boolean(quiz.total_questions) && groupButton(quiz, v.botUsername)], [back(`b:q:${quiz.id}`)]],
+  );
+}
+
+const PAGE = 8;
+type ListItem = Pick<QuizRecord, 'id' | 'title' | 'total_questions' | 'review_count'>;
+
+/** Bosiladigan testlar ro'yxati */
+export function listScreen(title: string, quizzes: ListItem[], v: View, o: { empty?: string; more?: string; rows?: any[][] } = {}): Screen {
+  const rest = quizzes.length - PAGE;
+  return screen(
+    `<b>${escapeHtml(title)}</b>${quizzes.length ? '' : `\n\n${o.empty || "Hozircha bo'sh."}`}`,
+    [
+      ...quizzes.slice(0, PAGE).map((q) => [cb(`${q.title.slice(0, 40)} (${(q.total_questions || 0) + (q.review_count || 0)})`, `b:q:${q.id}`)]),
+      [rest > 0 && o.more && app(v, o.more, `Yana ${rest} tasi ilovada`)],
+      ...(o.rows || []),
+    ],
+  );
+}
+
+// ---------- Tariflar va hisob ----------
+
+export function plansScreen(): Screen {
+  const plans = Object.values(PRICING_PLANS).filter((p) => p.isActive);
+  const account = [cb('Hisobim', 'view_status')];
+  if (!plans.length) return screen("Hozircha sotuvda tarif yo'q.", [account]);
+  return screen(
+    `<b>Tariflar</b>\n\n` +
+      plans.map((p) => `<b>${escapeHtml(p.name)}</b>: ${p.priceFormatted}, ${p.durationDays} kun\n${p.features.map((f) => `• ${escapeHtml(f)}`).join('\n')}`).join('\n\n') +
+      `\n\nHEMIS faylini yuklash va test yechish bepul.`,
+    [...plans.map((p) => [cb(`${p.name}: ${p.priceFormatted}`, `buy_plan_${p.id}`)]), account],
+  );
+}
+
+export function accountScreen(uid: string, firstName?: string): Screen {
+  const effective = getEffectiveEntitlements(uid);
+  const ent = effective.entitlements;
+  const access = (has: (e: PlanEntitlements) => boolean) => {
+    if (has(ent)) return 'ochiq';
+    const id = (['start', 'pro', 'master'] as const).find((k) => has(PLAN_ENTITLEMENTS[k]));
+    return id ? `«${escapeHtml(PLAN_NAMES[id])}» tarifida` : 'yopiq';
+  };
+  const mine = countUserQuizzes(uid);
+  return screen(
+    `<b>${escapeHtml(firstName || 'Hisobim')}</b>\n\n` +
+      `Tarif: <b>${escapeHtml(PLAN_NAMES[effective.plan] || effective.plan)}</b>${effective.is_active ? `, ${effective.days_left} kun qoldi` : ''}\n` +
+      `Bugungi AI testlar: ${effective.ai_today} / ${ent.ai_daily_limit}\n` +
+      `Xatolar ustida ishlash: ${access((e) => e.wrong_only)}\n` +
+      `Kartochkalar: ${access((e) => e.flashcards)}\n` +
+      `Test muharriri: ${access((e) => e.editor)}\n` +
+      `HEMIS faylini yuklash: bepul\n\n` +
+      `Telegram ID: <code>${escapeHtml(uid)}</code>`,
+    [[cb('Tariflar', 'view_plans'), mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')]],
+  );
+}

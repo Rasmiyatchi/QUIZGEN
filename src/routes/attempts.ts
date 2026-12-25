@@ -172,9 +172,7 @@ export function finalizeAttempt(
     sendTelegramMessage(
       botToken,
       uid,
-      `📊 <b>Test yakunlandi!</b>\n\n📖 <b>Test:</b> ${escapeHtml(quiz.title || 'Test')}\n` +
-        `🎯 <b>Natija:</b> ${g.score} / ${g.total} (${g.percentage}%)\n⏱ <b>Vaqt:</b> ${mins}m ${secs}s\n\n` +
-        `${g.percentage >= 60 ? '🎉 Ajoyib natija!' : "📚 Xatolar ustida ishlab, qayta urinib ko'ring."}`
+      `<b>Test yakunlandi</b>\n${escapeHtml(quiz.title || 'Test')}\n\n${g.total} tadan ${g.score} tasi to'g'ri, ${g.percentage} foiz\nVaqt: ${mins ? `${mins} daqiqa ` : ''}${secs} soniya`
     ).catch(() => {});
   }
   return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };

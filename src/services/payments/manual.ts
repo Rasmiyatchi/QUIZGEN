@@ -13,6 +13,7 @@ import {
 import { env } from '../../lib/env.ts';
 import { escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
+import { formatSom } from '../../lib/plan-defaults.ts';
 import { proofFilePath } from '../../lib/proofs.ts';
 import { keyboardRows, siteButton } from '../../bot/buttons.ts';
 import { sendTelegramMessage, sendTelegramPhoto } from '../telegram-bot.ts';
@@ -50,20 +51,20 @@ export async function notifyAdminsNewPaymentProof(options: {
   const userName = escapeHtml(user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Noma\'lum');
   const username = escapeHtml(user?.username ? `@${user.username}` : `ID: ${order.user_id}`);
 
-  const message = `🧾 <b>Yangi to'lov cheki qabul qilindi!</b>\n\n` +
-    `📦 Buyurtma: <code>${order.id}</code>\n` +
-    `👤 Foydalanuvchi: <b>${userName}</b> (${username})\n` +
-    `💎 Tarif: <b>${planInfo?.name || order.plan}</b>\n` +
-    `💰 Summa: <b>${order.amount.toLocaleString()} so'm</b>\n\n` +
+  const message = `<b>Yangi to'lov cheki</b>\n\n` +
+    `Buyurtma: <code>${order.id}</code>\n` +
+    `Foydalanuvchi: <b>${userName}</b> (${username})\n` +
+    `Tarif: ${escapeHtml(planInfo?.name || order.plan)}\n` +
+    `Summa: <b>${formatSom(order.amount)}</b>\n\n` +
     `Bank ilovangizda summani tekshiring, so'ng tasdiqlang yoki rad eting.`;
   const proofFile = proofFilePath(proofUrl);
 
   const inline_keyboard = keyboardRows<any>([
     [
-      { text: "✅ Tasdiqlash", callback_data: `approve_order_${order.id}` },
-      { text: "❌ Rad etish", callback_data: `reject_order_${order.id}` }
+      { text: 'Tasdiqlash', callback_data: `approve_order_${order.id}` },
+      { text: 'Rad etish', callback_data: `reject_order_${order.id}` }
     ],
-    [siteButton('/admin', '🌐 Admin panel', appUrl)]
+    [siteButton('/admin', 'Admin panel', appUrl)]
   ]);
 
   for (const adminId of adminIds) {
@@ -99,7 +100,7 @@ export async function handleApproveManualPayment(
   // Foydalanuvchiga xushxabar yuborish
   if (botToken && !order.user_id.startsWith('demo_')) {
     const planInfo = PRICING_PLANS[order.plan];
-    const msg = `✅ <b>To'lovingiz tasdiqlandi</b>\n\n` +
+    const msg = `<b>To'lovingiz tasdiqlandi, obuna ochildi.</b>\n\n` +
       `Tarif: <b>${escapeHtml(planInfo?.name || order.plan)}</b>` + (planInfo ? `, ${planInfo.durationDays} kun\n\n` + planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n') : '');
     try {
       await sendTelegramMessage(botToken, order.user_id, msg);
@@ -131,10 +132,10 @@ export async function handleRejectManualPayment(
 
   // Foydalanuvchiga bildirish
   if (botToken && !order.user_id.startsWith('demo_')) {
-    const msg = `⚠️ <b>To'lov cheki qabul qilinmadi</b>\n\n` +
+    const msg = `<b>To'lov cheki qabul qilinmadi</b>\n\n` +
       `Buyurtma: <code>${orderId}</code>\n` +
       `Sabab: ${escapeHtml(reason || "Chekdagi summa mos kelmadi yoki to'lov tasdiqlanmadi.")}\n\n` +
-      `Savollaringiz bo'lsa, qo'llab-quvvatlash xizmati bilan bog'laning.`;
+      `Biz bilan bog'lanish: /yordam`;
     try {
       await sendTelegramMessage(botToken, order.user_id, msg);
     } catch (err) {
