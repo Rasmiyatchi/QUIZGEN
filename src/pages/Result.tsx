@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, Layers, Printer, Send, Trophy } from 'lucide-react';
+import { Layers, Printer, Send, Trophy } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
+import ResultView from '../tma/ResultView';
+import { READY, sectionsOf } from '../tma/sections';
+import { isTma } from '../tma/sdk';
+import { shareInTelegram } from '../tma/share';
+import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
@@ -20,11 +25,11 @@ interface Attempt {
   time_spent_seconds: number;
   answers_given: number[];
 }
-interface Question { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string }
-interface Quiz { id: string; title: string; slug?: string; visibility?: string; questions: Question[] }
+interface Question { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
+interface Quiz { id: string; title: string; slug?: string; visibility?: string; ticket?: number | null; questions: Question[] }
 
 /** Baho so'zi: 12 tadan 10 ta va 7 ta chegarasi foizda */
-const verdict = (percent: number) => (percent >= 83 ? 'Imtihonga tayyorsiz' : percent >= 58 ? 'Yaxshi, ozgina qoldi' : 'Yana bir aylanib chiqing');
+const verdict = (percent: number) => (percent >= READY ? 'Imtihonga tayyorsiz' : percent >= 58 ? 'Yaxshi, ozgina qoldi' : 'Yana bir aylanib chiqing');
 /** Uzun natija halqadan chiqib ketmasin: belgilar soni bo'yicha o'lcham */
 const SCORE_SIZE: Record<number, string> = { 5: 'text-[64px]', 6: 'text-[54px]', 7: 'text-[46px]', 8: 'text-[40px]', 9: 'text-[36px]' };
 const duration = (s: number) => [s >= 3600 && `${Math.floor(s / 3600)} soat`, s >= 60 && `${Math.floor((s % 3600) / 60)} daqiqa`, s < 3600 && `${s % 60} soniya`].filter(Boolean).join(' ');
@@ -86,6 +91,7 @@ export default function Result() {
   const share = async () => {
     const url = shared ? `${window.location.origin}/q/${quiz.slug}` : window.location.origin;
     const text = `«${quiz.title}» testidan ${attempt.total} tadan ${attempt.score} ta topdim.`;
+    if (isTma()) return shareInTelegram(api, { kind: 'attempt', id: attempt.id }, { url, text });
     if (navigator.share) { navigator.share({ text, url }).catch(() => {}); return; }
     try {
       await navigator.clipboard.writeText(`${text}\n${url}`);
@@ -96,11 +102,55 @@ export default function Result() {
   };
   const quiet = 'flex min-h-11 items-center gap-2 font-bold text-link hover:underline';
 
+  const list = (
+    <section aria-label="Savollar" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6.5 pb-3.5 sm:px-7.5 lg:w-auto lg:flex-[2_1_460px]">
+      <h2 className="mb-3 text-[22px] leading-snug font-extrabold">{showAll ? `Hamma savollar: ${rows.length}` : wrong.length ? `Qaytariladigan savollar: ${wrong.length}` : "Xato yo'q"}</h2>
+      <ol>
+        {visible.map(({ q, n, mine }) => {
+          const right = mine === q.correctAnswer;
+          return (
+            <li key={n} className="border-t border-line py-4 break-inside-avoid">
+              <div className="flex gap-3">
+                {showAll && <span className="shrink-0 font-mono font-bold text-ink-3">{n}</span>}
+                <div className="min-w-0">
+                  <p className="text-[17px] leading-normal font-bold break-words whitespace-pre-wrap">{q.question}</p>
+                  <p className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 break-words">
+                    {!right && <span className="min-w-0 text-red line-through"><span className="sr-only">Sizning javobingiz: </span>{mine === -1 ? 'javobsiz' : q.options[mine]}</span>}
+                    <span className="min-w-0 font-bold text-green"><span className="sr-only">To'g'ri javob: </span>{q.options[q.correctAnswer]}</span>
+                  </p>
+                  {q.explanation && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink-2">{q.explanation}</p>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {wrong.length < rows.length && (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className="flex min-h-13 w-full items-center border-t border-line font-bold text-link print:hidden">
+          {showAll ? "Faqat xatolarni ko'rsatish" : `To'g'ri topilgan ${rows.length - wrong.length} tasini ham ko'rsatish`}
+        </button>
+      )}
+    </section>
+  );
+  if (isTma()) {
+    return (
+      <ResultView
+        title={quiz.title} ticket={quiz.ticket} score={attempt.score} total={attempt.total} percent={attempt.percentage} seconds={attempt.time_spent_seconds || 0}
+        verdict={verdict(attempt.percentage)} wrong={wrong.length} mixed={mixed} starting={starting}
+        sections={mixed || attempt.mode === 'retry_wrong' ? [] : sectionsOf(rows.map((r) => ({ position: r.q.position, right: r.mine === r.q.correctAnswer })))}
+        again={again} onAgain={() => navigate(again)} onRepeat={retryWrong} onShare={share}
+        links={{ flashcards: mixed ? undefined : `/flashcards/${attempt.quiz_id}`, ranking: shared ? `/q/${quiz.slug}` : undefined }}
+      >
+        {list}
+      </ResultView>
+    );
+  }
+
   return (
-    <div className="min-h-[calc(100dvh-65px)] bg-grid-paper print:bg-none">
+    <div className="min-h-page bg-grid-paper print:bg-none">
       <div className="mx-auto flex w-full max-w-[1120px] flex-wrap items-start gap-x-18 gap-y-10 px-[clamp(16px,3vw,44px)] pt-8 pb-12 md:pt-14">
         <section aria-label="Natija" className="w-full max-w-[420px] lg:sticky lg:top-24 lg:flex-[1_1_320px]">
-          <Link to="/" className="mb-4 flex min-h-11 items-center gap-2 font-bold text-link print:hidden"><ChevronLeft className="size-5 shrink-0" strokeWidth={2.4} aria-hidden="true" /><span className="truncate">{quiz.title}</span></Link>
+          <BackLink to="/" className="mb-4">{quiz.title}</BackLink>
           <ScoreCircle
             value={<span className={SCORE_SIZE[`${attempt.score}/${attempt.total}`.length]}>{attempt.score}/{attempt.total}</span>}
             label={`Natija: ${attempt.total} tadan ${attempt.score} ta to'g'ri`}
@@ -120,34 +170,7 @@ export default function Result() {
           </div>
         </section>
 
-        <section aria-label="Savollar" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6.5 pb-3.5 sm:px-7.5 lg:w-auto lg:flex-[2_1_460px]">
-          <h2 className="mb-3 text-[22px] leading-snug font-extrabold">{showAll ? `Hamma savollar: ${rows.length}` : wrong.length ? `Qaytariladigan savollar: ${wrong.length}` : "Xato yo'q"}</h2>
-          <ol>
-            {visible.map(({ q, n, mine }) => {
-              const right = mine === q.correctAnswer;
-              return (
-                <li key={n} className="border-t border-line py-4 break-inside-avoid">
-                  <div className="flex gap-3">
-                    {showAll && <span className="shrink-0 font-mono font-bold text-ink-3">{n}</span>}
-                    <div className="min-w-0">
-                      <p className="text-[17px] leading-normal font-bold break-words whitespace-pre-wrap">{q.question}</p>
-                      <p className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 break-words">
-                        {!right && <span className="min-w-0 text-red line-through"><span className="sr-only">Sizning javobingiz: </span>{mine === -1 ? 'javobsiz' : q.options[mine]}</span>}
-                        <span className="min-w-0 font-bold text-green"><span className="sr-only">To'g'ri javob: </span>{q.options[q.correctAnswer]}</span>
-                      </p>
-                      {q.explanation && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink-2">{q.explanation}</p>}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          {wrong.length < rows.length && (
-            <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className="flex min-h-13 w-full items-center border-t border-line font-bold text-link print:hidden">
-              {showAll ? "Faqat xatolarni ko'rsatish" : `To'g'ri topilgan ${rows.length - wrong.length} tasini ham ko'rsatish`}
-            </button>
-          )}
-        </section>
+        {list}
       </div>
     </div>
   );

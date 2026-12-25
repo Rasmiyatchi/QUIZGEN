@@ -42,7 +42,7 @@ export default function Library() {
   if (wanted === 'recent' && user) return <Navigate to="/history" replace />;
 
   return (
-    <div className="min-h-[calc(100dvh-65px)] bg-paper">
+    <div className="min-h-page bg-page">
       <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-7 pb-14 md:pt-10">
         {user && (
           <nav aria-label="Ro'yxatlar" className="mb-6 flex flex-wrap gap-2">

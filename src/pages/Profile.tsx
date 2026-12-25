@@ -6,6 +6,7 @@ import { ApiError, useApi } from '../lib/api';
 import { dayText } from '../lib/format';
 import { som } from '../lib/plans';
 import { cn } from '../lib/utils';
+import { isTma } from '../tma/sdk';
 import { PLAN_NAMES } from '../components/Navbar';
 import PageLoading from '../components/PageLoading';
 import { Button } from '../components/ui/Button';
@@ -52,7 +53,7 @@ export default function Profile() {
   ] : [];
 
   return (
-    <div className="min-h-[calc(100dvh-65px)] bg-paper">
+    <div className="min-h-page bg-page">
       <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-7 pb-14 md:pt-10">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
           {user.photoURL
@@ -62,7 +63,8 @@ export default function Profile() {
             <h1 className="text-[clamp(28px,3.4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.025em] break-words">{user.displayName || 'Profil'}</h1>
             <p className="text-ink-3">{user.username ? `@${user.username}` : `Telegram ID: ${user.uid}`}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={logout}><LogOut className="size-5" aria-hidden="true" />Chiqish</Button>
+          {/* Mini App'da hisob Telegram'niki: undan chiqib bo'lmaydi */}
+          {!isTma() && <Button variant="outline" size="sm" onClick={logout}><LogOut className="size-5" aria-hidden="true" />Chiqish</Button>}
         </div>
 
         <section aria-label="Tarif" className="mt-8 flex flex-wrap items-center justify-between gap-x-10 gap-y-5 rounded-[22px] bg-block px-[clamp(20px,3vw,38px)] py-7 text-on-block">
@@ -108,6 +110,7 @@ export default function Profile() {
           </section>
         )}
         <nav aria-label="Hujjatlar" className="mt-10 flex flex-wrap gap-x-6 text-ink-2">
+          {isTma() && (user.role === 'admin' || user.role === 'superadmin') && <Link to="/admin" className="flex min-h-11 min-w-11 items-center font-bold text-red hover:underline">Admin</Link>}
           {LEGAL.map(([to, label]) => <Link key={to} to={to} className="flex min-h-11 min-w-11 items-center hover:underline">{label}</Link>)}
         </nav>
       </div>

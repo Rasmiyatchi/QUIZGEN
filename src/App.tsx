@@ -1,16 +1,15 @@
-import React, { Suspense, useEffect, useLayoutEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import React, { Suspense, useLayoutEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './components/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import Navbar from './components/Navbar';
 import BottomNav from './components/BottomNav';
 import PageLoading from './components/PageLoading';
-import { initTMA } from './lib/telegram-tma';
-import { applyTelegramTheme, useTelegramBackButton } from './lib/tma-hooks';
 import { lazyPage } from './lib/lazy-page';
 import { loginPath } from './lib/return-to';
-import { startParamToPath } from '../shared/start-param';
+import { isTma } from './tma/sdk';
+import { TMAProvider } from './tma/TMAProvider';
 
 // Har sahifa o'z faylida: mehmon bosh sahifani ochganda admin panel yuklanmaydi
 const Landing = lazyPage(() => import('./pages/Landing'));
@@ -33,40 +32,10 @@ const Terms = lazyPage(() => import('./pages/legal/Terms'));
 const Privacy = lazyPage(() => import('./pages/legal/Privacy'));
 const Refund = lazyPage(() => import('./pages/legal/Refund'));
 const Contacts = lazyPage(() => import('./pages/legal/Contacts'));
+/** Mini App'ning bosh sahifasi */
+const AppHome = lazyPage(() => import('./tma/AppHome'));
 // Komponentlar ko'rgazmasi: build paytida bu shart `false` bo'ladi va fayl productionga umuman kirmaydi
 const UiPage = import.meta.env.DEV ? lazyPage(() => import('./dev/UiPage')) : null;
-
-/** Mini App havolasi: t.me/<bot>?startapp=q_<slug> | quiz_<id> | review_<id> (faqat bir marta, bosh sahifada). */
-function StartParamRedirect() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  useEffect(() => {
-    try {
-      const param: string | undefined = (window as any).Telegram?.WebApp?.initDataUnsafe?.start_param;
-      const done = sessionStorage.getItem('startParamHandled');
-      const path = startParamToPath(param);
-      if (path && !done && location.pathname === '/') {
-        sessionStorage.setItem('startParamHandled', '1');
-        navigate(path, { replace: true });
-      }
-    } catch {
-      /* sessionStorage mavjud emas — e'tiborsiz */
-    }
-  }, []);
-  return null;
-}
-
-/** Telegram Mini App: BackButton (bosh sahifadan boshqa joyda ko'rinadi) va themeParams. */
-function TmaChrome() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  useEffect(() => applyTelegramTheme(), []);
-  useTelegramBackButton(location.pathname !== '/' && location.pathname !== '/login', () => {
-    if (window.history.length > 1) navigate(-1);
-    else navigate('/');
-  });
-  return null;
-}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -76,11 +45,12 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-/** Bosh sahifa: mehmonga landing, kirgan odamga kabinet. */
+/** Bosh sahifa: mehmonga landing, kirgan odamga kabinet. Mini App'ning o'z bosh sahifasi bor. */
 function HomeRoute() {
   const { user, loading } = useAuth();
   if (loading) return <PageLoading />;
-  return user ? <Home /> : <Landing />;
+  if (!user) return <Landing />;
+  return isTma() ? <AppHome /> : <Home />;
 }
 
 /** Yangi sahifa tepasidan ochiladi. "Orqaga" bosilganda brauzer eski joyini o'zi tiklaydi. */
@@ -93,15 +63,21 @@ function ScrollToTop() {
   return null;
 }
 
+/** Bot tugmalari va t.me havolalari ochadigan /create?review=<id> tekshirish sahifasiga olib boradi */
+function CreateRoute() {
+  const review = new URLSearchParams(useLocation().search).get('review');
+  return review ? <Navigate to={`/review/${encodeURIComponent(review)}`} replace /> : <CreateQuiz />;
+}
+
 function Pages() {
   // Bo'lim almashsa, "Yuklanmoqda" darhol chiqadi: sekin internetda bosilgani bilinmay qolmasin
   const section = useLocation().pathname.split('/')[1];
   return (
     <Suspense key={section} fallback={<PageLoading />}>
       <Routes>
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={isTma() ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/" element={<HomeRoute />} />
-        <Route path="/create" element={<ProtectedRoute><CreateQuiz /></ProtectedRoute>} />
+        <Route path="/create" element={<ProtectedRoute><CreateRoute /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/review/:quizId" element={<ProtectedRoute><Review /></ProtectedRoute>} />
         <Route path="/quiz/:quizId" element={<ProtectedRoute><Quiz key="quiz" /></ProtectedRoute>} />
@@ -128,25 +104,21 @@ function Pages() {
 }
 
 export default function App() {
-  useEffect(() => {
-    initTMA();
-  }, []);
-
   return (
     <ErrorBoundary>
       <ToastProvider>
         <AuthProvider>
           <BrowserRouter>
-            <StartParamRedirect />
-            <TmaChrome />
             <ScrollToTop />
-            <div className="flex min-h-app flex-col overflow-x-clip">
-              <Navbar />
-              <main className="w-full flex-1">
-                <Pages />
-              </main>
-              <BottomNav />
-            </div>
+            <TMAProvider>
+              <div className="flex min-h-app flex-col overflow-x-clip tma:pt-safe">
+                <Navbar />
+                <main className="w-full flex-1">
+                  <Pages />
+                </main>
+                <BottomNav />
+              </div>
+            </TMAProvider>
           </BrowserRouter>
         </AuthProvider>
       </ToastProvider>

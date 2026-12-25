@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useApi } from '../lib/api';
 import { som, type PlanInfo } from '../lib/plans';
 import { cn } from '../lib/utils';
+import { isTma, openUrl } from '../tma/sdk';
 import { useToast } from './Toast';
 import { Button, buttonClass } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -31,7 +32,7 @@ export const paymentMethods = (config: PaymentConfig | null) => METHODS.filter((
  * To'lov oynasi. Buyurtma "To'lash" bosilganda ochiladi. Tarifni server yoqadi:
  * Click va Payme'da to'lov tizimi xabari bilan, kartada administrator chekni tasdiqlagach.
  */
-export default function PaymentDialog({ plan, config, onClose, onPaid }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void }) {
+export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void; /** Mini App: to'lov sahifasi brauzerda ochildi */ onOpened: (orderId: string) => void }) {
   const api = useApi();
   const toast = useToast();
   const { refreshSubscription } = useAuth();
@@ -72,6 +73,8 @@ export default function PaymentDialog({ plan, config, onClose, onPaid }: { plan:
         setDone('paid');
       } else {
         const d = await api('POST', `/api/payments/checkout/${method}`, { orderId: id });
+        // Click va Payme Telegram oynasi ichida ishlamaydi: tashqi brauzerda to'lanadi, ilova ochiq qoladi
+        if (isTma()) { openUrl(d.redirectUrl); return onOpened(id); }
         window.location.href = d.redirectUrl;
         return; // sahifa almashguncha tugma band turadi
       }

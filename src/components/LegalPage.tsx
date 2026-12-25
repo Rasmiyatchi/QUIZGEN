@@ -11,7 +11,7 @@ interface LegalPageProps {
 /** Oferta, maxfiylik, pulni qaytarish, aloqa: bir xil o'qiladigan matn sahifasi. */
 export default function LegalPage({ title, updated, children }: LegalPageProps) {
   return (
-    <div className="flex min-h-[calc(100dvh-65px)] flex-col bg-paper">
+    <div className="flex min-h-page flex-col bg-page">
       <article className="mx-auto w-full max-w-[1240px] flex-1 px-[clamp(16px,3vw,40px)] pt-8 pb-16 md:pt-12">
         <h1 className="text-[clamp(32px,4.2vw,54px)] leading-[1.06] font-extrabold tracking-[-0.028em] text-balance">{title}</h1>
         {updated && <p className="mt-3 text-ink-3">Oxirgi o'zgarish: {updated}</p>}

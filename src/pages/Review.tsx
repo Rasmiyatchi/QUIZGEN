@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Check, ChevronLeft, Pencil } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Check, Pencil } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
 import { cn } from '../lib/utils';
+import { useMainButton } from '../tma/hooks';
+import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
 import { useToast } from '../components/Toast';
@@ -44,6 +46,7 @@ export default function Review() {
   const { quizId = '' } = useParams();
   const api = useApi();
   const toast = useToast();
+  const navigate = useNavigate();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [at, setAt] = useState(0);
@@ -61,6 +64,11 @@ export default function Review() {
     }
   }, [api, quizId]);
   useEffect(() => { load(); }, [load]);
+
+  const left = data?.items.filter((q) => q.answer === null).length ?? 0;
+  const ready = data ? data.total - left : 0;
+  const startText = left ? `Hozircha ${ready} tasi bilan boshlash` : 'Testni boshlash';
+  const native = useMainButton(ready > 0 ? { text: startText, onClick: () => navigate(`/quiz/${quizId}`) } : null);
 
   // Raqamlar ko'p bo'lsa ro'yxat o'zi aylanadi: tanlangani doim ko'rinib tursin (sahifa siljimaydi)
   const chips = useRef<HTMLDivElement>(null);
@@ -82,8 +90,6 @@ export default function Review() {
   if (!data) return <PageLoading />;
 
   const { quiz, total, items } = data;
-  const left = items.filter((q) => q.answer === null).length;
-  const ready = total - left;
   const active = items[at];
 
   const setAnswer = (id: string, answer: number | null) => setData((d) => d && { ...d, items: d.items.map((q) => (q.id === id ? { ...q, answer } : q)) });
@@ -100,20 +106,20 @@ export default function Review() {
   const nextOpen = items.map((_, i) => (at + 1 + i) % items.length).find((i) => i !== at && items[i].answer === null);
 
   return (
-    <div className="pb-14">
-      <header className="border-b border-line bg-paper pt-safe">
+    <div className="pb-14 tma:pb-[calc(32px+var(--safe-bottom))]">
+      <header className="border-b border-line bg-paper pt-safe tma:border-0 tma:bg-transparent tma:pt-0">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-[clamp(16px,3vw,40px)] py-3.5">
-          <Link to="/" className="flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Daftarim</Link>
-          <span className="min-w-0 flex-1 truncate text-right font-semibold sm:text-center" title={quiz.title}>{quiz.title}</span>
-          {ready > 0 && (
+          <BackLink to="/">Daftarim</BackLink>
+          <span className="min-w-0 flex-1 truncate text-right font-semibold sm:text-center tma:text-left tma:text-ink-3" title={quiz.title}>{quiz.title}</span>
+          {ready > 0 && !native && (
             <Button to={`/quiz/${quiz.id}`} variant={left ? 'outline' : 'primary'} size="sm" className={cn('min-h-12 rounded-xl px-5.5', left > 0 && 'border-ink')}>
-              {left ? `Hozircha ${ready} tasi bilan boshlash` : 'Testni boshlash'}
+              {startText}
             </Button>
           )}
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1320px] px-[clamp(16px,3vw,40px)] pt-10">
+      <div className="mx-auto max-w-[1320px] px-[clamp(16px,3vw,40px)] pt-10 tma:pt-1">
         <div className="flex flex-wrap items-end justify-between gap-x-14 gap-y-5.5">
           <div className="max-w-[600px] flex-[1_1_300px]">
             <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">

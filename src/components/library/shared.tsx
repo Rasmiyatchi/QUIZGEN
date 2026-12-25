@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, Send } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { useApi } from '../../lib/api';
+import TelegramShare from '../TelegramShare';
 import { useToast } from '../Toast';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -46,7 +47,7 @@ export function ShareDialog({ quiz, onClose }: { quiz: LibraryQuiz; onClose: () 
       title="Testni ulashish"
       onClose={onClose}
       actions={<>
-        <Button variant="outline" size="sm" href={`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(quiz.title)}`} target="_blank" rel="noreferrer"><Send className="size-5" aria-hidden="true" />Telegramda yuborish</Button>
+        <TelegramShare quiz={quiz} url={url} />
         <Button size="sm" onClick={copy}><Link2 className="size-5" aria-hidden="true" />Nusxalash</Button>
       </>}
     >

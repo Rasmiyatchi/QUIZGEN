@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, RefreshCw } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
-import { triggerHaptic } from '../lib/telegram-tma';
 import { cn } from '../lib/utils';
+import { useHaptic, useMainButton, useNoVerticalSwipes, useSecondaryButton } from '../tma/hooks';
+import { isTma } from '../tma/sdk';
 import PageLoading from '../components/PageLoading';
 import Paywall from '../components/Paywall';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Segments } from '../components/ui/Segments';
 
 type Grade = 'again' | 'hard' | 'good' | 'easy';
 interface Card { id: string; question: string; options: string[]; correctAnswer: number; explanation?: string; box: number; isNew: boolean }
@@ -49,6 +51,8 @@ export default function Flashcards() {
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
+  const haptic = useHaptic();
+  const tma = isTma();
   const [data, setData] = useState<Session | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [at, setAt] = useState(0);
@@ -111,15 +115,20 @@ export default function Flashcards() {
     window.requestAnimationFrame(() => (next ? back : front).current?.focus({ preventScroll: true }));
   };
   const grade = (g: Grade) => {
-    if (!card || !flipped) return;
+    // Mini App'da baho tugmalari doim ko'rinib turadi: bilgan odam javobni ochmasa ham bo'ladi
+    if (!card || !(flipped || tma)) return;
     queue.current.push({ questionId: card.id, grade: g });
     flush();
-    triggerHaptic('impact', g === 'again' ? 'light' : 'medium');
+    haptic.impact(g === 'again' ? 'light' : 'medium');
     setFlipped(false);
     setAt(at + 1);
     window.scrollTo(0, 0);
     window.requestAnimationFrame(() => front.current?.focus({ preventScroll: true }));
   };
+
+  useNoVerticalSwipes();
+  useMainButton(card ? { text: 'Bilaman', onClick: () => grade('good') } : null);
+  const native = useSecondaryButton(card ? { text: "Yana ko'rsat", danger: true, onClick: () => grade('again') } : null);
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -163,7 +172,7 @@ export default function Flashcards() {
       return (
         <div className="mx-auto w-full max-w-[640px] px-4 py-[clamp(28px,10vh,110px)]">
           {!stats.total
-            ? <EmptyState title="Bu testda hali tayyor savol yo'q." action={<Button onClick={leave}>Orqaga</Button>} />
+            ? <EmptyState title="Bu testda hali tayyor savol yo'q." action={!tma && <Button onClick={leave}>Orqaga</Button>} />
             : (
               <EmptyState
                 title={done ? `${cards.length} ta kartochka ko'rildi.` : "Hozir takrorlanadigan kartochka yo'q."}
@@ -180,10 +189,8 @@ export default function Flashcards() {
     return (
       <div className="mx-auto flex w-full max-w-[820px] grow flex-col pt-5 sm:justify-center sm:px-6 sm:py-8">
         <div className="px-4 sm:px-0">
-          <p className="truncate text-ink-2" title={data.title}>{data.title}</p>
-          <div role="progressbar" aria-label="Ko'rilgan kartochkalar" aria-valuemin={0} aria-valuemax={cards.length} aria-valuenow={at} className="mt-3 flex gap-[3px] sm:gap-1.5">
-            {cards.map((c, i) => <span key={c.id} className={cn('h-1.5 flex-1 rounded-full', i < at ? 'bg-pen' : i === at ? 'bg-marker ring-1 ring-on-marker/40' : 'bg-line')} />)}
-          </div>
+          <p className="mb-3 flex justify-between gap-4 text-ink-2"><span className="truncate" title={data.title}>{data.title}</span>{tma && <span className="shrink-0 font-mono font-bold text-ink">{at + 1} / {cards.length}</span>}</p>
+          <Segments at={at} total={cards.length} label="Ko'rilgan kartochkalar" />
         </div>
 
         <div className="mt-5 flex grow px-4 perspective-[1600px] sm:min-h-[430px] sm:grow-0 sm:px-0" onClick={(e) => { if (!window.getSelection()?.toString() && !(e.target as HTMLElement).closest('button')) flip(); }}>
@@ -192,6 +199,7 @@ export default function Flashcards() {
             <Face ref={front} hidden={flipped} label={`Kartochka ${at + 1}`} aside={card.isNew ? 'yangi' : 'takror'}>
               <p className="text-ink-3">Savol</p>
               <h1 className={big(card.question)}>{card.question}</h1>
+              {tma && <button type="button" onClick={flip} className="mt-auto flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-pen/50 px-3 font-semibold text-ink-2"><RefreshCw className="size-4.5 shrink-0" aria-hidden="true" />Javobni ko'rish uchun aylantiring</button>}
             </Face>
             <Face ref={back} back hidden={!flipped} label={`Kartochka ${at + 1}`} aside="javob">
               <p className="line-clamp-3 text-ink-3">{card.question}</p>
@@ -201,6 +209,9 @@ export default function Flashcards() {
           </div>
         </div>
 
+        {tma ? (
+          <div className="px-4 pt-4 pb-[calc(16px+var(--safe-bottom))] sm:px-0">{!native && <Button variant="outline" className="w-full border-red-line text-red" onClick={() => grade('again')}>Yana ko'rsat</Button>}</div>
+        ) : (
         <div className="sticky bottom-0 z-10 mt-5 border-t border-line bg-paper pb-safe sm:static sm:border-0 sm:bg-transparent">
           <div className="grid min-h-15 grid-cols-2 gap-2.5 p-4 sm:grid-cols-4 sm:px-0 sm:py-0">
             {!flipped
@@ -213,13 +224,14 @@ export default function Flashcards() {
           </div>
           <p className="mt-4 hidden text-center text-[15px] text-ink-3 sm:block pointer-coarse:hidden">Aylantirish: <kbd className="font-mono font-bold">Space</kbd>, baholash: <kbd className="font-mono font-bold">1 2 3 4</kbd></p>
         </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div className="flex min-h-app flex-col bg-desk bg-grid-paper">
-      <header className="border-b border-line bg-paper pt-safe">
+    <div className="flex min-h-app flex-col bg-desk bg-grid-paper tma:min-h-[calc(var(--tg-viewport-stable-height,100dvh)-var(--safe-top))]">
+      <header className="border-b border-line bg-paper pt-safe tma:hidden">
         <div className="grid min-h-16 grid-cols-[1fr_auto_1fr] items-center gap-3 px-[clamp(16px,3vw,44px)]">
           <button type="button" onClick={leave} className="flex min-h-11 items-center gap-2 justify-self-start font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Orqaga</button>
           <span className="text-lg font-extrabold">Kartochkalar</span>

@@ -2,6 +2,7 @@ import { useCallback, useImperativeHandle, useRef, useState, type DragEvent, typ
 import { useNavigate } from 'react-router-dom';
 import { FileUp, Loader2, Upload } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { isTma } from '../tma/sdk';
 import { FILE_TYPES, useQuizUpload, type FileDraft, type UploadedQuiz } from '../lib/upload';
 import { useToast } from './Toast';
 import { Button } from './ui/Button';
@@ -65,7 +66,7 @@ export default function FileDrop({ ref, primary = false, onDraft, className }: F
           <button type="button" onClick={pick} className="flex w-full flex-wrap items-center gap-x-5 gap-y-3.5 text-left">
             <FileUp className="size-8.5 shrink-0 text-link" aria-hidden="true" />
             <span className="min-w-0 flex-[1_1_200px]">
-              <span className="block text-lg font-bold">Yangi test faylini shu yerga tashlang</span>
+              <span className="block text-lg font-bold">{isTma() ? 'Yangi test faylini yuklang' : 'Yangi test faylini shu yerga tashlang'}</span>
               <span className="block text-ink-3">HEMIS formati bepul. <span className="font-mono text-[15px]">{FILE_TYPES.replaceAll(',', ' ')}</span>{maxMb ? `, ${maxMb} MB gacha` : ''}</span>
             </span>
           </button>

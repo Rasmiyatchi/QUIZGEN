@@ -15,7 +15,7 @@ interface SaveBarProps {
 /** Pastga yopishgan qator: yuzlab savol orasida ham saqlash tugmasi va holat ko'rinib turadi. */
 export default function SaveBar({ children, problem, undo, action }: SaveBarProps) {
   return (
-    <div className="sticky bottom-0 z-20 mt-8 border-t border-line bg-paper max-md:bottom-[calc(65px+var(--safe-bottom))]">
+    <div className="sticky bottom-0 z-20 mt-8 border-t border-line bg-paper max-md:bottom-[calc(65px+var(--safe-bottom))] tma:bottom-[calc(65px+var(--safe-bottom))]">
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-[clamp(16px,3vw,40px)] py-2.5">
         <div className="flex min-w-0 flex-[1_1_180px] flex-wrap items-center gap-x-5">
           <div role="status" className="min-w-0 text-ink-2">

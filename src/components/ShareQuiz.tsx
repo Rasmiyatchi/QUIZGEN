@@ -1,6 +1,7 @@
-import { Link2, Send } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { useToast } from './Toast';
 import AddToLibrary from './AddToLibrary';
+import TelegramShare from './TelegramShare';
 import { Button } from './ui/Button';
 
 interface ShareQuizProps {
@@ -26,7 +27,7 @@ export default function ShareQuiz({ quiz, onChange }: ShareQuizProps) {
               <p className="mt-2 font-mono text-[15px] break-all text-ink-3">{url}</p>
               <div className="mt-3 flex flex-wrap gap-2.5">
                 <Button variant="outline" size="sm" onClick={copy}><Link2 className="size-5" aria-hidden="true" /> Nusxalash</Button>
-                <Button variant="outline" size="sm" href={`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(quiz.title)}`} target="_blank" rel="noreferrer"><Send className="size-5" aria-hidden="true" /> Telegramda yuborish</Button>
+                <TelegramShare quiz={quiz} url={url} />
               </div>
             </>}
       </div>

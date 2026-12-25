@@ -69,7 +69,7 @@ export default function History() {
     : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{r.percentage}%</span>);
 
   return (
-    <div className="min-h-[calc(100dvh-65px)] bg-paper">
+    <div className="min-h-page bg-page">
       <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-7 pb-14 md:pt-10">
         <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em]">Tarix</h1>
         {error && <EmptyState className="mt-8" title={error.offline ? 'Internet uzildi. Tarix yuklanmadi.' : error.message} action={<Button variant="outline" onClick={load}>Qayta urinish</Button>} />}

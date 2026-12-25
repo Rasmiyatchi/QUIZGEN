@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
+import { GOOD, rowAction, ticketNo, type Dashboard, type Row } from '../lib/dashboard';
 import { cn } from '../lib/utils';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
@@ -13,19 +14,6 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
 import { TicketStub } from '../components/ui/TicketStub';
 
-interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; mistakes: number }
-/** GET /api/me/dashboard */
-interface Dashboard {
-  active: { attemptId: string; quizId: string | null; title: string; ticket: number | null; done: number; total: number; next: number } | null;
-  quizzes: Row[];
-  quizCount: number;
-  streak: number;
-  mistakes: number;
-}
-
-const ticketNo = (n: number | null) => (n ? String(n).padStart(2, '0') : '—');
-/** Natija rangi: 70 foizdan boshlab "yaxshi" */
-const GOOD = 70;
 /** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
 const SHOWN = 8;
 
@@ -52,7 +40,7 @@ export default function Home() {
   return (
     <div className="flex bg-pen/20">
       <Sidebar />
-      <div className="min-h-app min-w-0 flex-1 bg-paper bg-grid-paper px-[clamp(16px,3.4vw,52px)] pt-8 pb-12 max-lg:min-h-[calc(100dvh-65px)] lg:rounded-l-[26px] lg:pt-10">
+      <div className="min-h-app min-w-0 flex-1 bg-paper bg-grid-paper px-[clamp(16px,3.4vw,52px)] pt-8 pb-12 max-lg:min-h-page lg:rounded-l-[26px] lg:pt-10">
         <div className="mx-auto max-w-[1180px]">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4.5">
             <div className="min-w-0">
@@ -111,12 +99,6 @@ export default function Home() {
       </div>
     </div>
   );
-}
-
-function rowAction(r: Row): { to: string; label: string } {
-  if (r.total === 0) return { to: `/review/${r.id}`, label: 'Javoblarni belgilash' };
-  if (r.mistakes > 0) return { to: `/quiz/${r.id}?mode=retry_wrong`, label: `${r.mistakes} ta xatoni yechish` };
-  return { to: `/quiz/${r.id}`, label: r.percentage === null ? 'Boshlash' : 'Yana yechish' };
 }
 
 function Quizzes({ rows, count }: { rows: Row[]; count: number }) {

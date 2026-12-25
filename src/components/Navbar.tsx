@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../lib/i18n';
 import { loginPath } from '../lib/return-to';
 import { cn } from '../lib/utils';
+import { isTma } from '../tma/sdk';
 import Logo from './Logo';
 import { Button } from './ui/Button';
 
@@ -31,7 +32,8 @@ export default function Navbar() {
   const { t } = useI18n();
   const location = useLocation();
 
-  if (FOCUS_PAGES.test(location.pathname)) return null;
+  // Mini App'da sarlavhani Telegram o'zi chizadi
+  if (isTma() || FOCUS_PAGES.test(location.pathname)) return null;
   if (!user && OWN_HEADER.test(location.pathname)) return null;
 
   // Kirgan-kirmagani aniqlanguncha ham joyi band turadi: sahifa keyin pastga siljib ketmaydi

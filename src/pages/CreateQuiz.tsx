@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, FileText, ListPlus, PenLine, Sparkles } from 'lucide-react';
 import { mergeDraft } from '../../shared/draft';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { useAppConfig } from '../lib/app-config';
-import { triggerHaptic } from '../lib/telegram-tma';
-import { useTelegramMainButton } from '../lib/tma-hooks';
 import type { FileDraft } from '../lib/upload';
 import { cn } from '../lib/utils';
+import { useBackButton, useHaptic, useMainButton } from '../tma/hooks';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
 import QuestionList from '../components/editor/QuestionList';
@@ -26,16 +25,10 @@ const COUNTS = [5, 10, 20, 30, 50];
 
 /** /create — yangi test: savollar manbasi, keyin (kerak bo'lsa) tahrir va saqlash. */
 export default function CreateQuiz() {
-  const [params] = useSearchParams();
-  const reviewId = params.get('review');
-  // Bot xabarlaridagi va t.me havolalaridagi eski manzil
-  return reviewId ? <Navigate to={`/review/${reviewId}`} replace /> : <NewQuiz />;
-}
-
-function NewQuiz() {
   const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
+  const haptic = useHaptic();
   const config = useAppConfig();
   const { subscription, refreshSubscription } = useAuth();
   const [method, setMethod] = useState<Method>('file');
@@ -105,7 +98,7 @@ function NewQuiz() {
     if (list.problem) { setStrict(true); return goToQuestion(list.problem.key); }
     return attempt(async () => {
       const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source });
-      triggerHaptic('notification', 'success');
+      haptic.notify('success');
       if (d.truncated) toast.info(`Tarifingizda bitta testga ${d.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.`);
       navigate(`/review/${d.quiz.id}`, { replace: true });
     });
@@ -115,8 +108,12 @@ function NewQuiz() {
   const start = { file: () => drop.current?.pick(), text: readText, ai: askAi, manual: () => { open('manual', []); list.add(); } }[method];
   const canStart = { file: true, text: text.trim().length >= 10, ai: !aiOff && topic.trim().length >= 3, manual: true }[method];
   const startText = { file: 'Fayl tanlash', text: 'Savollarga ajratish', ai: 'Savol tuzish', manual: 'Birinchi savolni yozish' }[method];
-  // Telegram ichida asosiy amal pastdagi katta tugmada ham turadi
-  useTelegramMainButton({ text: editing ? 'Testni saqlash' : startText, visible: true, disabled: busy || (!editing && !canStart), loading: busy, onClick: editing ? save : start });
+  const backToSource = () => { setProblem(null); setEditing(false); };
+  // Fayl oynasini faqat sahifaning o'zidagi bosish ochadi, Telegram tugmasi emas: u yerda FileDrop'ning tugmasi qoladi
+  const hasStart = method !== 'file' && !(method === 'ai' && aiOff);
+  const native = useMainButton(editing ? { text: 'Testni saqlash', loading: busy, onClick: save }
+    : hasStart ? { text: startText, disabled: !canStart, loading: busy, onClick: start } : null);
+  useBackButton(editing ? backToSource : null);
 
   const failure = problem && (
     <div role="alert" className="flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -130,7 +127,7 @@ function NewQuiz() {
     return (
       <div className="bg-desk">
         <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-5 md:pt-8">
-          <button type="button" onClick={() => { setProblem(null); setEditing(false); }} className="flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Boshqa manba</button>
+          <button type="button" onClick={backToSource} className="flex min-h-11 tma:hidden items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Boshqa manba</button>
           <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">{read}</h1>
           {openCount > 0 && <p className="mt-2.5 text-lg text-ink-2">{openCount} tasida to'g'ri javob aniq emas. Hozir belgilasangiz ham, saqlab keyin tuzatsangiz ham bo'ladi.</p>}
           {draft?.notes.map((n) => <p key={n} className="mt-1.5 text-ink-2">{n}</p>)}
@@ -139,8 +136,8 @@ function NewQuiz() {
             <QuestionList questions={list.questions} strict={strict} onEdit={list.edit} onRemove={list.remove} onAdd={list.add} />
           </div>
         </div>
-        <SaveBar problem={strict ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={<Button loading={busy} onClick={save} className="max-sm:w-full">Testni saqlash</Button>}>
-          {failure || <span className="max-sm:hidden">Hali saqlanmagan: sahifani yopsangiz, savollar yo'qoladi.</span>}
+        <SaveBar problem={strict ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={!native && <Button loading={busy} onClick={save} className="max-sm:w-full">Testni saqlash</Button>}>
+          {failure || <span className={native ? 'block py-2' : 'max-sm:hidden'}>Hali saqlanmagan: sahifani yopsangiz, savollar yo'qoladi.</span>}
         </SaveBar>
       </div>
     );
@@ -187,7 +184,7 @@ function NewQuiz() {
 
         {failure}
         {busy && method === 'ai' && <p role="status" className="text-ink-2">AI savollarni tuzyapti. Sahifani yopmang.</p>}
-        {(method !== 'file' && !(method === 'ai' && aiOff)) && <Button size="lg" loading={busy} disabled={!canStart} onClick={start} className="w-full sm:w-fit">{startText}</Button>}
+        {hasStart && !native && <Button size="lg" loading={busy} disabled={!canStart} onClick={start} className="w-full sm:w-fit">{startText}</Button>}
         {draft && list.questions.length > 0 && !busy && <button type="button" onClick={() => setEditing(true)} className="min-h-11 w-fit font-bold text-link">Boshlangan testga qaytish, {list.questions.length} savol</button>}
         {(method === 'file' || method === 'text') && <FormatGuide />}
       </div>

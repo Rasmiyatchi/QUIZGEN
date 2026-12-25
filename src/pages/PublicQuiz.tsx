@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { dayText } from '../lib/format';
 import { cn } from '../lib/utils';
 import { ShareDialog } from '../components/library/shared';
+import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
 import { Button } from '../components/ui/Button';
@@ -67,9 +68,9 @@ export default function PublicQuiz() {
   const isOwn = Boolean(user) && quiz.user_id === user?.uid;
   const facts = [quiz.category || quiz.subject, quiz.author_name && `yuklagan: ${quiz.author_name}`, dayText(quiz.created_at)].filter(Boolean).join(', ');
   return (
-    <div className="min-h-[calc(100dvh-65px)] bg-paper bg-grid-paper">
+    <div className="min-h-page bg-page bg-grid-paper">
       <div className="mx-auto max-w-[1120px] px-[clamp(16px,3vw,40px)] pt-5 pb-14 md:pt-8">
-        <Link to="/library" className="mb-3 inline-flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Kutubxona</Link>
+        <BackLink to="/library" className="mb-3">Kutubxona</BackLink>
         <div className="flex flex-wrap items-start gap-x-12 gap-y-9">
           <Ticket title="Test" aside={`${count} savol`} className="w-full lg:w-auto lg:flex-[1.25_1_480px]">
             <h1 className="text-[clamp(28px,3.6vw,44px)] leading-[1.1] font-extrabold tracking-[-0.025em] text-balance break-words">{quiz.title}</h1>

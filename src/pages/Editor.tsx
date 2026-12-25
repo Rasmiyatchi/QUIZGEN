@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { downloadExport, type ExportFormat } from '../lib/download';
+import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import Paywall from '../components/Paywall';
 import { useToast } from '../components/Toast';
@@ -156,7 +157,7 @@ export default function Editor() {
   return (
     <div className="bg-desk">
       <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-5 md:pt-8">
-        <Link to="/library?tab=mine" className="inline-flex min-h-11 items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Testlarim</Link>
+        <BackLink to="/library?tab=mine">Testlarim</BackLink>
         <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em]">Testni tahrirlash</h1>
         {openCount > 0 && (
           <p className="mt-5 flex flex-wrap items-center gap-x-4 rounded-card bg-marker-soft px-5 py-2.5">

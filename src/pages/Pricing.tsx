@@ -5,6 +5,8 @@ import { useApi } from '../lib/api';
 import { som, usePlanData, type PlanInfo, type PlanLimits } from '../lib/plans';
 import { loginPath } from '../lib/return-to';
 import { cn } from '../lib/utils';
+import { useMainButton, useReturn } from '../tma/hooks';
+import { isTma } from '../tma/sdk';
 import Footer from '../components/Footer';
 import PageLoading from '../components/PageLoading';
 import PaymentDialog, { paymentMethods, type PaymentConfig } from '../components/PaymentDialog';
@@ -30,7 +32,7 @@ function gives(l?: PlanLimits): string {
 
 /** /pricing — mehmonga ham ochiq */
 export default function Pricing() {
-  const { user, subscription, refreshSubscription } = useAuth();
+  const { user, loading, subscription, refreshSubscription } = useAuth();
   const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
@@ -41,13 +43,16 @@ export default function Pricing() {
   const [buying, setBuying] = useState<PlanInfo | null>(null);
   const [login, setLogin] = useState<PlanInfo | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
-  /** To'lov tizimidan qaytgan buyurtma: ?paid=1&order=... */
-  const [returned] = useState(() => (params.get('paid') === '1' ? params.get('order') || '' : null));
+  /** To'lov tizimidan qaytgan buyurtma: ?paid=1&order=... Mini App'da: brauzerda ochilgan to'lov */
+  const [returned, setReturned] = useState(() => (params.get('paid') === '1' ? params.get('order') || '' : null));
 
   const loadConfig = () => api('GET', '/api/payments/config').then((d) => { setConfig(d); return true; });
   useEffect(() => { loadConfig().catch(() => {}); }, []);
 
   const loadOrders = () => api('GET', '/api/subscriptions/orders').then((d) => { setOrders(d.orders || []); return (d.orders || []) as Order[]; }).catch(() => [] as Order[]);
+  /** Mini App'ga har qaytganda holat qayta so'raladi */
+  const [visit, setVisit] = useState(0);
+  useReturn(() => { if (returned !== null) setVisit((n) => n + 1); });
   // To'lov tizimi xabari bizga bir necha soniya kechikib kelishi mumkin
   useEffect(() => {
     if (!user) return;
@@ -59,7 +64,7 @@ export default function Pricing() {
     };
     look();
     return () => window.clearTimeout(id);
-  }, [user?.uid, returned]);
+  }, [user?.uid, returned, visit]);
 
   const buy = async (p: PlanInfo) => {
     if (!user) return setLogin(p);
@@ -74,10 +79,12 @@ export default function Pricing() {
     if (p) { setDays(p.durationDays); setBuying(p); }
   }, [user, wanted, state]);
 
+  const plan = plans.find((p) => days <= p.durationDays) || plans[plans.length - 1];
+  const native = useMainButton(state === 'ready' && plan ? { text: `${som(plan.price)} to'lash`, onClick: () => buy(plan) } : null);
+
   if (state === 'loading') return <PageLoading />;
   if (state === 'error' || !plans.length) return <div className={cn(WRAP, 'py-12')}><EmptyState title="Tariflar yuklanmadi." action={<Button variant="outline" onClick={reload}>Qayta urinish</Button>}>Internetni tekshirib, qayta urinib ko'ring.</EmptyState></div>;
 
-  const plan = plans.find((p) => days <= p.durationDays) || plans[plans.length - 1];
   const rest = plan.durationDays - days;
   const current = subscription?.is_active ? plans.find((p) => p.id === subscription.plan) : undefined;
   const joins = !current ? ''
@@ -105,16 +112,19 @@ export default function Pricing() {
   ];
 
   return (
-    <div className="bg-paper">
+    <div className="bg-page">
       <div className="border-b border-line bg-grid-paper">
         <div className={cn(WRAP, 'pt-7 pb-16 md:pt-10')}>
           <h1 className="text-[clamp(36px,5vw,68px)] leading-[1.04] font-extrabold tracking-[-0.032em] text-balance">Imtihongacha necha kun qoldi?</h1>
 
           {returned !== null && user && (
             <p role="status" className={cn('mt-6 rounded-2xl border-[1.5px] px-5 py-4 text-[17px]', back?.status === 'completed' ? 'border-green-line bg-green-soft' : 'border-marker bg-marker-soft')}>
-              {back?.status === 'completed' ? `To'lov qabul qilindi, ${planName(back.plan)} tarifi ochildi.` : "To'lov tasdig'ini kutyapmiz. Odatda bir necha soniya ketadi, sahifani yopsangiz ham tarif ochiladi."}
+              {back?.status === 'completed' ? `To'lov qabul qilindi, ${planName(back.plan)} tarifi ochildi.`
+                : isTma() ? "To'lov sahifasi brauzerda ochildi. To'lab bo'lgach, shu yerga qayting: tarif o'zi ochiladi."
+                : "To'lov tasdig'ini kutyapmiz. Odatda bir necha soniya ketadi, sahifani yopsangiz ham tarif ochiladi."}
             </p>
           )}
+          {returned !== null && !user && !loading && <p role="status" className="mt-6 rounded-2xl border-[1.5px] border-marker bg-marker-soft px-5 py-4 text-[17px]">To'lagan bo'lsangiz, tarif bir necha soniyada ochiladi. Telegram'dagi ilovaga qaytsangiz bo'ladi.</p>}
           {inReview && returned === null && <p role="status" className="mt-6 rounded-2xl border-[1.5px] border-marker bg-marker-soft px-5 py-4 text-[17px]">{planName(inReview.plan)} uchun chekingiz tekshirilyapti. Tasdiqlangach, tarif ochiladi.</p>}
           {current && <p className="mt-5 text-[17px] text-ink-2">Hozir sizda <b className="text-ink">{current.name}</b>, yana {subscription.days_left} kun ishlaydi. Bugun {subscription.ai_tests_remaining} ta AI test qoldi.</p>}
 
@@ -132,7 +142,7 @@ export default function Pricing() {
               <p className="mt-2 max-w-[520px] text-[17px] text-on-block-2">{gives(limits[plan.id])} {rest > 0 ? `Imtihondan keyin yana ${rest} kun ishlaydi.` : 'Imtihon kunigacha yetadi.'} {joins}</p>
             </div>
             <div className="font-mono text-[34px] leading-tight font-bold whitespace-nowrap [word-spacing:-0.28em]">{som(plan.price)}</div>
-            <button type="button" onClick={() => buy(plan)} className="min-h-14.5 rounded-[15px] bg-marker px-7.5 text-lg font-bold text-on-marker hover:bg-marker/90 focus-visible:outline-on-block">{current?.id === plan.id ? 'Muddatni uzaytirish' : 'Shu tarifni olish'}</button>
+            {!native && <button type="button" onClick={() => buy(plan)} className="min-h-14.5 rounded-[15px] bg-marker px-7.5 text-lg font-bold text-on-marker hover:bg-marker/90 focus-visible:outline-on-block">{current?.id === plan.id ? 'Muddatni uzaytirish' : 'Shu tarifni olish'}</button>}
           </section>
         </div>
       </div>
@@ -143,14 +153,14 @@ export default function Pricing() {
           <table className="w-full min-w-[740px] border-separate sm:min-w-[860px] border-spacing-0 text-left text-[17px]">
             <thead>
               <tr>
-                <td className="sticky left-0 border-b-[1.5px] border-ink bg-paper max-sm:w-[136px] sm:w-[28%]" />
+                <td className="sticky left-0 border-b-[1.5px] border-ink bg-page max-sm:w-[136px] sm:w-[28%]" />
                 {cols.map((c) => <th key={c.id} scope="col" className={cn('border-b-[1.5px] border-ink px-4.5 py-4 text-[19px] font-extrabold', c.popular && 'bg-pen-soft')}>{c.name}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map(([label, value], i) => (
                 <tr key={label} className="group">
-                  <th scope="row" className="sticky left-0 border-b border-line bg-paper py-4 pr-3 font-semibold sm:pr-4.5 group-last:border-b-0">{label}</th>
+                  <th scope="row" className="sticky left-0 border-b border-line bg-page py-4 pr-3 font-semibold sm:pr-4.5 group-last:border-b-0">{label}</th>
                   {cols.map((c) => {
                     const v = value(c, limits[c.id]);
                     return <td key={c.id} className={cn('border-b border-line px-4.5 py-4 group-last:border-b-0', c.popular && 'bg-pen-soft', v === "yo'q" && 'text-ink-3', i === 0 && c.price > 0 && 'font-bold')}>{v}</td>;
@@ -167,7 +177,7 @@ export default function Pricing() {
       </section>
       <Footer />
 
-      {buying && config && <PaymentDialog plan={buying} config={config} onClose={() => setBuying(null)} onPaid={loadOrders} />}
+      {buying && config && <PaymentDialog plan={buying} config={config} onClose={() => setBuying(null)} onPaid={loadOrders} onOpened={(id) => { setBuying(null); setReturned(id); window.scrollTo(0, 0); }} />}
       {login && (
         <Dialog
           title="Avval kiring"

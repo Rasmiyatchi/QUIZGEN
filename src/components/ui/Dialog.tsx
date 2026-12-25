@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
+import { useDialogButtons } from '../../tma/hooks';
 
 interface DialogProps {
   title: string;
@@ -15,6 +16,7 @@ interface DialogProps {
 export function Dialog({ title, children, actions, onClose, className }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useDialogButtons(onClose);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();

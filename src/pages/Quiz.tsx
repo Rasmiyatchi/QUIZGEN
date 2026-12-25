@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Flag, Shuffle } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
 import { readProgress, useAttemptProgress } from '../lib/attempt-progress';
-import { setClosingConfirmation, triggerHaptic } from '../lib/telegram-tma';
 import { cn } from '../lib/utils';
+import { useClosingConfirmation, useHaptic } from '../tma/hooks';
+import QuizView from '../tma/QuizView';
+import { isTma } from '../tma/sdk';
 import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
 import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
@@ -22,6 +24,8 @@ interface Run {
   mode: Mode;
   title: string;
   questions: Question[];
+  /** O'rganish: oldin adashgan savollarining o'rni */
+  mistaken: number[];
   /** Shu qurilma soati bo'yicha tugash vaqti, ms. null — vaqt chegarasi yo'q */
   endsAt: number | null;
   /** Vaqt hisobi shu paytdan (avval sarflangani ayirilgan) */
@@ -49,6 +53,7 @@ export default function Quiz() {
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
+  const haptic = useHaptic();
 
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -70,18 +75,20 @@ export default function Quiz() {
     attemptId: run?.id ?? null,
     sync: run?.mode !== 'study',
     snapshot: () => ({ answers: live.current.answers, flags: live.current.flags, at: live.current.at, seconds: live.current.run ? Math.max(0, Math.round((Date.now() - live.current.run.startedAt) / 1000)) : 0 }),
-    onFinished: (id) => { setClosingConfirmation(false); navigate(`/result/${id}`, { replace: true }); },
+    onFinished: (id) => navigate(`/result/${id}`, { replace: true }),
     onError: (message) => toast.error(message),
   });
   const { touch, store } = progress;
 
   /** Serverdan kelgan urinishni ekranga qo'yadi. Shu qurilmada yuborilmay qolgan javoblar ustidan qo'shiladi. */
-  const show = useCallback((attempt: any, questions: Question[], given: Record<number, Feedback> = {}) => {
+  const show = useCallback(({ attempt, questions, feedback: given = {}, mistaken = [] }: { attempt: any; questions: Question[]; feedback?: Record<number, Feedback>; mistaken?: number[] }) => {
     const local = readProgress(attempt.id, questions.length);
     const saved: (number | null)[] = attempt.answers_given || [];
-    setAnswers(questions.map((_, i) => (local?.dirty && local.answers[i] >= 0 ? local.answers[i] : saved[i] ?? -1)));
+    const filled = questions.map((_, i) => (local?.dirty && local.answers[i] >= 0 ? local.answers[i] : saved[i] ?? -1));
+    setAnswers(filled);
     setFlags(questions.map((_, i) => Boolean(local?.flags?.[i])));
-    setAt(Math.min(Math.max(0, local?.at ?? 0), questions.length - 1));
+    // Boshqa qurilmada boshlangan test birinchi javobsiz savoldan davom etadi
+    setAt(Math.min(Math.max(0, local?.at ?? filled.indexOf(-1)), questions.length - 1));
     setFeedback(given);
     setNow(Date.now());
     setRun({
@@ -90,6 +97,7 @@ export default function Quiz() {
       // Rejim sarlavhada alohida yozilgan
       title: (attempt.quiz_title || 'Test').replace(/ \(Xatolar ustida ishlash\)$/, ''),
       questions,
+      mistaken,
       endsAt: typeof attempt.time_left_seconds === 'number' ? Date.now() + attempt.time_left_seconds * 1000 : null,
       startedAt: Date.now() - (attempt.time_spent_seconds || 0) * 1000,
     });
@@ -114,7 +122,7 @@ export default function Quiz() {
         const d = await api('GET', `/api/attempts/${urlAttempt}`).catch((e: ApiError) => { if (e.offline) throw e; return null; });
         if (!alive()) return;
         if (d?.attempt && d.attempt.status !== 'in_progress') return navigate(`/result/${urlAttempt}`, { replace: true });
-        if (d?.quiz) return show(d.attempt, d.quiz.questions, d.feedback);
+        if (d?.quiz) return show({ ...d, questions: d.quiz.questions });
       }
       // 2. Tugallanmagan urinish davom etadi. Havoladagi rejim boshqa bo'lsa ham, javoblar bor urinish yo'qotilmaydi.
       const requested = MODES.includes(urlMode || '') ? (urlMode as Mode) : null;
@@ -126,14 +134,14 @@ export default function Quiz() {
         // Imtihon yarmida turibdi, foydalanuvchi esa xatolarni so'radi: ikkalasi ham saqlanadi
         if (quizId && requested === 'retry_wrong' && active.attempt.mode !== 'retry_wrong') {
           const made = await create({ mode: 'retry_wrong' });
-          if (alive()) show(made.attempt, made.questions);
+          if (alive()) show(made);
           return;
         }
-        if (started || (quizId && (!requested || requested === active.attempt.mode))) return show(active.attempt, active.questions, active.feedback);
+        if (started || (quizId && (!requested || requested === active.attempt.mode))) return show(active);
       }
       // 3. Yangi urinish
       const made = await create({ mode: requested || 'exam', restart: true });
-      if (alive()) show(made.attempt, made.questions);
+      if (alive()) show(made);
     } catch (e) {
       if (alive()) setError(e as ApiError);
     }
@@ -144,10 +152,7 @@ export default function Quiz() {
     return () => { on = false; };
   }, [quizId, urlAttempt]);
 
-  useEffect(() => {
-    setClosingConfirmation(true);
-    return () => setClosingConfirmation(false);
-  }, []);
+  useClosingConfirmation(run !== null);
 
   useEffect(() => {
     if (!run) return;
@@ -166,11 +171,14 @@ export default function Quiz() {
   const go = (index: number) => {
     if (index < 0 || index >= total || index === at) return;
     setAt(index);
-    window.setTimeout(store, 0);
+    moved.current = true;
     // Uzun savolda sahifa pastda qolgan bo'lsa, yangi savol boshidan ko'rinsin
     window.requestAnimationFrame(() => { if ((card.current?.getBoundingClientRect().top ?? 0) < 0) card.current?.scrollIntoView({ block: 'start' }); });
   };
   const card = useRef<HTMLElement>(null);
+  // Joy va belgi React holati yangilangach yoziladi. Telegram tugmasidan kelgan bosishda setTimeout erta ishlab, eski joyni yozardi.
+  const moved = useRef(false);
+  useEffect(() => { if (moved.current) { moved.current = false; store(); } }, [at, flags, store]);
 
   const pick = async (option: number) => {
     if (!run || checking || progress.closing || timeUp || option >= run.questions[at].options.length) return;
@@ -178,7 +186,7 @@ export default function Quiz() {
     if (run.mode !== 'study') {
       if (answers[index] === option) return;
       setAnswers((a) => a.map((v, i) => (i === index ? option : v)));
-      triggerHaptic('selection');
+      haptic.select();
       return touch();
     }
     if (answers[index] !== -1) return;
@@ -187,7 +195,7 @@ export default function Quiz() {
     setAnswers((a) => a.map((v, i) => (i === index ? option : v)));
     try {
       const d = await api('POST', `/api/attempts/${run.id}/answer`, { questionIndex: index, chosenOption: option });
-      triggerHaptic('notification', d.isCorrect ? 'success' : 'error');
+      haptic.notify(d.isCorrect ? 'success' : 'error');
       setFeedback((f) => ({ ...f, [index]: { isCorrect: d.isCorrect, correctAnswer: d.correctAnswer, explanation: d.explanation } }));
     } catch (e: any) {
       if (e.status === 409) return navigate(`/result/${run.id}`, { replace: true });
@@ -198,13 +206,12 @@ export default function Quiz() {
       setChecking(false);
     }
   };
-  const flag = () => { setFlags((f) => f.map((v, i) => (i === at ? !v : v))); window.setTimeout(store, 0); };
+  const flag = () => { setFlags((f) => f.map((v, i) => (i === at ? !v : v))); moved.current = true; };
 
   const begin = async (options: StartOptions) => {
     setPending(null);
     try {
-      const d = await create({ ...options, restart: true });
-      show(d.attempt, d.questions);
+      show(await create({ ...options, restart: true }));
     } catch (e: any) {
       toast.error(e.message);
     }
@@ -265,7 +272,15 @@ export default function Quiz() {
     : mine === -1 ? "To'g'ri javoblar yakunda ochiladi." : "Yakunlaguncha javobni almashtirsangiz bo'ladi.";
   const note = shown?.explanation && !PLAIN.has(shown.explanation) ? shown.explanation : null;
 
-  return (
+  const page = isTma() ? (
+    <QuizView
+      title={run.title} mode={mode} question={current} at={at} total={total} done={done} cells={cells} mine={mine}
+      stateOf={stateOf} revealed={Boolean(shown)} checking={checking} hint={hint} note={note} flagged={flags[at]}
+      mistaken={run.mistaken.includes(at)} offline={progress.state === 'offline'}
+      time={study ? null : { text: clock(left ?? spent), low: left !== null && left <= 60 }}
+      onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId ? askStart : undefined}
+    />
+  ) : (
     <div className="flex min-h-app flex-col bg-desk bg-grid-paper pb-safe">
       <header className="border-b border-line bg-paper pt-safe">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-[clamp(16px,3vw,44px)] py-3.5">
@@ -344,7 +359,12 @@ export default function Quiz() {
           </div>
         </section>
       </div>
+    </div>
+  );
 
+  return (
+    <>
+      {page}
       {confirmFinish && (
         <Dialog
           title="Testni yakunlaysizmi?"
@@ -368,7 +388,7 @@ export default function Quiz() {
           <p role="status">{progress.closing === 'waiting' ? 'Javoblaringiz saqlangan, ulanishi bilan yuboramiz. Sahifani yopmang.' : 'Javoblaringiz yuborilyapti.'}</p>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }
 

@@ -33,6 +33,7 @@
   --qg-on-block: #ffffff;
   --qg-on-block-2: #d3dbec;
   --qg-margin: #e9a7a1;      /* daftar hoshiyasi */
+  --qg-page: var(--qg-paper); /* oq sahifa foni. Mini App'da Telegram sarlavhasi bilan bir xil */
 }
 
 [data-theme="dark"] {
@@ -71,6 +72,7 @@
   --qg-pen: var(--tg-theme-button-color, #2448d8);
   --qg-on-pen: var(--tg-theme-button-text-color, #ffffff);
   --qg-link: var(--tg-theme-link-color, #2448d8);
+  --qg-page: var(--qg-desk);
 }
 
 /* Eski Telegram ba'zi ranglarni yubormaydi: qorong'ida zaxira ham qorong'i mavzudan olinadi */
@@ -91,6 +93,7 @@
 
   --color-desk: var(--qg-desk);
   --color-paper: var(--qg-paper);
+  --color-page: var(--qg-page);
   --color-line: var(--qg-line);
   --color-ink: var(--qg-ink);
   --color-ink-2: var(--qg-ink-2);
@@ -118,18 +121,27 @@
   --radius-card: 20px;
 }
 
+/* Faqat Telegram ichida: tma:hidden */
+@custom-variant tma (&:is([data-tma] *));
+
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-h: 65px;             /* saytning yuqori menyusi */
 }
+/* Telegram 8.0 dan chetlarni o'zi aytadi, eskisida telefonniki olinadi. Qobiq (App.tsx) tepadan joy qoldiradi,
+   shuning uchun sahifa balandligidan u ayriladi. */
 [data-tma] {
-  --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
-  --safe-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --safe-top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: calc(var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --nav-h: 96px;             /* pastki menyu va ustidagi joy */
 }
 
 @utility pt-safe { padding-top: var(--safe-top); }
 @utility pb-safe { padding-bottom: var(--safe-bottom); }
 @utility min-h-app { min-height: var(--tg-viewport-stable-height, 100dvh); }
+/* Menyusi bor sahifa: menyu bilan birga ekranni to'ldiradi */
+@utility min-h-page { min-height: calc(var(--tg-viewport-stable-height, 100dvh) - var(--nav-h) - var(--safe-top) - var(--safe-bottom)); }
 
 /* Katak qog'oz foni */
 @utility bg-grid-paper {
