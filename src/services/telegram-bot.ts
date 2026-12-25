@@ -64,6 +64,24 @@ export async function sendTelegramMessage(botToken: string, chatId: number | str
   }
 }
 
+/** Mini App `shareMessage` uchun xabar (Bot API 8.0). Shu odam uni o'zi tanlagan chatga yuboradi. null: Telegram rad etdi. */
+export async function savePreparedMessage(botToken: string, userId: string, result: object): Promise<string | null> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/savePreparedInlineMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: Number(userId), result, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    if (!data.ok) console.warn('[Telegram] savePreparedInlineMessage:', data.description);
+    return data.result?.id ?? null;
+  } catch (err: any) {
+    console.warn('[Telegram] savePreparedInlineMessage:', err.message);
+    return null;
+  }
+}
+
 /** Diskdagi rasmni chatga yuboradi (caption: HTML, ko'pi bilan 1024 belgi). */
 export async function sendTelegramPhoto(botToken: string, chatId: number | string, filePath: string, caption: string, replyMarkup?: any) {
   if (!botToken) return;

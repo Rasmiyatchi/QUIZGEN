@@ -159,6 +159,7 @@ import { mountSeo } from './src/lib/seo.ts';
 import { createShutdown } from './src/lib/shutdown.ts';
 import { runSubscriptionCron } from './src/services/subscription-cron.ts';
 import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
+import { createShareRouter } from './src/routes/share.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
@@ -1587,6 +1588,7 @@ async function startServer() {
 
   // 6.1–6.6. Urinishlar (yaratish, davom ettirish, javoblar, yakunlash, natija) — src/routes/attempts.ts
   app.use('/api/attempts', createAttemptsRouter({ botToken: telegramBotToken }));
+  app.use('/api/share', createShareRouter({ botToken: telegramBotToken, appUrl: APP_URL }));
 
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {

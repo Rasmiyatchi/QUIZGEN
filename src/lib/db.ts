@@ -5,7 +5,7 @@ import type { QuestionOrder } from './question-order.ts';
 import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
-import { openMistakesByQuiz } from './mistakes.ts';
+import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -993,6 +993,16 @@ export function getDashboard(userId: string, limit = 20) {
     ORDER BY q.created_at DESC, q.rowid DESC LIMIT ?
   `).all(userId, userId, limit) as any[];
 
+  // Takrorlash vaqti kelgan kartochkalar (yangilari hisobga kirmaydi)
+  const cards = dbInstance.prepare(`
+    SELECT m.quiz_id AS id, COUNT(*) AS due
+    FROM flashcard_progress m
+    JOIN questions q ON q.id = m.question_id AND q.quiz_id = m.quiz_id AND COALESCE(q.needs_review, 0) = 0
+    JOIN quizzes z ON z.id = m.quiz_id
+    WHERE m.user_id = ? AND m.due_at <= ? AND ${VISIBLE}
+    GROUP BY m.quiz_id ORDER BY due DESC
+  `).all(userId, Date.now()) as any[];
+
   // Kamida bitta javob berilgan va vaqti tugamagan urinish: "to'xtagan joyidan davom etish"
   const active = dbInstance.prepare(`
     SELECT a.id, a.scope, a.mode, a.quiz_id, a.total, a.answers_given, q.title, q.ticket_no, q.user_id AS owner_id
@@ -1033,6 +1043,7 @@ export function getDashboard(userId: string, limit = 20) {
     quizCount: rows[0]?.all_count || 0,
     streak: currentStreak(getUser(userId)),
     mistakes: Object.values(byQuiz).reduce((s, n) => s + n, 0),
+    cards: { due: cards.reduce((s, c) => s + Number(c.due), 0), quizId: (cards[0]?.id as string | undefined) ?? null },
   };
 }
 

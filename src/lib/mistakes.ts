@@ -16,7 +16,8 @@ export interface MistakeKey {
 /** Bir mashqda beriladigan eng ko'p savol. Tarif limiti emas: uzun ro'yxat bir o'tirishda yechilmaydi, qolgani keyingisiga o'tadi. */
 export const MISTAKES_PER_SESSION = 50;
 
-const VISIBLE = `(z.user_id = m.user_id OR ((z.status IS NULL OR z.status = 'published') AND z.visibility IN ('public', 'unlisted')))
+/** Hozir ochsa bo'ladigan test: `z` — quizzes, `m.user_id` — so'rayotgan odam */
+export const VISIBLE = `(z.user_id = m.user_id OR ((z.status IS NULL OR z.status = 'published') AND z.visibility IN ('public', 'unlisted')))
   AND COALESCE(z.status, '') <> 'deleted'`;
 const OPEN = `FROM user_mistakes m
   JOIN questions q ON q.id = m.question_id AND q.quiz_id = m.quiz_id AND COALESCE(q.needs_review, 0) = 0

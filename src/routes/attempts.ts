@@ -98,6 +98,13 @@ function studyFeedback(attempt: AttemptRecord, quiz: QuizRecord) {
   return out;
 }
 
+/** O'rganish rejimi: "avval adashgansiz" belgisi turadigan, hali javob berilmagan savollar o'rni. To'g'ri javobni bildirmaydi. */
+function mistakenAt(attempt: AttemptRecord, asked: ReturnType<typeof resolveOrder>): number[] | undefined {
+  if (attempt.mode !== 'study') return undefined;
+  const open = new Set(listOpenMistakes(getDatabase(), attempt.user_id, { quizId: attempt.quiz_id }).map((m) => m.question_id));
+  return asked.flatMap((a, i) => (a.question && open.has(String(a.question.id)) && !((attempt.answers_given[i] ?? -1) >= 0) ? [i] : []));
+}
+
 function feedbackFor(a: ReturnType<typeof resolveOrder>[number], chosen: number) {
   const isCorrect = a.correct === chosen;
   return { isCorrect, correctAnswer: a.correct, explanation: a.question?.explanation || (isCorrect ? "To'g'ri javob!" : "Noto'g'ri javob.") };
@@ -222,8 +229,8 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         return res.json({ success: true, hasActive: false, expiredAttempt: result?.attempt, message: 'Avvalgi urinish vaqti tugagan va saqlangan javoblar bilan baholandi.' });
       }
 
-      const questions = resolveOrder(quiz.questions || [], active.question_order).map(publicQuestion);
-      res.json({ success: true, hasActive: true, attempt: publicAttempt(active), questions, feedback: studyFeedback(active, quiz) });
+      const asked = resolveOrder(quiz.questions || [], active.question_order);
+      res.json({ success: true, hasActive: true, attempt: publicAttempt(active), questions: asked.map(publicQuestion), feedback: studyFeedback(active, quiz), mistaken: mistakenAt(active, asked) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -304,6 +311,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         question_order: order,
       });
 
+      const asked = resolveOrder(all, order);
       res.json({
         success: true,
         attempt: {
@@ -318,7 +326,8 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           time_limit_minutes: quiz.time_limit_minutes || 0,
           quiz_title: title,
         },
-        questions: resolveOrder(all, order).map(publicQuestion),
+        questions: asked.map(publicQuestion),
+        mistaken: mistakenAt(attempt, asked),
       });
     } catch (err: any) {
       console.error('Create attempt error:', err);
@@ -415,6 +424,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           attempt: publicAttempt(attempt),
           quiz: { ...quiz, questions: asked.map(publicQuestion) },
           feedback: studyFeedback(attempt, found),
+          mistaken: mistakenAt(attempt, asked),
         });
       }
       // Tugagan urinish: savol va variantlar talaba ko'rgan tartibda. Keyin o'chirilgan savol javobi bilan birga tushib qoladi.
@@ -422,7 +432,12 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       res.json({
         success: true,
         attempt: { ...publicAttempt(attempt), answers_given: kept.map((x) => x.answer) },
-        quiz: { ...quiz, questions: kept.map(({ a }) => ({ ...a.question, options: a.options, correctAnswer: a.correct })) },
+        quiz: {
+          ...quiz,
+          // Birovning testida uning chipta raqami sizniki bilan chalkashadi
+          ticket: attempt.scope !== 'mistakes' && _author === attempt.user_id ? found.ticket_no : null,
+          questions: kept.map(({ a }) => ({ ...a.question, options: a.options, correctAnswer: a.correct, position: a.index + 1 })),
+        },
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
