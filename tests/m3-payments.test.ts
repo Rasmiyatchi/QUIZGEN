@@ -264,8 +264,9 @@ describe("M3 — Qo'lda to'lov (karta + chek) va provayderlar", () => {
     assert.equal((await handleApproveManualPayment(o2.id, 'admin1')).success, false);
   });
 
-  test("provayder interfeysi: 4 ta usul reyestrda; sozlanmagan Click/Payme/Telegram ishlamaydi", () => {
-    assert.deepEqual(PROVIDERS.map((p) => p.id), ['manual', 'payme', 'click', 'telegram']);
+  test("provayder interfeysi: 5 ta usul reyestrda; sozlanmagan Click/Payme/Telegram/Stars ishlamaydi", () => {
+    assert.deepEqual(PROVIDERS.map((p) => p.id), ['manual', 'payme', 'click', 'telegram', 'stars']);
+    assert.equal(getProvider('stars')?.isConfigured(), false);
     assert.equal(getProvider('click')?.isConfigured(), false);
     assert.equal(getProvider('payme')?.isConfigured(), false);
     assert.equal(getProvider('telegram')?.isConfigured(), false);

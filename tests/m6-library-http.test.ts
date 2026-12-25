@@ -128,7 +128,7 @@ describe('M6 — Kutubxona va yechish (HTTP)', () => {
     assert.equal((await B('GET', '/api/library/mine')).json.quizzes.some((x: any) => x.id === f.json.quiz.id), true);
   });
 
-  test("shikoyat: kirish shart; bitta foydalanuvchi bir marta; egasi o'ziga qila olmaydi; 5 ta TURLI foydalanuvchi → yashiriladi", async () => {
+  test("shikoyat: kirish shart; bitta foydalanuvchi bir marta; egasi o'ziga qila olmaydi; 3 ta TURLI foydalanuvchi → kutubxonadan chiqadi", async () => {
     const q = await mk(A, 'Shikoyatli', { visibility: 'public' });
     assert.equal((await anon('POST', `/api/quizzes/${q.id}/report`, { reason: 'spam' })).status, 401);
     assert.equal((await A('POST', `/api/quizzes/${q.id}/report`, { reason: "o'zimga" })).status, 400);
@@ -140,16 +140,19 @@ describe('M6 — Kutubxona va yechish (HTTP)', () => {
     const still = await anon('GET', '/api/library/public?q=Shikoyatli');
     assert.equal(still.json.quizzes.length, 1, 'bitta foydalanuvchi 6 marta shikoyat qilib testni yashira olmaydi');
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       const u = await demoLogin(srv.url);
       await api(srv.url, u.token)('POST', `/api/quizzes/${q.id}/report`, { reason: 'haqorat' });
     }
     const hidden = await anon('GET', '/api/library/public?q=Shikoyatli');
-    assert.equal(hidden.json.quizzes.length, 0, "5 turli foydalanuvchidan keyin kutubxonadan yo'qoladi");
-    assert.equal((await B('GET', `/api/quizzes/${q.id}`)).status, 403, "yashirilgan test begonaga ochiq emas");
-    assert.equal((await A('GET', `/api/quizzes/${q.id}`)).status, 200, 'egasi ko\'ra oladi');
+    assert.equal(hidden.json.quizzes.length, 0, "3 turli foydalanuvchidan keyin kutubxonadan yo'qoladi");
+    assert.equal((await B('GET', `/api/quizzes/${q.id}`)).status, 200, "admin ko'rguncha havola ishlaydi (DEC-028)");
     const reports = await ADMIN('GET', '/api/admin/reports');
     assert.equal(reports.status, 200);
+    const report = reports.json.reports.find((r: any) => r.quiz_id === q.id);
+    assert.equal((await ADMIN('POST', `/api/admin/reports/${report.report_id}/resolve`, { action: 'hide' })).status, 200);
+    assert.equal((await B('GET', `/api/quizzes/${q.id}`)).status, 403, "admin yashirgan test begonaga ochiq emas");
+    assert.equal((await A('GET', `/api/quizzes/${q.id}`)).status, 200, 'egasi ko\'ra oladi');
   });
 
   test("tarif limitlari: bepul tarifda test soni (max_quizzes) va kutubxona (library_saves) chegarasi 402", async () => {

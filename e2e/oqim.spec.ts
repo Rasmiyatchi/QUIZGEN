@@ -35,9 +35,13 @@ async function signIn(page: Page) {
 
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
-/** Savol matni bo'yicha javob beradi: savollar qaysi tartibda chiqsa ham ishlaydi */
-async function answer(page: Page, choose: (right: string, options: string[]) => string) {
-  const card = page.locator('section', { has: page.locator('[aria-pressed]') });
+/**
+ * n-savolga matni bo'yicha javob beradi: savollar qaysi tartibda chiqsa ham ishlaydi.
+ * Manzil sahifadan oldin almashadi, shuning uchun avval o'sha savolning o'zi kutiladi: aks holda tekshirish sahifasidagi savol o'qilib qolardi.
+ */
+async function answer(page: Page, n: number, choose: (right: string, options: string[]) => string) {
+  const card = page.getByRole('region', { name: `${n}-savol, jami` });
+  await expect(card).toBeVisible();
   const text = await card.locator('h1, h2').last().innerText();
   const [, options, right] = QUESTIONS.find(([q]) => text.includes(q))!;
   await card.getByRole('button', { name: choose(options[right], options) }).click();
@@ -69,7 +73,7 @@ test('fayldan natijagacha va xatolar ustida ishlash', async ({ page }) => {
   await expect(page).toHaveURL(/\/quiz\//);
   await noSideScroll(page);
   for (let i = 0; i < QUESTIONS.length; i++) {
-    await answer(page, (right, options) => (i === 0 ? options.find((o) => o !== right)! : right));
+    await answer(page, i + 1, (right, options) => (i === 0 ? options.find((o) => o !== right)! : right));
     if (i < QUESTIONS.length - 1) await page.keyboard.press('ArrowRight');
   }
   await page.getByRole('button', { name: 'Yakunlash' }).first().click();
@@ -86,13 +90,32 @@ test('fayldan natijagacha va xatolar ustida ishlash', async ({ page }) => {
   await page.goto('/mistakes');
   await expect(page.getByText('Xatolar ustida ishlash')).toBeVisible();
   await noSideScroll(page);
-  await answer(page, (right) => right);
+  await answer(page, 1, (right) => right);
   await page.getByRole('button', { name: 'Yakunlash' }).first().click();
   await expect(page.getByRole('img', { name: "Natija: 1 tadan 1 ta to'g'ri" })).toBeVisible();
   await page.goto('/');
   await expect(page.getByText('Fiziologiya').first()).toBeVisible();
   await expect(page.getByText(/ta xato takrorlashni kutyapti/)).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("sessiya taqvimi: sana qo'shilsa, sarlavhada kunlar, taqvimda doira va ro'yxat chiqadi", async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await page.getByTestId('file').setInputFiles({ name: 'Lotin tili.txt', mimeType: 'text/plain', buffer: Buffer.from(FILE) });
+  await expect(page).toHaveURL(/\/review\//);
+  await page.goto('/');
+  await page.getByRole('button', { name: "Imtihon sanasini qo'shish" }).click();
+  await page.getByLabel('Fan nomi').fill('Lotin tili');
+  const day = new Date(Date.now() + (5 + 24 * 12) * 3_600_000).toISOString().slice(0, 10); // Toshkent bo'yicha 12 kundan keyin
+  await page.getByLabel('Imtihon sanasi').fill(day);
+  await page.getByRole('button', { name: 'Saqlash' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Imtihongacha 12 kun');
+  await expect(page.getByRole('region', { name: 'Sessiya taqvimi' }).getByRole('button', { name: /^Lotin tili/ })).toBeVisible();
+  await noSideScroll(page);
+  await page.goto('/rooms');
+  await expect(page.getByText("Hali guruh xonasi yo'q.")).toBeVisible();
+  await noSideScroll(page);
 });
 
 test('mehmon ochadigan sahifalar yon tomonga surilmaydi', async ({ page }) => {

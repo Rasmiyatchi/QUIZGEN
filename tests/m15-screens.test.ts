@@ -12,6 +12,7 @@ import { buildOrder } from '../src/lib/question-order.ts';
 import { openMistakes, countOpenMistakes, listOpenMistakes, backfillMistakes } from '../src/lib/mistakes.ts';
 import { MIGRATIONS } from '../src/lib/migrations.ts';
 import { PLAN_ENTITLEMENTS } from '../src/lib/plan-defaults.ts';
+import { addDays, tashkentDay } from '../shared/tashkent.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 let seq = 0;
@@ -171,7 +172,7 @@ describe('F5 — chipta raqami va xatolar daftari (baza)', () => {
   });
 
   test("ketma-ket kunlar uzilgan bo'lsa eski son ko'rsatilmaydi", () => {
-    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const day = (n: number) => addDays(tashkentDay(), -n); // kun Toshkent bo'yicha (v5/F8.2)
     assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(0) }), 5);
     assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(1) }), 5);
     assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(2) }), 0);

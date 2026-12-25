@@ -204,9 +204,135 @@ test("tarif: narx asosiy tugmada, Click tashqi brauzerda ochiladi, qaytganda obu
   await expect(page.getByText(/^To'lov qabul qilindi/)).toBeVisible();
 });
 
+test("Stars: narx Stars'da, oyna ilovaning o'zida ochiladi, tarifni server tasdig'i ochadi", async ({ page }) => {
+  const id = newId(), t = tg(page);
+  // Usul serverda o'chiq (DEC-028): sozlama va havola shu yerda beriladi, buyurtma esa haqiqiy
+  await page.route('**/api/payments/config', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), stars: { pro: 250 } } }); });
+  await page.route('**/api/payments/checkout/stars', (r) => r.fulfill({ json: { success: true, redirectUrl: 'https://t.me/$sinov' } }));
+  await open(page, id, { start: 'pay_pro' });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('250 Stars')).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: /Telegram Stars/ })).toBeChecked();
+  // Odam oynani yopdi: hech narsa bo'lmagan, qayta to'lasa bo'ladi
+  await page.evaluate(() => { (window as any).tmaMock.invoice.status = 'cancelled'; });
+  const pay = dialog.getByRole('button', { name: "To'lash" });
+  await pay.click();
+  await expect.poll(t.calls).toContain('openInvoice https://t.me/$sinov');
+  await expect(pay).toBeEnabled();
+  await page.evaluate(() => { (window as any).tmaMock.invoice.status = 'paid'; });
+  await pay.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/^To'lov tasdig'ini kutyapmiz/)).toBeVisible();
+  const orders = () => db((d) => d.prepare('SELECT status, payment_method FROM orders WHERE user_id = ?').all(String(id)).map((o: any) => ({ ...o })));
+  expect(orders()).toEqual([{ status: 'pending', payment_method: 'stars' }]); // ikki urinish, bitta buyurtma
+  db((d) => d.prepare("UPDATE orders SET status = 'completed' WHERE user_id = ?").run(String(id)));
+  await expect(page.getByText(/^To'lov qabul qilindi/)).toBeVisible();
+});
+
+test("eski Telegram'da Stars taklif qilinmaydi", async ({ page }) => {
+  await page.route('**/api/payments/config', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), stars: { pro: 250 } } }); });
+  await open(page, newId(), { start: 'pay_pro', version: '6.0' });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByText('Telegram Stars')).toHaveCount(0);
+});
+
+/** Guruh xonasi: ichida bitta odamning natijasi bor */
+function seedRoom(quiz: string): string {
+  const room = randomUUID().replace(/-/g, '').slice(0, 16), rival = String(newId()), attempt = randomUUID();
+  db((d) => {
+    d.prepare("INSERT INTO users (id, first_name) VALUES (?, 'Madina')").run(rival);
+    d.prepare('INSERT INTO rooms (id, quiz_id, chat_id, message_id) VALUES (?, ?, ?, 0)').run(room, quiz, `-100${newId()}`);
+    d.prepare("INSERT INTO attempts (id, user_id, quiz_id, mode, status, score, total, percentage, answers_given, completed_at) VALUES (?, ?, ?, 'exam', 'completed', 3, 3, 80, '[]', datetime('now'))").run(attempt, rival, quiz);
+    d.prepare("INSERT INTO room_results (room_id, user_id, attempt_id, percentage, completed_at) VALUES (?, ?, ?, 80, datetime('now'))").run(room, rival, attempt);
+  });
+  return room;
+}
+
+test('guruh xonasi: havoladan kirish, imtihon, guruhdagi o\'rin, eslatmani yoqish', async ({ page }) => {
+  const id = newId(), t = tg(page), quiz = seed(newId()), room = seedRoom(quiz);
+  await open(page, id, { start: `room_${room}` });
+  await expect(page).toHaveURL(`/room/${room}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fiziologiya');
+  await expect(page.getByText(/Reytingga birinchi imtihoningiz kiradi\. Ismingiz va natijangiz guruhda ko'rinadi\./)).toBeVisible();
+  await expect(t.main).toHaveText('Imtihonni boshlash');
+  await expect(nav(page)).toHaveCount(0);
+  await noSideScroll(page);
+
+  await t.main.click();
+  await expect(page).toHaveURL(`/quiz/${quiz}?mode=exam`);
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    await answer(page, i + 1, i === 0 ? wrong : (right) => right);
+    await expect(t.main).toHaveText(i < QUESTIONS.length - 1 ? 'Keyingi savol' : 'Yakunlash');
+    await t.main.click();
+  }
+  const place = page.getByRole('link', { name: /Guruhda 2-o'rin/ });
+  await expect(place).toContainText('Madinadan 13% orqadasiz.');
+
+  // Eslatma standart holatda o'chiq, faqat odam o'zi yoqadi
+  await page.getByRole('button', { name: 'Eslatmani yoqish' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(t.main).toBeHidden();
+  await dialog.getByLabel(/^Vaqti/).selectOption('07:30');
+  await dialog.getByRole('button', { name: 'Yoqish' }).click();
+  await expect(page.getByText(/^(Bugun|Ertaga) 07:30 da bot 1 ta xatoingizni yuboradi\./)).toBeVisible();
+  await noSideScroll(page);
+
+  await place.click();
+  await expect(page.getByText("Siz 2-o'rindasiz, 67%")).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Aziza (siz)' })).toContainText('67%');
+  await expect(t.main).toHaveText('Yana yechish');
+  await t.back.click();
+  await expect(page).toHaveURL(/\/result\//);
+
+  await page.goto('/rooms');
+  await expect(page.getByRole('link', { name: /Fiziologiya.*2 kishi yechdi.*67%.*2-o'rin/ })).toBeVisible();
+  await page.goto('/profile');
+  await expect(page.getByText(/Bot har kuni 07:30 da/)).toBeVisible();
+  expect(db((d) => ({ ...d.prepare('SELECT enabled, send_at FROM reminders WHERE user_id = ?').get(String(id)) }))).toEqual({ enabled: 1, send_at: '07:30' });
+});
+
+test("bot yoza olmasa, ilova Telegram'dan ruxsat so'raydi va eslatma yonadi", async ({ page }) => {
+  const id = newId(), t = tg(page);
+  let closed = true;
+  await page.route('**/api/me/reminder', (r) => {
+    if (r.request().method() !== 'PUT' || !closed) return r.continue();
+    closed = false;
+    return r.fulfill({ status: 409, json: { error: 'Bot sizga yoza olmayapti.', code: 'BOT_CLOSED' } });
+  });
+  await open(page, id, { path: '/profile' });
+  await page.getByRole('button', { name: 'Yoqish' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yoqish' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText(/Bot har kuni 09:00 da/)).toBeVisible();
+  expect(await t.calls()).toContain('requestWriteAccess');
+});
+
+test('sessiya taqvimi: imtihon qo\'shiladi, "Imtihongacha 12 kun", keyin o\'chiriladi', async ({ page }) => {
+  const id = newId();
+  seed(id);
+  await open(page, id);
+  const day = new Date(Date.now() + (5 + 24 * 12) * 3_600_000).toISOString().slice(0, 10); // Toshkent bo'yicha 12 kundan keyin
+  await page.getByRole('button', { name: "Imtihon sanasini qo'shish" }).click();
+  await page.getByRole('dialog').getByRole('button', { name: "Imtihon sanasini qo'shish" }).click();
+  await page.getByLabel(/^Shu fanning testi/).selectOption({ label: 'Fiziologiya' });
+  await expect(page.getByLabel('Fan nomi')).toHaveValue('Fiziologiya');
+  await page.getByLabel('Imtihon sanasi').fill(day);
+  await page.getByRole('button', { name: 'Saqlash' }).click();
+  await expect(page.getByRole('dialog', { name: 'Yangi imtihon' })).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Yopish' }).click();
+  const card = page.getByRole('region', { name: 'Sessiya taqvimi' });
+  await expect(card.getByText('12 kun', { exact: true })).toBeVisible();
+  await noSideScroll(page);
+  await card.getByRole('button', { name: /^Fiziologiya, / }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Fiziologiya/ }).click();
+  await page.getByRole('button', { name: "O'chirish" }).click();
+  await expect(page.getByRole('dialog', { name: "Imtihonni o'zgartirish" })).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Fiziologiya/ })).toHaveCount(0);
+});
+
 test('startapp: noto\'g\'ri havola bosh sahifani ochadi, /login hech qachon ko\'rinmaydi', async ({ page }) => {
   const id = newId();
-  for (const start of ['room_abc123', '../admin', 'quiz_']) {
+  for (const start of ['room_', '../admin', 'quiz_']) {
     await open(page, id, { start });
     await expect(page.getByText('Birinchi testingizni yuklang')).toBeVisible();
   }
@@ -234,7 +360,7 @@ test('token eskirsa, sessiya initData bilan jimgina yangilanadi', async ({ page 
   const before = logins;
   let refused = false;
   await page.route('**/api/me/dashboard', (r) => { if (refused) return r.continue(); refused = true; return r.fulfill({ status: 401, json: { error: 'eskirgan' } }); });
-  await nav(page).getByRole('link', { name: 'Tarix' }).click();
+  await nav(page).getByRole('link', { name: 'Guruhlar' }).click();
   await nav(page).getByRole('link', { name: 'Bosh' }).click();
   await expect(page.getByText('Testlarim')).toBeVisible();
   expect([refused, logins - before]).toEqual([true, 1]);

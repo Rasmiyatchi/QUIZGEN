@@ -183,7 +183,7 @@ describe('M6 — Test Kutubxonasi, Ommaviy Qidiruv, Saqlanganlar, Jildlar va Mod
     assert.ok(forkedQuiz.title.includes('Tarix Testi 1991-2025'), 'Sarlavha saqlanishi kerak');
   });
 
-  test('6. Moderatsiya va Shikoyatlar: 5 ta shikoyatdan so\'ng avtomatik yashirish', () => {
+  test('6. Moderatsiya va Shikoyatlar: uchta turli odamdan so\'ng kutubxonadan yashirish', () => {
     initDatabase();
     const spammerId = 'spammer_user_' + Date.now();
     upsertUser({ id: spammerId, first_name: 'Spam muallif', role: 'student' });
@@ -201,31 +201,25 @@ describe('M6 — Test Kutubxonasi, Ommaviy Qidiruv, Saqlanganlar, Jildlar va Mod
       { id: `${targetQuizId}_1`, quiz_id: targetQuizId, question: 'Spam savol?', options: ['A', 'B'], correctAnswer: 0 }
     ] as any);
 
-    // 4 ta har xil foydalanuvchi shikoyat qiladi
-    for (let i = 1; i <= 4; i++) {
+    const listed = () => searchPublicQuizzes({ q: 'Spam yoki Xato Test' }).some(item => item.id === targetQuizId);
+    const complain = (i: number) => {
       const repId = `reporter_${i}_` + Date.now();
       upsertUser({ id: repId, first_name: `Reporter ${i}`, role: 'student' });
       const rep = reportQuiz(repId, targetQuizId, 'incorrect_answers', `Savol xato ${i}`);
       assert.equal(rep.success, true);
-    }
+      return rep;
+    };
 
-    // 4 tadan keyin test hali ham ochiq bo'lishi kerak
-    let q = getQuiz(targetQuizId);
-    assert.equal(q.status, 'active');
+    // Ikki xil odam shikoyat qilsa, test hali kutubxonada
+    for (const i of [1, 2]) assert.equal(complain(i).hidden, false);
+    assert.equal(listed(), true);
 
-    // 5-shikoyat
-    const repId5 = `reporter_5_` + Date.now();
-    upsertUser({ id: repId5, first_name: 'Reporter 5', role: 'student' });
-    const rep5 = reportQuiz(repId5, targetQuizId, 'offensive_content', '5-shikoyat');
-    assert.equal(rep5.success, true);
+    // Uchinchi odamdan keyin kutubxonadan chiqadi (v5/F8.5)
+    assert.equal(complain(3).hidden, true);
+    assert.equal(listed(), false, 'Yashirilgan test qidiruvda chiqmasligi shart');
 
-    // Endi status avtomatik 'hidden_by_admin' bo'lishi shart
-    q = getQuiz(targetQuizId);
-    assert.equal(q.status, 'hidden_by_admin', '5 ta shikoyatdan so\'ng test avtomatik yashirilishi shart');
-
-    // Ommaviy qidiruvda ham ko'rinmasligi kerak
-    const searchAfterHide = searchPublicQuizzes({ q: 'Spam yoki Xato Test' });
-    assert.ok(!searchAfterHide.some(item => item.id === targetQuizId), 'Yashirilgan test qidiruvda chiqmasligi shart');
+    // Holatini faqat admin o'zgartiradi: havola va guruh xonasi ishlayveradi (DEC-028)
+    assert.equal(getQuiz(targetQuizId).status, 'active');
   });
 
 });

@@ -76,8 +76,7 @@ const forget = () => { for (const k of ['window', 'document', 'sessionStorage', 
 describe('F6 — startapp havolalari', () => {
   const pages: [string, string | null][] = [
     ['q_kimyo-7x', '/q/kimyo-7x'], ['quiz_abc123', '/quiz/abc123'], ['review_abc-123', '/create?review=abc-123'], ['pay_pro', '/pricing?plan=pro'], ['kimyo-7x', '/q/kimyo-7x'],
-    // Guruh xonasi F8 da ochiladi, hozircha bosh sahifa
-    ['room_abc123', null],
+    ['room_aB-9_xyz', '/room/aB-9_xyz'], ['room_', null],
     ['', null], ['q_', null], ['ab', null], ['pay_', null], ['quiz_', null], ['review_a', null], ['../admin', null], ['quiz_a/../b', null], ['javascript:alert(1)', null], ['a'.repeat(101), null],
   ];
   test('qabul: har turdagi havola o\'z sahifasini, noto\'g\'risi bosh sahifani ochadi', () => {
@@ -85,7 +84,7 @@ describe('F6 — startapp havolalari', () => {
     assert.equal(startParamToPath(undefined), null);
   });
   test('sahifa → startapp → sahifa: slug boshqa turga o\'xshab qolsa ham adashmaydi', () => {
-    for (const p of ['/q/kimyo-7x', '/q/quiz_1', '/q/pay_day', '/q/room_12', '/quiz/abc123', '/create?review=abc-123', '/pricing?plan=master']) {
+    for (const p of ['/q/kimyo-7x', '/q/quiz_1', '/q/pay_day', '/q/room_12', '/quiz/abc123', '/room/aB-9_xyz', '/create?review=abc-123', '/pricing?plan=master']) {
       assert.equal(startParamToPath(pathToStartParam(p)), p, p);
     }
     for (const p of ['/pricing', '/admin', '/pricing?plan=', '/pricing?plan=pro&x=1']) assert.equal(pathToStartParam(p), null, p);
