@@ -3,7 +3,7 @@ import LegalPage from '../../components/LegalPage';
 
 export default function Terms() {
   return (
-    <LegalPage title="Ommaviy oferta" updated="2026-yil 16-noyabr">
+    <LegalPage title="Ommaviy oferta" updated="2026-yil 25-dekabr">
       <p>QUIZGEN platformasidan foydalanish bo'yicha rasmiy shartnoma.</p>
 
       <h2>1. Umumiy qoidalar</h2>
@@ -22,8 +22,8 @@ export default function Terms() {
 
       <h2>3. Obuna tariflari va to'lov tartibi</h2>
       <p>3.1. Xizmatlar bepul (Free) va pullik (Talaba Start, Sessiya Pro, Grand Master) tarif rejalari asosida ko'rsatiladi. Tariflar narxi va muddatlari <Link to="/pricing">Tariflar</Link> sahifasida ko'rsatilgan.</p>
-      <p>3.2. To'lovlar O'zbekiston Respublikasining qonuniy to'lov tizimlari (Click, Payme, Uzum Bank) yoki rasmiy bank kartalari orqali O'zbekiston so'mida amalga oshiriladi.</p>
-      <p>3.3. Foydalanuvchining bank kartasi yoki to'lov ma'lumotlari QUIZGEN serverlarida saqlanmaydi — barcha to'lov amallari litsenziyalangan to'lov operatorlari orqali xavfsiz amalga oshiriladi.</p>
+      <p>3.2. To'lov Telegram Stars bilan yoki Tariflar sahifasida ko'rsatilgan karta raqamiga O'zbekiston so'mida o'tkazish orqali amalga oshiriladi. Kartaga o'tkazilganda obuna administrator chekni tasdiqlagandan keyin ochiladi. Qaysi usullar ochiqligi to'lov oynasida ko'rinadi.</p>
+      <p>3.3. Foydalanuvchining bank kartasi raqami, PIN-kodi va SMS kodlari so'ralmaydi va saqlanmaydi. Kartaga o'tkazilganda foydalanuvchi yuklagan chek rasmi to'lovni tekshirish uchun saqlanadi, uni faqat administrator ko'radi.</p>
 
       <h2>4. To'lovni qaytarish</h2>
       <p>4.1. Agar platforma jiddiy texnik nosozlik tufayli o'z vazifasini bajara olmasa, foydalanuvchi to'lov qilingan kundan boshlab 7 (yetti) kalendar kuni ichida mablag'ni qaytarishni so'rashga haqlidir. Batafsil shartlar <Link to="/refund">To'lovni qaytarish</Link> sahifasida bayon etilgan.</p>
