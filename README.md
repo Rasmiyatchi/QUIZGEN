@@ -101,8 +101,9 @@ cp .env.example .env
 npm run dev
 ```
 
-Mini App'ni Telegram'siz ko'rish: `http://localhost:3000/?tma=mock`. Qo'shimcha: `&tmaTheme=dark`, `&tmaVersion=7.0`, `&tmaStart=quiz_<id>`. O'chirish: `?tma=off`. Faqat dev'da ishlaydi.
 Brauzerda oching: `http://localhost:3000`
+
+Mini App'ni Telegram'siz ko'rish: `http://localhost:3000/?tma=mock`. Qo'shimcha: `&tmaTheme=dark`, `&tmaVersion=7.0`, `&tmaStart=quiz_<id>`. O'chirish: `?tma=off`. Faqat dev'da ishlaydi.
 
 ### 5. Ishlab chiqarish (Production Build & Run)
 ```bash
