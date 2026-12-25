@@ -40,9 +40,11 @@ Kerak: Ubuntu 24.04 server (1 vCPU, 1 GB RAM), domen va unga SSH kalit bilan kir
 
 Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Yuqoridagilardan biri o'zgargach, `sudo systemctl restart quizgen`. Yetishmayotgani bo'lsa, logda `[DIQQAT]` bilan yoziladi.
 
-**Kartaga o'tkazish.** `.env` da `MANUAL_PAYMENT_CARD_NUMBER`, `MANUAL_PAYMENT_CARD_HOLDER`, `MANUAL_PAYMENT_BANK`. Raqam bo'sh bo'lsa, usul ko'rinmaydi. Chek `ADMIN_TELEGRAM_IDS` dagi odamlarga bot orqali keladi, tasdiqlansa tarif ochiladi.
+**Kartaga o'tkazish.** Admin panel, "To'lov" bo'limi: raqam, karta egasi, bank. Serverni qayta yoqish kerak emas, saqlangan zahoti saytda, botda va Mini App'da shu karta chiqadi. Karta o'zgarsa, `ADMIN_TELEGRAM_IDS` dagi hamma odamga bot xabar beradi: o'zgartirishni siz qilmagan bo'lsangiz, darhol panelga kirib kartani o'chiring. `.env` dagi `MANUAL_PAYMENT_*` faqat zaxira, panelda karta saqlangach ishlatilmaydi.
 
-**Telegram Stars.** Standart holatda o'chiq. Yoqish: `.env` da `STARS_ENABLED=true`, qayta yoqish, keyin admin panel, "Tariflar & AI", "Narx (Telegram Stars)". Narxi bo'sh tarifda tugma ko'rinmaydi. Pulni qaytarish: botga admin hisobidan `/refund BUYURTMA_RAQAMI`, tarif ham yopiladi. Foydalanuvchining `/paysupport` xabarlari `ADMIN_TELEGRAM_IDS` dagi odamlarga keladi.
+**Chekni tasdiqlash.** Xaridor chekni saytda yuklaydi yoki botga rasm qilib yuboradi. Adminlarga bot orqali keladi. Tasdiqlash botdagi tugma bilan yoki admin panel, "Buyurtmalar" bo'limida. Avval bank ilovasida pul tushganini ko'ring: chek rasmini yasash oson. Bir xil rasm ikkinchi marta kelsa, "Takror chek" belgisi chiqadi. Adashib rad etilgan buyurtma "Ko'rikka qaytarish" bilan ochiladi. Kartaga pul qaytarish: avval pulni bank ilovangizdan o'tkazing, keyin "Pulni qaytarish" ni bosing, tarif yopiladi.
+
+**Telegram Stars.** Standart holatda o'chiq. Yoqish va narxlar: admin panel, "To'lov" bo'limi. Narxi bo'sh tarifda tugma ko'rinmaydi. Pulni qaytarish: admin panelda buyurtmani ochib "Pulni qaytarish" yoki botga admin hisobidan `/refund BUYURTMA_RAQAMI`, tarif ham yopiladi. Foydalanuvchining `/paysupport` xabarlari `ADMIN_TELEGRAM_IDS` dagi odamlarga keladi.
 
 ### GitHub'ni ulash
 

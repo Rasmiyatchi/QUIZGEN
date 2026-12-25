@@ -47,7 +47,7 @@ Web, Telegram bot va Mini App **bitta hisob va bitta ma'lumotlar bazasi** bilan 
 
 * Editor, Flashcards, eksport — **Pro+**; "faqat xatolar" — **Start+**. Cheklangan amal → **402 + paywall**.
 * Tariflar va ruxsatlar bazada (`plans`), admin tahrirlaydi. Barcha obuna yo'llari (to'lov, admin, promo, trial) — yagona `activateSubscription()`; buyurtma idempotent; upgrade'da qolgan kunlar qo'shiladi, past tarif navbatga; cron 3 va 1 kun oldin Telegram eslatma.
-* To'lov: **qo'lda (karta+chek)**, **Payme** (JSON-RPC), **Click** (md5), **Telegram invoice**, **Telegram Stars** (`STARS_ENABLED`, standart holatda o'chiq). Buyurtmani faqat server hodisasi "paid" qiladi; summa tiyinda tekshiriladi.
+* To'lov: **qo'lda (karta+chek)**, **Payme** (JSON-RPC), **Click** (md5), **Telegram invoice**, **Telegram Stars** (standart holatda o'chiq). Karta raqami va Stars narxlari admin panelda, "To'lov" bo'limida. Buyurtmani faqat server hodisasi "paid" qiladi; summa tiyinda tekshiriladi.
 
 ### 5. Telegram bot (grammY, webhook)
 Bitta ish — bitta xabar: tugma bosilsa o'sha xabar yangilanadi. Fayl yuborilsa, u o'qiladi va darhol havola orqali ochiladigan testga aylanadi, xabarda `Imtihonni boshlash`, `Botda 10 ta savol` (`sendPoll`), `Guruhga yuborish` va javobi belgilanmagan savollarni tuzatish tugmasi turadi.
@@ -63,7 +63,7 @@ Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create`
 Landing, `/create` ustasi, profil, 404, ErrorBoundary, toast (alert yo'q), **uz/ru**. Mini App: BackButton, MainButton, haptic, themeParams, yopishni tasdiqlash. **Flashcards — oraliq takrorlash**, **Editor — avtosaqlash**, **eksport txt/docx/xlsx**.
 
 ### 8. 🛡️ Admin panel (M2/M8)
-Dashboard (yangi foydalanuvchi, faol obuna, daromad, AI sarfi), foydalanuvchi qidirish (ID/@username), obuna berish/uzaytirish/bekor qilish (+Telegram xabar), shaxsiy AI limiti, ban, ommaviy obuna (ID/CSV), buyurtmalar va qo'lda to'lov chekini tasdiqlash, tarif va promo CRUD, test moderatsiyasi, broadcast, AI o'chirgich, voronka va 1/7 kunlik qaytish (`events` jadvali, tashqi analitika yo'q), **audit jurnali**. Botda: `/grant`, `/stats`, `/pending`, `/refund`.
+Umumiy ko'rsatkichlar va kunlik tushum, to'lov kartasi va Stars narxlari, buyurtmalar (filtr, qidiruv, chekni tasdiqlash, rad etish, ko'rikka va pulni qaytarish, takror chek belgisi), foydalanuvchi kartasi (to'lovlari, tariflari, testlari), obuna berish/uzaytirish/bekor qilish (+Telegram xabar), odamga xabar, shaxsiy AI limiti, ban, ommaviy obuna (ID/CSV), tarif va promo CRUD, CSV eksport, test moderatsiyasi, broadcast, AI o'chirgich, voronka va 1/7 kunlik qaytish (`events` jadvali, tashqi analitika yo'q), **audit jurnali**. Botda: `/grant`, `/stats`, `/pending`, `/refund`.
 
 ---
 
@@ -160,6 +160,8 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m16-tma` | startapp havolalari, Telegram mavzusi, tugmalar va hook'larning tozalanishi, natija bo'limlari, ulashish, `?tma=mock` productionga kirmasligi |
 | `m17-bot-look` | botda bitta ish — bitta xabar, fayl holatlari, 10 ta savol, guruhga yuborish, matnda emoji va va'da yo'qligi |
 | `m18-groups` | guruh xonasi va reyting, 30 soniyalik yangilanish, taqvim, kunlik eslatma, Stars, `/paysupport`, 3 ta shikoyat, voronka |
+| `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
+| `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar (390, 768, 1440 px) |
 | `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, eslatma, eskirgan `initData`, mavzu, eski Telegram |
 

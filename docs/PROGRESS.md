@@ -36,6 +36,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F6** Mini App | `src/tma/` (SDK, tugmalar navbati, hook'lar, qobiq), bosh sahifa, test va natija ekranlari dizayn bo'yicha, hamma ekranda Telegram tugmalari, `initData` bilan jim sessiya, `startapp` havolalari, tashqi brauzerda to'lov, `shareMessage`, `?tma=mock` (DEC-026) | `v5/f6-tma` | ✅ 393/393 test, Playwright 14/14, haqiqiy Telegram SDK bilan tekshirildi. Landing JS 107,4 KB. Haqiqiy Android, iOS, Desktop va Telegram Web sinovi egasida |
 | **F7** Botning yangi ko'rinishi | bitta ish — bitta xabar, fayl darhol testga aylanadi, `Botda 10 ta savol`, `Guruhga yuborish`, namuna test, beshta buyruq va "Ochish" tugmasi, hamma matn emojisiz (DEC-027) | `v5/f7-bot` | ✅ 425/425 test, Playwright 14/14. Haqiqiy Bot API matn, tugma va so'rovnomalarni qabul qildi. Guruhga yuborish BotFather'da inline rejim va Mini App yoqilgach sinaladi |
 | **F8** Guruh, taqvim, eslatma | guruh xonasi va reyting xabari, `/rooms`, `/room/:id`, sessiya taqvimi, kunlik eslatma, Telegram Stars (o'chiq) va `/paysupport`, 3 ta shikoyatda kutubxonadan yashirish, voronka va qaytish hisoboti (DEC-028) | `v5/f8-guruh` | ✅ 474/474 test, Playwright 22/22. Landing JS 107,6 KB. Haqiqiy guruhda va haqiqiy Stars to'lovi bilan sinov egasida |
+| **Admin panel** (egasining talabi) | karta raqami va Stars narxi paneldan, chek saytdan ham botga rasm qilib ham keladi va faqat admin tasdig'i bilan tarif ochadi, takror chek belgisi, qaytarish, kunlik tushum, foydalanuvchi kartasi, filtr va qidiruv, telefonda ham ishlaydigan yangi ko'rinish (DEC-030) | `v5/admin-panel` | ✅ 498/498 test, Playwright 25/25. Landing JS 107,7 KB. Haqiqiy karta va haqiqiy chek bilan sinov egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
@@ -47,7 +48,6 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Telegram bot va Mini App ichida raqamli xizmatni faqat Stars bilan sotishga ruxsat beradi. Karta u yerda ham qoldi, egasining qarori (DEC-029).
 * Server yonayotganda Telegram javob bermasa, bot qayta urinadi, lekin har safar uzoqroq kutadi va logga yozmaydi (grammY'ning o'z tartibi). Logda "Telegram bot: polling rejimi" yoki "webhook rejimi" chiqmasa, serverni qayta yoqing.
 * AI kunlik limiti UTC kuni bilan yangilanadi: Toshkentda 05:00 da.
-* Admin panelda 44px dan kichik tugmalar bor: u F5 ekranlariga kirmagan.
 * Testlar: `npm test` ham, `npx tsx --test …` ham vaqtinchalik bazada ishlaydi. Bazaga tegadigan yangi test faylining birinchi importi `./helpers/private-db.ts` bo'lsin.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
 * Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.
