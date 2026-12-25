@@ -1,8 +1,10 @@
 /**
- * M2 — Tizim sozlamalari (admin o'zgartiradi): AI o'chirgich (kill switch) va h.k.
+ * M2 — Tizim sozlamalari (admin o'zgartiradi): AI o'chirgich (kill switch), to'lov kartasi, Telegram Stars.
  * Qiymatlar `app_settings` jadvalida; o'qish har safar bazadan (sozlama o'zgarsa darhol kuchga kiradi).
  */
+import { cardText } from '../../shared/card.ts';
 import { getDatabase } from './db.ts';
+import { env } from './env.ts';
 
 export function getSetting(key: string, fallback: string | null = null): string | null {
   const row = getDatabase().prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as { value: string } | undefined;
@@ -21,6 +23,26 @@ export function setSetting(key: string, value: string, updatedBy = 'system'): vo
 /** AI o'chirgich: admin o'chirsa barcha AI generatsiya (web + bot) to'xtaydi. Standart: yoqilgan. */
 export function isAiEnabled(): boolean {
   return getSetting('ai_enabled', 'true') !== 'false';
+}
+
+export interface PaymentCard { number: string; holder: string; bank: string; enabled: boolean }
+
+/** Karta admin panelda kiritiladi. Hali kiritilmagan bo'lsa, `.env` dagi qiymat ishlaydi. */
+export function paymentCard(): PaymentCard & { source: 'panel' | 'env' | null } {
+  const saved = getSetting('payment_card');
+  if (saved) return { ...(JSON.parse(saved) as PaymentCard), source: 'panel' };
+  const number = env.MANUAL_PAYMENT_CARD || env.MANUAL_PAYMENT_CARD_NUMBER || '';
+  return { number: cardText(number), holder: env.MANUAL_PAYMENT_CARD_HOLDER || '', bank: env.MANUAL_PAYMENT_BANK || '', enabled: Boolean(number), source: number ? 'env' : null };
+}
+
+export function savePaymentCard(card: PaymentCard, adminId: string): void {
+  setSetting('payment_card', JSON.stringify({ ...card, number: cardText(card.number) }), adminId);
+}
+
+/** Stars yoqilganmi. Admin panelda belgilanmagan bo'lsa, `.env` dagi STARS_ENABLED. Narxi bo'sh tarifda baribir ko'rinmaydi. */
+export function isStarsEnabled(): boolean {
+  const saved = getSetting('stars_enabled');
+  return saved === null ? env.STARS_ENABLED : saved === 'true';
 }
 
 export const AI_DISABLED_MESSAGE = "AI test yaratish vaqtincha o'chirilgan. Iltimos, keyinroq urinib ko'ring yoki HEMIS fayldan foydalaning.";

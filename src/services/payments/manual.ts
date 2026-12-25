@@ -1,5 +1,6 @@
 /**
- * M3 — Qo'lda to'lov (Karta orqali o'tkazma va chek yuklash)
+ * M3 — Qo'lda to'lov (Karta orqali o'tkazma va chek yuklash). Karta admin panelda kiritiladi (settings.ts).
+ * Chek saytdan ham, botga rasm bo'lib ham keladi. Tarif faqat admin tasdiqlagach ochiladi.
  */
 import { 
   getOrder, 
@@ -7,28 +8,69 @@ import {
   approveManualOrder, 
   rejectManualOrder, 
   submitOrderProof,
+  ordersWithSameProof,
   recordPayment,
-  addAuditLog
+  markPayment,
+  markOrderRefunded,
+  cancelUserSubscription,
+  addAuditLog,
+  type OrderRecord
 } from '../../lib/db.ts';
+import { inTransaction } from '../../lib/entitlements.ts';
 import { env } from '../../lib/env.ts';
-import { escapeHtml } from '../../lib/security.ts';
+import { paymentCard, type PaymentCard } from '../../lib/settings.ts';
+import { checkFileMagicBytes, escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
 import { formatSom } from '../../lib/plan-defaults.ts';
-import { proofFilePath } from '../../lib/proofs.ts';
+import { PROOF_EXTENSIONS, proofFilePath, proofHash, saveProof } from '../../lib/proofs.ts';
 import { keyboardRows, siteButton } from '../../bot/buttons.ts';
 import { sendTelegramMessage, sendTelegramPhoto } from '../telegram-bot.ts';
 
+/** Xaridorga ko'rinadigan karta. Raqam bo'sh bo'lsa (kiritilmagan yoki admin o'chirgan), usul hech qayerda chiqmaydi. */
 export const MANUAL_PAYMENT_CONFIG = {
   get cardNumber() {
-    return env.MANUAL_PAYMENT_CARD || env.MANUAL_PAYMENT_CARD_NUMBER || '';
+    const card = paymentCard();
+    return card.enabled ? card.number : '';
   },
   get cardHolder() {
-    return env.MANUAL_PAYMENT_CARD_HOLDER || '';
+    return paymentCard().holder;
   },
   get bankName() {
-    return env.MANUAL_PAYMENT_BANK || '';
+    return paymentCard().bank;
   }
 };
+
+/** Chek keldi (sayt yoki bot): rasm tekshiriladi, buyurtma ko'rikka o'tadi, adminlarga xabar ketadi. Buyurtma egasini chaqiruvchi tekshiradi. */
+export function receiveProof(
+  order: OrderRecord,
+  file: Buffer,
+  extension: string,
+  opts: { botToken: string; appUrl: string }
+): { ok: true } | { ok: false; status: number; message: string } {
+  const ext = extension.toLowerCase();
+  if (!PROOF_EXTENSIONS.includes(ext)) return { ok: false, status: 400, message: 'Faqat rasm fayllar (.jpg, .png, .webp) qabul qilinadi.' };
+  if (!checkFileMagicBytes(file, ext)) return { ok: false, status: 400, message: 'Rasm formati mos kelmadi.' };
+  const proofUrl = saveProof(file, ext);
+  if (!submitOrderProof(order.id, proofUrl, proofHash(file))) return { ok: false, status: 409, message: "Buyurtma holati o'zgargan. Sahifani yangilang." };
+  // Javob adminlarga xabar ketishini kutmaydi
+  notifyAdminsNewPaymentProof({ orderId: order.id, botToken: opts.botToken, adminIds: env.ADMIN_TELEGRAM_IDS, proofUrl, appUrl: opts.appUrl })
+    .catch((e) => console.warn('Chek haqida adminga xabar yuborilmadi:', e?.message));
+  return { ok: true };
+}
+
+/**
+ * Karta o'zgarsa, hamma admin biladi: panelga begona kirib kartani almashtirsa, pul unga ketib qolmasin.
+ */
+export async function notifyAdminsCardChanged(card: PaymentCard, adminId: string, botToken: string, appUrl: string): Promise<void> {
+  if (!botToken) return;
+  const admin = getUser(adminId);
+  const text = `<b>${card.enabled ? "To'lov kartasi o'zgardi" : "Karta orqali to'lov o'chirildi"}</b>\n\n` +
+    (card.number ? `Karta: <code>${escapeHtml(card.number)}</code>\nEgasi: ${escapeHtml(card.holder)}\n` : '') +
+    `Kim o'zgartirdi: ${escapeHtml(admin?.first_name || 'Admin')} (ID <code>${escapeHtml(adminId)}</code>)\n\n` +
+    `Buni siz yoki hamkoringiz qilmagan bo'lsa, admin paneldan kartani darhol to'g'rilang.`;
+  const inline_keyboard = keyboardRows<any>([[siteButton('/admin?tab=payments', "To'lov sozlamalari", appUrl)]]);
+  await Promise.all(env.ADMIN_TELEGRAM_IDS.map((id) => sendTelegramMessage(botToken, id, text, { inline_keyboard })));
+}
 
 /**
  * Foydalanuvchi chek yuklaganda adminga bildirishnoma yuborish
@@ -48,6 +90,7 @@ export async function notifyAdminsNewPaymentProof(options: {
 
   const user = getUser(order.user_id);
   const planInfo = PRICING_PLANS[order.plan];
+  const repeated = ordersWithSameProof(orderId)[0];
   const userName = escapeHtml(user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Noma\'lum');
   const username = escapeHtml(user?.username ? `@${user.username}` : `ID: ${order.user_id}`);
 
@@ -56,6 +99,7 @@ export async function notifyAdminsNewPaymentProof(options: {
     `Foydalanuvchi: <b>${userName}</b> (${username})\n` +
     `Tarif: ${escapeHtml(planInfo?.name || order.plan)}\n` +
     `Summa: <b>${formatSom(order.amount)}</b>\n\n` +
+    (repeated ? `<b>Diqqat:</b> aynan shu rasm avval ham yuborilgan (buyurtma <code>${repeated.id}</code>).\n\n` : '') +
     `Bank ilovangizda summani tekshiring, so'ng tasdiqlang yoki rad eting.`;
   const proofFile = proofFilePath(proofUrl);
 
@@ -64,7 +108,7 @@ export async function notifyAdminsNewPaymentProof(options: {
       { text: 'Tasdiqlash', callback_data: `approve_order_${order.id}` },
       { text: 'Rad etish', callback_data: `reject_order_${order.id}` }
     ],
-    [siteButton('/admin', 'Admin panel', appUrl)]
+    [siteButton(`/admin?tab=orders&order=${order.id}`, 'Admin panelda ochish', appUrl)]
   ]);
 
   for (const adminId of adminIds) {
@@ -146,3 +190,18 @@ export async function handleRejectManualPayment(
   return { success: true };
 }
 
+/**
+ * Kartaga qaytarilgan to'lov. Pulni admin o'z bank ilovasidan qaytaradi, bu yerda buyurtma "qaytarilgan" bo'ladi va tarif yopiladi.
+ */
+export function refundManual(orderId: string, adminId: string): { ok: boolean; message: string } {
+  const order = getOrder(orderId);
+  if (!order || order.payment_method !== 'manual') return { ok: false, message: "Kartaga to'langan bunday buyurtma yo'q." };
+  if (order.status !== 'completed') return { ok: false, message: "Faqat to'langan buyurtma qaytariladi." };
+  const done = inTransaction(() => {
+    if (!markOrderRefunded(orderId)) return false;
+    markPayment('manual', orderId, 'refunded');
+    cancelUserSubscription(order.user_id, `Karta to'lovi qaytarildi (${adminId})`);
+    return true;
+  });
+  return done ? { ok: true, message: 'Buyurtma qaytarilgan deb belgilandi, tarif yopildi.' } : { ok: false, message: 'Bu buyurtma allaqachon qaytarilgan.' };
+}

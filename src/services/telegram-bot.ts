@@ -21,7 +21,8 @@ import {
   getQuiz,
   getAllOrders,
   searchUsers,
-  getUser
+  getUser,
+  awaitProof
 } from '../lib/db.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { formatSom } from '../lib/plan-defaults.ts';
@@ -259,7 +260,9 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
   if (data.startsWith('manual_pay_')) {
     const order = getOrder(data.replace('manual_pay_', ''));
     if (!order || order.user_id !== String(user.id)) return refuse('Buyurtma topilmadi.');
+    if (order.status !== 'pending') return refuse(order.status === 'pending_review' ? 'Chekingiz tekshirilmoqda. Natijasini shu yerga yozamiz.' : 'Bu buyurtma yopilgan. Tarifni qaytadan tanlang.');
     if (!MANUAL_PAYMENT_CONFIG.cardNumber) return refuse("Karta orqali to'lov hozircha sozlanmagan.");
+    awaitProof(order.id, String(user.id));
 
     await answerCallbackQuery(botToken, queryId);
     return show({
@@ -270,11 +273,10 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
         (MANUAL_PAYMENT_CONFIG.bankName ? `Bank: ${escapeHtml(MANUAL_PAYMENT_CONFIG.bankName)}\n` : '') +
         `Buyurtma: <code>${order.id}</code>\n\n` +
         `1. Shu kartaga aynan shu summani o'tkazing.\n` +
-        `2. Chek rasmini Tariflar sahifasida yuklang.\n` +
+        `2. Chek rasmini (skrinshotni) shu chatga yuboring.\n` +
         `3. Chek tekshirilgach obuna ochiladi, shu yerga yozamiz.`,
       reply_markup: {
         inline_keyboard: keyboardRows<any>([
-          [miniAppButton('/pricing', query.message.chat.type, { text: 'Chekni yuklash', appUrl })],
           [{ text: 'Orqaga', callback_data: 'view_plans' }],
         ]),
       },

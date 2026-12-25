@@ -1,21 +1,24 @@
 /**
  * M2 — Admin panel (v3 qo'shimchalari): tariflar CRUD, shaxsiy AI limiti, AI o'chirgich, promo tahrirlash,
- * ommaviy obuna (ID/@username/CSV). Faqat admin; HAR amal audit_log ga yoziladi.
+ * ommaviy obuna (ID/@username/CSV), foydalanuvchilar, obunalar, audit. To'lovlar: admin-payments.ts.
+ * Faqat admin; HAR amal audit_log ga yoziladi.
  */
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../middleware/auth.ts';
 import { validateBody } from '../lib/validate.ts';
 import { escapeHtml } from '../lib/security.ts';
-import { getDatabase, getUser, addAuditLog, updatePromoCode, bulkGrantSubscriptions } from '../lib/db.ts';
+import {
+  getDatabase, getUser, addAuditLog, updatePromoCode, promoCodeById, bulkGrantSubscriptions, listUsers, getUserOverview, listSubscriptions, getAuditLogs, markBotBlocked, type UserSegment,
+} from '../lib/db.ts';
 import { PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
-import { env } from '../lib/env.ts';
 import { usageReport } from '../lib/events.ts';
-import { isAiEnabled, setSetting } from '../lib/settings.ts';
+import { isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
 import { giftText, sendTelegramMessage } from '../services/telegram-bot.ts';
+import { createAdminPaymentsRouter } from './admin-payments.ts';
 
 const planIdSchema = z.enum(['free', 'start', 'pro', 'master']);
 
@@ -72,7 +75,43 @@ function listPlans() {
 export function createAdminRouter(opts: { botToken: string }): Router {
   const router = Router();
   router.use(requireAuth, requireAdmin);
+  router.use(createAdminPaymentsRouter(opts));
   const actor = (req: any) => String(req.user.uid);
+  /** Ro'yxat so'rovi: ?q=&limit=&offset= */
+  const listQuery = (req: any) => ({ q: String(req.query.q ?? '').slice(0, 100), limit: Number(req.query.limit) || 30, offset: Number(req.query.offset) || 0 });
+
+  // ---------- Foydalanuvchilar, obunalar, audit ----------
+  router.get('/users', (req, res) => {
+    const segment = (['paid', 'banned'].includes(String(req.query.segment)) ? req.query.segment : 'all') as UserSegment;
+    res.json({ success: true, ...listUsers({ ...listQuery(req), segment }) });
+  });
+
+  router.get('/users/:id', (req, res) => {
+    const overview = getUserOverview(req.params.id);
+    if (!overview.user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+    res.json({ success: true, ...overview, entitlements: getEffectiveEntitlements(req.params.id) });
+  });
+
+  router.post('/users/:id/message', validateBody(z.object({ text: z.string().trim().min(1, 'Xabar matni kerak.').max(3500) })), async (req, res) => {
+    const user = getUser(req.params.id);
+    if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+    if (!opts.botToken) return res.status(503).json({ error: "Bot ulanmagan, xabar yuborib bo'lmaydi." });
+    const sent = await sendTelegramMessage(opts.botToken, user.id, escapeHtml(req.body.text));
+    if (sent?.error_code === 403) markBotBlocked(user.id);
+    if (!sent?.ok) return res.status(502).json({ error: sent?.error_code === 403 || sent?.error_code === 400 ? 'Xabar yetmadi: foydalanuvchi botni ochmagan yoki bloklagan.' : "Telegram javob bermadi. Birozdan keyin qayta urinib ko'ring." });
+    addAuditLog(actor(req), 'send_message', 'user', user.id, { text: req.body.text });
+    res.json({ success: true, message: 'Xabar yetkazildi.' });
+  });
+
+  router.get('/subscriptions', (req, res) => {
+    const status = ['active', 'scheduled', 'expired', 'cancelled'].includes(String(req.query.status)) ? String(req.query.status) : '';
+    res.json({ success: true, ...listSubscriptions({ ...listQuery(req), status }) });
+  });
+
+  router.get('/audit', (req, res) => {
+    const { limit, offset } = listQuery(req);
+    res.json({ success: true, logs: getAuditLogs(Math.min(limit, 200), Math.max(offset, 0)) });
+  });
 
   // ---------- Tariflar CRUD ----------
   router.get('/plans', (_req, res) => {
@@ -112,7 +151,17 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     );
     loadPlansFromDb(db);
     clearEntitlementsCache();
-    addAuditLog(actor(req), 'plan_update', 'plan', id, b);
+    // Jurnalga faqat o'zgargani tushadi, eski qiymati bilan: narxni kim qachon necha pulga almashtirgani ko'rinsin
+    const { entitlements, ...fields } = b;
+    const was: Record<string, unknown> = {
+      name: row.name, subtitle: row.description, priceSom: row.price_tiyin / 100, starsPrice: row.stars_price, durationDays: row.duration_days,
+      isActive: Boolean(row.is_active), badge: row.badge, popular: Boolean(row.popular), features: JSON.parse(row.features || '[]'), ...JSON.parse(row.entitlements),
+    };
+    const say = (v: unknown) => (v === true ? 'ha' : v === false ? "yo'q" : Array.isArray(v) ? v.join(' ') : v || v === 0 ? String(v) : "bo'sh");
+    addAuditLog(actor(req), 'plan_update', 'plan', id, Object.fromEntries(
+      Object.entries({ ...fields, ...entitlements }).filter(([k, v]) => JSON.stringify(was[k] ?? null) !== JSON.stringify(v ?? null))
+        .map(([k, v]) => [k, k === 'features' ? 'yangilandi' : `${say(was[k])} → ${say(v)}`]),
+    ));
     res.json({ success: true, plan: listPlans().find((p) => p.id === id) });
   });
 
@@ -135,7 +184,7 @@ export function createAdminRouter(opts: { botToken: string }): Router {
   // ---------- O'lchov: voronka va qaytish (v5/F8.6) ----------
   router.get('/usage', (req, res) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
-    res.json({ success: true, starsEnabled: env.STARS_ENABLED, ...usageReport(days) });
+    res.json({ success: true, starsEnabled: isStarsEnabled(), ...usageReport(days) });
   });
 
   // ---------- Shaxsiy AI limiti (qo'lda) ----------
@@ -187,7 +236,7 @@ export function createAdminRouter(opts: { botToken: string }): Router {
   router.put('/promo-codes/:id', validateBody(promoPatch), (req, res) => {
     const ok = updatePromoCode(req.params.id, req.body);
     if (!ok) return res.status(404).json({ error: 'Promokod topilmadi yoki o\'zgarish yo\'q.' });
-    addAuditLog(actor(req), 'promo_update', 'promo', req.params.id, req.body);
+    addAuditLog(actor(req), 'promo_update', 'promo', req.params.id, { code: promoCodeById(req.params.id), ...req.body });
     res.json({ success: true });
   });
 

@@ -6,6 +6,7 @@
  * Fayl kelganda bitta xabar uch holatdan o'tadi: o'qilyapti, tekshirilyapti, test tayyor.
  *
  * Matnlar va tugmalar: cards.ts. Botda 10 ta savol: chat-solve.ts. Usta holati bazada (bot_sessions).
+ * Karta tanlangan bo'lsa, chatga kelgan rasm to'lov cheki hisoblanadi (receipt).
  * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
 import { Bot, GrammyError, InlineKeyboard, webhookCallback, type Context } from 'grammy';
@@ -14,25 +15,28 @@ import { escapeHtml } from '../lib/security.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
 import {
   getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getQuizCard, getUserOrders, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
-  clearBotBlocked, setQuizVisibility, type QuizRecord,
+  clearBotBlocked, orderAwaitingProof, setQuizVisibility, type QuizRecord,
 } from '../lib/db.ts';
 import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
 import { track } from '../lib/events.ts';
 import { getReminder, setReminder } from '../lib/planner.ts';
 import { moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
+import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
+import { PRICING_PLANS } from '../lib/plan-defaults.ts';
 import { mergeDraft } from '../../shared/draft.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
 import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
+import { MANUAL_PAYMENT_CONFIG, receiveProof } from '../services/payments/manual.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
 import { buildRoom, refreshRooms } from '../services/room-board.ts';
 import * as legacy from '../services/telegram-bot.ts';
@@ -326,11 +330,40 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     return Buffer.from(await r.arrayBuffer());
   }
 
+  /** Chek rasmi. Tarif shu yerda ochilmaydi: buyurtma ko'rikka o'tadi, admin tasdiqlaydi. */
+  async function receipt(ctx: Context, fileId: string, ext: string, size = 0): Promise<void> {
+    const uid = uidOf(ctx);
+    const order = orderAwaitingProof(uid);
+    if (!order) {
+      const waiting = getUserOrders(uid).some((o) => o.status === 'pending_review');
+      return void (await say(ctx, waiting
+        ? { text: 'Chekingiz tekshirilmoqda. Natijasini shu yerga yozamiz.' }
+        : { text: `Rasmdan test tuzib bo'lmaydi. Faqat ${FORMATS} fayllarni o'qiyman.` + (MANUAL_PAYMENT_CONFIG.cardNumber ? "\n\nBu to'lov cheki bo'lsa, avval tarifni va kartaga o'tkazishni tanlang." : ''), reply_markup: plansButton() }));
+    }
+    if (size > MAX_FILE_BYTES) return void (await say(ctx, { text: `Rasm ${env.MAX_UPLOAD_MB} MB dan katta. Skrinshotni oddiy rasm qilib yuboring.` }));
+    try {
+      const r = receiveProof(order, await downloadFile(ctx, fileId), ext, { botToken: token, appUrl });
+      await say(ctx, { text: r.ok === true
+        ? `<b>Chek qabul qilindi.</b>\n${escapeHtml(PRICING_PLANS[order.plan].name)}, ${orderPrice(order)}\n\nAdministrator tekshirgach tarif ochiladi, shu yerga yozamiz.`
+        : escapeHtml(r.message) });
+    } catch (e: any) {
+      console.error('[Bot] chek:', e?.message);
+      await say(ctx, { text: "Rasmni yuklab bo'lmadi. Yana bir marta yuboring." });
+    }
+  }
+  bot.on('message:photo', async (ctx, next) => {
+    if (ctx.chat.type !== 'private') return next();
+    // Telegram bir necha o'lchamini beradi, oxirgisi eng kattasi
+    const photo = ctx.message.photo.at(-1)!;
+    await receipt(ctx, photo.file_id, 'jpg', photo.file_size);
+  });
+
   bot.on('message:document', async (ctx) => {
-    leave(ctx);
     const doc = ctx.message.document;
     const fileName = doc.file_name || '';
     const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    if (ctx.chat.type === 'private' && PROOF_EXTENSIONS.includes(ext)) return receipt(ctx, doc.file_id, ext, doc.file_size);
+    leave(ctx);
     if (ext === 'doc') return void (await say(ctx, { text: "Bu Word'ning eski formati. Faylni Word'da <b>.docx</b> qilib saqlang va qayta yuboring." }));
     if (!['docx', 'pdf', 'txt'].includes(ext)) return void (await say(ctx, { text: "Faqat <b>.docx</b>, <b>.pdf</b> va <b>.txt</b> fayllarni o'qiyman." }));
     if ((doc.file_size || 0) > MAX_FILE_BYTES) return void (await say(ctx, { text: `Fayl ${env.MAX_UPLOAD_MB} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.` }));

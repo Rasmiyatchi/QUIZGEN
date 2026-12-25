@@ -9,11 +9,12 @@ import { env } from '../../lib/env.ts';
 import { cancelUserSubscription, getDatabase, getOrder, markOrderRefunded, markPayment, setOrderStars, type OrderRecord } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
 import { PRICING_PLANS } from '../../lib/plan-defaults.ts';
+import { isStarsEnabled } from '../../lib/settings.ts';
 
 /** null — Stars o'chiq yoki bu tarifga Stars narxi qo'yilmagan */
 export function starsPrice(plan: OrderRecord['plan']): number | null {
   const p = PRICING_PLANS[plan];
-  return env.STARS_ENABLED && env.TELEGRAM_BOT_TOKEN && p?.isActive ? p.starsPrice : null;
+  return env.TELEGRAM_BOT_TOKEN && p?.isActive && p.starsPrice && isStarsEnabled() ? p.starsPrice : null;
 }
 
 /** Tarif bo'yicha Stars narxlari; hech biri sotilmasa null */
@@ -50,7 +51,7 @@ export async function createStarsLink(order: OrderRecord): Promise<string> {
   });
 }
 
-/** Stars'ni qaytaradi va tarifni yopadi. Admin buyrug'i: /refund <buyurtma raqami> */
+/** Stars'ni qaytaradi va tarifni yopadi: admin panel yoki botda /refund <buyurtma raqami> */
 export async function refundStars(orderId: string, actorId: string): Promise<{ ok: boolean; message: string }> {
   const order = getOrder(orderId);
   const paid = getDatabase().prepare("SELECT provider_tx_id AS id FROM payments WHERE order_id = ? AND provider = 'telegram' AND status = 'paid'").get(orderId) as any;

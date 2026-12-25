@@ -8,7 +8,7 @@ import { runMigrations } from './migrations.ts';
 import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 import { track } from './events.ts';
 import { listExams, solvedDays } from './planner.ts';
-import { addDays, tashkentDay } from '../../shared/tashkent.ts';
+import { addDays, SQL_TASHKENT, tashkentDay } from '../../shared/tashkent.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -1381,13 +1381,43 @@ export function getOrderByProofUrl(proofUrl: string): OrderRecord | null {
   return (dbInstance.prepare('SELECT * FROM orders WHERE proof_image = ?').get(proofUrl) as OrderRecord) || null;
 }
 
-export function submitOrderProof(orderId: string, proofUrl: string): boolean {
+export function submitOrderProof(orderId: string, proofUrl: string, hash: string | null = null): boolean {
   const res = dbInstance.prepare(`
     UPDATE orders 
-    SET status = 'pending_review', payment_method = 'manual', proof_image = ?
+    SET status = 'pending_review', payment_method = 'manual', proof_image = ?, proof_hash = ?
     WHERE id = ? AND status = 'pending'
-  `).run(proofUrl, orderId);
+  `).run(proofUrl, hash, orderId);
   return res.changes > 0;
+}
+
+/** Aynan shu chek rasmi yuborilgan boshqa buyurtmalar, eskisidan boshlab. */
+export function ordersWithSameProof(orderId: string): { id: string; user_id: string; first_name: string | null; status: OrderRecord['status']; created_at: string }[] {
+  return dbInstance.prepare(`
+    SELECT o.id, o.user_id, u.first_name, o.status, o.created_at
+    FROM orders o LEFT JOIN users u ON u.id = o.user_id
+    WHERE o.id <> ? AND o.proof_hash = (SELECT proof_hash FROM orders WHERE id = ?)
+    ORDER BY o.created_at LIMIT 5
+  `).all(orderId, orderId) as any[];
+}
+
+/**
+ * Botda karta usuli tanlandi: chek rasmi shu buyurtmaga tushadi. Odam avval boshqa tarifni tanlagan bo'lsa,
+ * o'shanisi chek kutmaydi: kutayotgan buyurtma doim bitta.
+ */
+export function awaitProof(orderId: string, userId: string): void {
+  dbInstance.prepare(`
+    UPDATE orders SET payment_method = CASE WHEN id = ? THEN 'manual' ELSE 'demo' END
+    WHERE user_id = ? AND status = 'pending' AND payment_method IN ('manual', 'demo')
+  `).run(orderId, userId);
+}
+
+/** Botga kelgan rasm qaysi buyurtmaning cheki. Karta usuli ikki kundan oldin tanlangan bo'lsa, rasm chek hisoblanmaydi. */
+export function orderAwaitingProof(userId: string): OrderRecord | null {
+  return (dbInstance.prepare(`
+    SELECT * FROM orders
+    WHERE user_id = ? AND status = 'pending' AND payment_method = 'manual' AND created_at >= datetime('now', '-2 days')
+    ORDER BY created_at DESC, rowid DESC LIMIT 1
+  `).get(userId) as unknown as OrderRecord) || null;
 }
 
 export function approveManualOrder(orderId: string, adminId: string, note?: string): { success: boolean; message?: string } {
@@ -1413,12 +1443,21 @@ export function rejectManualOrder(orderId: string, adminId: string, reason?: str
   if (!order) return { success: false, message: "Buyurtma topilmadi." };
   if (order.status === 'completed') return { success: false, message: "Bajarilgan buyurtmani rad etib bo'lmaydi." };
 
-  dbInstance.prepare(`
+  // Ikki admin birdan bossa, ikkinchisi foydalanuvchiga yana xabar yubormaydi
+  const res = dbInstance.prepare(`
     UPDATE orders 
     SET status = 'cancelled', reviewed_by = ?, reviewed_at = datetime('now'), admin_note = ?
-    WHERE id = ?
+    WHERE id = ? AND status IN ('pending', 'pending_review')
   `).run(adminId, reason || null, orderId);
-  return { success: true };
+  return Number(res.changes) === 1 ? { success: true } : { success: false, message: 'Buyurtma allaqachon yopilgan.' };
+}
+
+/** Adashib rad etilgan chekni yana ko'rikka qaytaradi. */
+export function reopenRejectedOrder(orderId: string): boolean {
+  return Number(dbInstance.prepare(`
+    UPDATE orders SET status = 'pending_review', reviewed_by = NULL, reviewed_at = NULL, admin_note = NULL
+    WHERE id = ? AND status = 'cancelled' AND proof_image IS NOT NULL
+  `).run(orderId).changes) === 1;
 }
 
 // Tarif darajasi (taqqoslash uchun)
@@ -1568,7 +1607,8 @@ export function getAuditLogs(limit = 50, offset = 0) {
   if (!dbInstance) return [];
   try {
     const rows = dbInstance.prepare(`
-      SELECT * FROM audit_log ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?
+      SELECT a.*, u.first_name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+      ORDER BY a.created_at DESC, a.rowid DESC LIMIT ? OFFSET ?
     `).all(limit, offset);
     return rows.map((r: any) => ({
       ...r,
@@ -1641,65 +1681,91 @@ export function getAdminStats() {
   }
 }
 
-export function searchUsers(q = '', limit = 30, offset = 0) {
-  if (!dbInstance) return [];
-  try {
-    const queryTerm = `%${q.trim()}%`;
-    const rows = dbInstance.prepare(`
-      SELECT id, first_name, last_name, username, photo_url, role, subscription_plan, subscription_expires_at, created_at
-      FROM users
-      WHERE id LIKE ? OR first_name LIKE ? OR username LIKE ?
-      ORDER BY created_at DESC
-      LIMIT ? OFFSET ?
-    `).all(queryTerm, queryTerm, queryTerm, limit, offset);
-    return rows;
-  } catch {
-    return [];
-  }
+/** Admin ro'yxatlari: `limit` va `offset` tashqaridan keladi, chegarasi shu yerda. */
+const pageOf = (limit: number, offset: number): [number, number] => [Math.min(Math.max(Math.trunc(limit) || 30, 1), 200), Math.max(Math.trunc(offset) || 0, 0)];
+/** Qidiruv matni LIKE uchun. "@ali" ham, "ali" ham topiladi. */
+const likeOf = (q: string) => `%${q.trim().replace(/^@/, '').replace(/[\\%_]/g, '\\$&')}%`;
+
+export type UserSegment = 'all' | 'paid' | 'banned';
+export function listUsers({ q = '', segment = 'all', limit = 30, offset = 0 }: { q?: string; segment?: UserSegment; limit?: number; offset?: number } = {}): { users: any[]; total: number } {
+  const like = likeOf(q);
+  const where = `(id LIKE ? ESCAPE '\\' OR first_name LIKE ? ESCAPE '\\' OR last_name LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\')` +
+    (segment === 'banned' ? ' AND is_banned = 1' : segment === 'paid' ? ` AND subscription_plan <> 'free' AND subscription_expires_at > ${Date.now()}` : '');
+  const args = [like, like, like, like];
+  const users = dbInstance.prepare(`
+    SELECT id, first_name, last_name, username, photo_url, role, subscription_plan, subscription_expires_at, created_at, is_banned, ban_reason, bot_blocked_at
+    FROM users WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?
+  `).all(...args, ...pageOf(limit, offset)) as any[];
+  return { users, total: (dbInstance.prepare(`SELECT COUNT(*) AS c FROM users WHERE ${where}`).get(...args) as any).c };
+}
+export const searchUsers = (q = '', limit = 30, offset = 0) => listUsers({ q, limit, offset }).users;
+
+/** Admin uchun bitta foydalanuvchi: to'lovlari, tariflari, testlari va oxirgi urinishlari. Savollar va javoblar kirmaydi. */
+export function getUserOverview(userId: string) {
+  const all = (sql: string) => dbInstance.prepare(sql).all(userId) as any[];
+  const one = (sql: string) => (dbInstance.prepare(sql).get(userId) as any)?.v ?? null;
+  return {
+    user: dbInstance.prepare(`
+      SELECT id, first_name, last_name, username, role, created_at, is_banned, ban_reason, bot_blocked_at, ai_limit_override FROM users WHERE id = ?
+    `).get(userId) as any,
+    orders: all('SELECT id, plan, amount, stars_amount, status, payment_method, created_at FROM orders WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 10'),
+    subscriptions: all('SELECT id, plan_id, status, source, starts_at, expires_at, note FROM subscriptions WHERE user_id = ? ORDER BY starts_at DESC LIMIT 10'),
+    quizzes: all(`SELECT id, title, total_questions, visibility, created_at FROM quizzes WHERE user_id = ? AND ${NOT_DELETED} ORDER BY created_at DESC LIMIT 10`),
+    quizCount: one(`SELECT COUNT(*) AS v FROM quizzes WHERE user_id = ? AND ${NOT_DELETED}`) as number,
+    attemptCount: one("SELECT COUNT(*) AS v FROM attempts WHERE user_id = ? AND status = 'completed'") as number,
+    lastAttemptAt: one('SELECT MAX(COALESCE(completed_at, started_at)) AS v FROM attempts WHERE user_id = ?') as string | null,
+  };
 }
 
-export function getAllSubscriptions(status = '', limit = 50, offset = 0) {
-  if (!dbInstance) return [];
-  try {
-    let sql = `
-      SELECT s.*, u.first_name, u.username 
-      FROM subscriptions s
-      LEFT JOIN users u ON s.user_id = u.id
-    `;
-    const params: any[] = [];
-    if (status) {
-      sql += ' WHERE s.status = ?';
-      params.push(status);
-    }
-    sql += ' ORDER BY s.created_at DESC LIMIT ? OFFSET ?';
-    params.push(limit, offset);
-
-    return dbInstance.prepare(sql).all(...params);
-  } catch {
-    return [];
-  }
+export function listSubscriptions({ q = '', status = '', limit = 50, offset = 0 }: { q?: string; status?: string; limit?: number; offset?: number } = {}): { subscriptions: any[]; total: number } {
+  const like = likeOf(q);
+  const from = `
+    FROM subscriptions s LEFT JOIN users u ON s.user_id = u.id
+    WHERE (s.user_id LIKE ? ESCAPE '\\' OR u.first_name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')${status ? ' AND s.status = ?' : ''}`;
+  const args = [like, like, like, ...(status ? [status] : [])];
+  return {
+    subscriptions: dbInstance.prepare(`SELECT s.*, u.first_name, u.last_name, u.username ${from} ORDER BY s.created_at DESC, s.rowid DESC LIMIT ? OFFSET ?`).all(...args, ...pageOf(limit, offset)) as any[],
+    total: (dbInstance.prepare(`SELECT COUNT(*) AS c ${from}`).get(...args) as any).c,
+  };
 }
 
-export function getAllOrders(status = '', limit = 50, offset = 0) {
-  if (!dbInstance) return [];
-  try {
-    let sql = `
-      SELECT o.*, u.first_name, u.username
-      FROM orders o
-      LEFT JOIN users u ON o.user_id = u.id
-    `;
-    const params: any[] = [];
-    if (status) {
-      sql += ' WHERE o.status = ?';
-      params.push(status);
-    }
-    sql += ' ORDER BY o.created_at DESC LIMIT ? OFFSET ?';
-    params.push(limit, offset);
+const ORDER_SELECT = `
+  SELECT o.*, u.first_name, u.last_name, u.username, r.first_name AS reviewer_name,
+         (SELECT COUNT(*) FROM orders d WHERE d.proof_hash = o.proof_hash AND d.id <> o.id) AS same_proof
+  FROM orders o LEFT JOIN users u ON o.user_id = u.id LEFT JOIN users r ON o.reviewed_by = r.id`;
 
-    return dbInstance.prepare(sql).all(...params);
-  } catch {
-    return [];
-  }
+/** Buyurtmalar. `counts`: qidiruvga mos buyurtmalar holati bo'yicha soni (holat filtri bunga ta'sir qilmaydi). */
+export function listOrders({ q = '', status = '', limit = 50, offset = 0 }: { q?: string; status?: string; limit?: number; offset?: number } = {}): { orders: any[]; total: number; counts: Record<string, number> } {
+  const like = likeOf(q);
+  const where = `(o.id LIKE ? ESCAPE '\\' OR o.user_id LIKE ? ESCAPE '\\' OR u.first_name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')`;
+  const args = [like, like, like, like];
+  const counts = Object.fromEntries((dbInstance.prepare(`
+    SELECT o.status, COUNT(*) AS c FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE ${where} GROUP BY o.status
+  `).all(...args) as any[]).map((r) => [r.status, r.c])) as Record<string, number>;
+  const orders = dbInstance.prepare(`
+    ${ORDER_SELECT} WHERE ${where}${status ? ' AND o.status = ?' : ''} ORDER BY o.created_at DESC, o.rowid DESC LIMIT ? OFFSET ?
+  `).all(...args, ...(status ? [status] : []), ...pageOf(limit, offset)) as any[];
+  return { orders, total: status ? counts[status] ?? 0 : Object.values(counts).reduce((a, b) => a + b, 0), counts };
+}
+export const getAllOrders = (status = '', limit = 50, offset = 0) => listOrders({ status, limit, offset }).orders;
+export const getOrderForAdmin = (id: string) => (dbInstance.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(id) as any) || null;
+
+/** Tushum kunlar bo'yicha (Toshkent kuni). To'lov bo'lmagan kun ham 0 bilan keladi. Qaytarilgan to'lov kirmaydi. */
+export function revenueReport(days = 30) {
+  const from = addDays(tashkentDay(), 1 - days);
+  const sums = `
+    SUM(CASE WHEN payment_method = 'stars' THEN 0 ELSE amount END) AS som,
+    SUM(CASE WHEN payment_method = 'stars' THEN stars_amount ELSE 0 END) AS stars, COUNT(*) AS count`;
+  const group = (key: string) => dbInstance.prepare(`
+    SELECT ${key} AS key, ${sums} FROM orders
+    WHERE status = 'completed' AND date(completed_at, '${SQL_TASHKENT}') >= ? GROUP BY 1 ORDER BY count DESC
+  `).all(from) as { key: string; som: number; stars: number; count: number }[];
+  const byDay = new Map(group(`date(completed_at, '${SQL_TASHKENT}')`).map((r) => [r.key, r]));
+  return {
+    days: Array.from({ length: days }, (_, i) => { const day = addDays(from, i); return { day, som: 0, stars: 0, count: 0, ...byDay.get(day), key: undefined }; }),
+    methods: group('payment_method'),
+    plans: group('plan'),
+  };
 }
 
 
@@ -1853,12 +1919,13 @@ export function resolveReport(reportId: string, action: 'dismiss' | 'hide' | 'de
     const report = dbInstance.prepare('SELECT * FROM quiz_reports WHERE id = ?').get(reportId) as any;
     if (!report) return false;
 
+    const title = (dbInstance.prepare('SELECT title FROM quizzes WHERE id = ?').get(report.quiz_id) as any)?.title;
     // Admin testni ko'rdi: qaror shu test ustidagi hamma ochiq shikoyatga tegishli
     dbInstance.prepare("UPDATE quiz_reports SET status = 'resolved' WHERE quiz_id = ? AND status = 'pending'").run(report.quiz_id);
     if (action === 'hide') dbInstance.prepare("UPDATE quizzes SET status = 'hidden_by_admin' WHERE id = ?").run(report.quiz_id);
     else if (action === 'delete') removeQuiz(report.quiz_id);
 
-    addAuditLog(adminId, `resolve_report_${action}`, 'quiz_report', reportId, { quiz_id: report.quiz_id });
+    addAuditLog(adminId, `resolve_report_${action}`, 'quiz_report', reportId, { quiz_id: report.quiz_id, title });
     return true;
   } catch {
     return false;
@@ -1957,6 +2024,8 @@ export function validatePromoCode(code: string, planId: string, userId?: string)
   return { valid: true, discountAmount, freeDays, promo };
 }
 
+export const promoCodeById = (id: string): string | undefined => (dbInstance?.prepare('SELECT code FROM promo_codes WHERE id = ?').get(id) as any)?.code;
+
 export function deletePromoCode(id: string): boolean {
   if (!dbInstance) return true;
   try {
@@ -1967,25 +2036,24 @@ export function deletePromoCode(id: string): boolean {
   }
 }
 
-export function exportUsersCsv(): string {
-  if (!dbInstance) return "id,first_name,username,role,subscription_plan,created_at\n";
-  const users = dbInstance.prepare('SELECT id, first_name, username, role, subscription_plan, created_at FROM users').all() as any[];
-  const header = "id,first_name,username,role,subscription_plan,created_at\n";
-  const rows = users.map(u => 
-    `"${u.id}","${(u.first_name || '').replace(/"/g, '""')}","${(u.username || '').replace(/"/g, '""')}","${u.role}","${u.subscription_plan || 'free'}","${u.created_at}"`
-  ).join("\n");
-  return header + rows;
-}
+/** CSV katagi. "=", "+", "-", "@" bilan boshlangan ism Excel'da formula bo'lib ishlab ketmasin: oldiga apostrof qo'yiladi. */
+const csvCell = (v: unknown) => {
+  const text = String(v ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+};
+const csvOf = (header: string, rows: any[]) => `${header}\n${rows.map((r) => header.split(',').map((k) => (typeof r[k] === 'number' ? r[k] : csvCell(r[k]))).join(',')).join('\n')}`;
 
-export function exportQuizzesCsv(): string {
-  if (!dbInstance) return "id,title,category,total_questions,visibility,status,views_count,created_at\n";
-  const quizzes = dbInstance.prepare('SELECT id, title, category, total_questions, visibility, status, views_count, created_at FROM quizzes').all() as any[];
-  const header = "id,title,category,total_questions,visibility,status,views_count,created_at\n";
-  const rows = quizzes.map(q => 
-    `"${q.id}","${(q.title || '').replace(/"/g, '""')}","${q.category || 'Umumiy'}",${q.total_questions || 0},"${q.visibility || 'public'}","${q.status || 'published'}",${q.views_count || 0},"${q.created_at}"`
-  ).join("\n");
-  return header + rows;
-}
+export const exportUsersCsv = () => csvOf('id,first_name,username,role,subscription_plan,created_at',
+  dbInstance.prepare("SELECT id, first_name, username, role, COALESCE(subscription_plan, 'free') AS subscription_plan, created_at FROM users").all());
+
+export const exportQuizzesCsv = () => csvOf('id,title,category,total_questions,visibility,status,views_count,created_at',
+  dbInstance.prepare(`
+    SELECT id, title, COALESCE(category, 'Umumiy') AS category, COALESCE(total_questions, 0) AS total_questions, COALESCE(visibility, 'public') AS visibility,
+           COALESCE(status, 'published') AS status, COALESCE(views_count, 0) AS views_count, created_at FROM quizzes
+  `).all());
+
+export const exportOrdersCsv = () => csvOf('id,created_at,completed_at,user_id,first_name,username,plan,amount,stars_amount,discount,promo_code,payment_method,status,reviewed_by,admin_note',
+  dbInstance.prepare('SELECT o.*, u.first_name, u.username FROM orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC').all());
 
 
 /** Promo ishlatilganini yozadi (har foydalanuvchi bitta promokodni bir marta). Tranzaksiya ichida chaqiriladi. */

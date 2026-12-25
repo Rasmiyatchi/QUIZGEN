@@ -61,11 +61,7 @@ import {
   getUser,
   getPlanLevel,
   getAdminStats,
-  searchUsers,
-  getAllSubscriptions,
-  getAllOrders,
   addAuditLog,
-  getAuditLogs,
   cancelUserSubscription,
   saveQuizToLibrary,
   removeQuizFromLibrary,
@@ -102,6 +98,7 @@ import {
   validatePromoCode,
   redeemFreeDaysPromo,
   deletePromoCode,
+  promoCodeById,
   exportUsersCsv,
   exportQuizzesCsv
 } from './src/lib/db.ts';
@@ -117,10 +114,8 @@ import {
   sessionUid
 } from './src/middleware/auth.ts';
 import { 
-  escapeHtml, 
   generateSecureToken, 
   generateId, 
-  checkFileMagicBytes,
   sanitizeString
 } from './src/lib/security.ts';
 import {
@@ -145,12 +140,12 @@ import {
 } from './src/services/payments/payme.ts';
 import { 
   MANUAL_PAYMENT_CONFIG, 
-  notifyAdminsNewPaymentProof, 
+  receiveProof, 
   handleApproveManualPayment, 
   handleRejectManualPayment 
 } from './src/services/payments/manual.ts';
-import { submitOrderProof, getOrderByProofUrl } from './src/lib/db.ts';
-import { PROOF_EXTENSIONS, saveProof, proofUrl, proofFilePath } from './src/lib/proofs.ts';
+import { getOrderByProofUrl } from './src/lib/db.ts';
+import { proofUrl, proofFilePath } from './src/lib/proofs.ts';
 import { env, parseTrustProxy } from './src/lib/env.ts';
 import { pingDatabase, closeDatabase } from './src/lib/db.ts';
 import { FileParseError, closeParsePool, parsePoolStats } from './src/lib/file-parse.ts';
@@ -897,22 +892,8 @@ async function startServer() {
 
       const file = req.file;
       if (!file) return res.status(400).json({ error: "Chek rasmi yuklanmadi." });
-
-      const ext = (file.originalname.split('.').pop() || 'jpg').toLowerCase();
-      if (!PROOF_EXTENSIONS.includes(ext)) {
-        return res.status(400).json({ error: "Faqat rasm fayllar (.jpg, .png, .webp) qabul qilinadi." });
-      }
-
-      if (!checkFileMagicBytes(file.buffer, ext)) {
-        return res.status(400).json({ error: "Rasm formati mos kelmadi." });
-      }
-
-      const savedUrl = saveProof(file.buffer, ext);
-      if (!submitOrderProof(orderId, savedUrl)) return res.status(409).json({ error: "Buyurtma holati o'zgargan. Sahifani yangilang." });
-
-      // Adminga chek rasmi bilan xabar (javobni kutmaymiz)
-      notifyAdminsNewPaymentProof({ orderId, botToken: telegramBotToken, adminIds, proofUrl: savedUrl, appUrl: APP_URL })
-        .catch((e) => console.warn('Chek haqida adminga xabar yuborilmadi:', e?.message));
+      const r = receiveProof(order, file.buffer, file.originalname.split('.').pop() || 'jpg', { botToken: telegramBotToken, appUrl: APP_URL });
+      if (r.ok === false) return res.status(r.status).json({ error: r.message });
 
       res.json({ success: true, message: "Chek qabul qilindi. Tez orada administrator tomonidan tasdiqlanadi." });
     } catch (err: any) {
@@ -1657,7 +1638,7 @@ async function startServer() {
   // 7. ADMIN ENDPOINTLAR (M2: Barchasi requireAdmin va audit bilan)
   // ===================================================
 
-  // M2: tariflar CRUD, shaxsiy AI limiti, AI o'chirgich, promo tahrirlash, ommaviy obuna
+  // Tariflar CRUD, AI limiti va o'chirgichi, promo tahrirlash, ommaviy obuna, foydalanuvchilar, audit; to'lov sozlamalari, buyurtmalar, tushum
   app.use('/api/admin', createAdminRouter({ botToken: telegramBotToken }));
 
   // 7.1. Dashboard ko'rsatkichlari
@@ -1665,44 +1646,6 @@ async function startServer() {
     try {
       const stats = getAdminStats();
       res.json({ success: true, stats });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.2. Foydalanuvchilar ro'yxati va qidiruv
-  app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const q = (req.query.q as string) || '';
-      const limit = parseInt(req.query.limit as string) || 30;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const users = searchUsers(q, limit, offset);
-      res.json({ success: true, users });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.3. Foydalanuvchi profilini olish
-  app.get('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const user = getUser(req.params.id);
-      if (!user) {
-        return res.status(404).json({ error: "Foydalanuvchi topilmadi." });
-      }
-      const entitlements = getEffectiveEntitlements(user.id);
-      const orders = getUserOrders(user.id);
-      const quizzes = getUserQuizzes(user.id);
-      const attempts = getUserAttempts(user.id);
-
-      res.json({
-        success: true,
-        user,
-        entitlements,
-        orders,
-        quizzes,
-        attempts
-      });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1757,60 +1700,6 @@ async function startServer() {
       clearEntitlementsCache(req.params.id);
 
       res.json({ success: true, message: "Obuna bekor qilindi." });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.6. Barcha obunalar ro'yxati
-  app.get('/api/admin/subscriptions', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const status = (req.query.status as string) || '';
-      const limit = parseInt(req.query.limit as string) || 50;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const subs = getAllSubscriptions(status, limit, offset);
-      res.json({ success: true, subscriptions: subs });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.7. Barcha buyurtmalar ro'yxati
-  app.get('/api/admin/orders', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const status = (req.query.status as string) || '';
-      const limit = parseInt(req.query.limit as string) || 50;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const orders = getAllOrders(status, limit, offset);
-      res.json({ success: true, orders });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.8. Audit log jurnali
-  app.get('/api/admin/audit', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const limit = parseInt(req.query.limit as string) || 50;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const logs = getAuditLogs(limit, offset);
-      res.json({ success: true, logs });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  // 7.9. Foydalanuvchiga to'g'ridan-to'g'ri Telegram xabar yuborish
-  app.post('/api/admin/users/:id/message', requireAuth, requireAdmin, (req, res) => {
-    try {
-      const { text } = req.body;
-      if (!text) return res.status(400).json({ error: "Xabar matni talab qilinadi." });
-
-      if (telegramBotToken) {
-        sendTelegramMessage(telegramBotToken, req.params.id, escapeHtml(text));
-        addAuditLog(req.user!.uid, 'send_message', 'user', req.params.id, { text });
-      }
-      res.json({ success: true, message: "Xabar yuborildi." });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1937,8 +1826,9 @@ async function startServer() {
 
   app.delete('/api/admin/promo-codes/:id', requireAuth, requireAdmin, (req, res) => {
     try {
+      const code = promoCodeById(req.params.id);
       const success = deletePromoCode(req.params.id);
-      addAuditLog(req.user!.uid, 'promo_delete', 'promo', req.params.id);
+      addAuditLog(req.user!.uid, 'promo_delete', 'promo', req.params.id, { code });
       res.json({ success });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

@@ -630,6 +630,12 @@ function migrate014Groups(db: any) {
   `);
 }
 
+/** 015 — v5 admin panel: chek rasmining izi. Bitta chek ikkinchi buyurtmaga yuborilsa, admin ogohlantiriladi. */
+function migrate015ProofHash(db: any) {
+  tryExec(db, 'ALTER TABLE orders ADD COLUMN proof_hash TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_orders_proof_hash ON orders(proof_hash) WHERE proof_hash IS NOT NULL');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -645,6 +651,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 12, name: 'ai_usage_file_cache', up: migrate012AiCost },
   { version: 13, name: 'tickets_mistakes', up: migrate013Screens },
   { version: 14, name: 'groups_exams_reminders_events', up: migrate014Groups },
+  { version: 15, name: 'order_proof_hash', up: migrate015ProofHash },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

@@ -23,6 +23,9 @@ export function saveProof(buffer: Buffer, ext: string): string {
   return PROOF_URL_PREFIX + fileName;
 }
 
+/** Rasm izi: bitta chek ikki marta yuborilsa bir xil chiqadi. */
+export const proofHash = (buffer: Buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+
 export function proofUrl(fileName: string): string {
   return PROOF_URL_PREFIX + path.basename(fileName);
 }
