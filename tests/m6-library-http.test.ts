@@ -2,6 +2,7 @@
  * M6 — Kutubxona (mening/saqlangan/ommaviy: qidiruv, kategoriya, saralash), papkalar, fork, shikoyat, ulashish (slug),
  * yechish serverda (rejimlar, aralashtirish, taymer), tarif limitlari.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer, demoLogin, adminLogin, api, type TestServer } from './helpers/server.ts';

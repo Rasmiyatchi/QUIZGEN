@@ -1,3 +1,4 @@
+import './helpers/private-db.ts';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

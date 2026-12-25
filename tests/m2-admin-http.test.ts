@@ -2,6 +2,7 @@
  * M2 — Admin panel (HTTP): dashboard, foydalanuvchi, obuna berish (5 soniyada ochilishi), shaxsiy AI limiti,
  * AI o'chirgich, tariflar CRUD, promo CRUD/redeem, ommaviy obuna (CSV), audit jurnali.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer, demoLogin, adminLogin, api, TEST_ADMIN_ID, type TestServer } from './helpers/server.ts';

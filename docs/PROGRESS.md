@@ -40,7 +40,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
 * Admin panelda 44px dan kichik tugmalar bor: u F5 ekranlariga kirmagan.
-* Testlar: `npm test` (har fayl alohida `DATA_DIR`). `npx tsx --test` `DATA_DIR` berilmasa **`data/quizgen.db` ga yozadi**: avval `DATA_DIR` ni bo'sh papkaga qarating.
+* Testlar: `npm test` ham, `npx tsx --test …` ham vaqtinchalik bazada ishlaydi. Bazaga tegadigan yangi test faylining birinchi importi `./helpers/private-db.ts` bo'lsin.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
 * Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.
 * 2 GB swap, haqiqiy domen sertifikati va GitHub Actions hali haqiqiy serverda sinalmagan (DEC-023).

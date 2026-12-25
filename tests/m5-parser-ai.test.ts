@@ -2,6 +2,7 @@
  * M5 — Parser (hisobot, needs_review, docx: qalin/rangli/jadval/avtoraqam, A–F, kirill) va AI
  * (zod, aralashtirish, bo'laklash, fon vazifasi, kvota qaytarish, egalik).
  */
+import './helpers/private-db.ts';
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHemisQuizWithReport, parseHemisQuiz, letterToIndex } from '../shared/parser/hemis-parser.ts';

@@ -1,3 +1,4 @@
+import './helpers/private-db.ts';
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { initDatabase, getDatabase, upsertUser, createOrder, completeOrder, getOrder, PRICING_PLANS } from '../src/lib/db.ts';

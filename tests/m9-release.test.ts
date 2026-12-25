@@ -1,3 +1,4 @@
+import './helpers/private-db.ts';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -205,7 +206,8 @@ Qirg'iziston
   });
 
   test('4. Tizim Zaxirasi va Baza Yaxlitligi (Backup & Integrity Check)', () => {
-    const backupRes = createDatabaseBackup('./data/quizgen.db', './data/backups', 7);
+    // Yo'l DATA_DIR dan: ilgari haqiqiy ./data/backups dagi 7 kundan eski nusxalarni o'chirib yuborardi
+    const backupRes = createDatabaseBackup(undefined, undefined, 7);
     assert.equal(backupRes.success, true);
     assert.equal(backupRes.integrityOk, true);
     assert.ok(backupRes.backupFile);

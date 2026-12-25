@@ -1,6 +1,7 @@
 /**
  * M7 — Eksport (txt/docx/xlsx, paywall 402, qayta import), Flashcards oraliq takrorlash, Editor (Pro) saqlash.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';

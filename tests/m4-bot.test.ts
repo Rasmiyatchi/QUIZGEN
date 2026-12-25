@@ -2,6 +2,7 @@
  * M4 — Telegram bot (grammY): menyu, 5 usulli "Test yaratish" ustasi, /cancel, bazadagi holat, chatda yechish.
  * Telegram tarmog'iga chiqilmaydi: API chaqiruvlari tutib olinadi (transformer), fayl yuklash fetch orqali soxtalashtiriladi.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initDatabase, getDatabase, getQuiz, getAttempt, upsertUser } from '../src/lib/db.ts';

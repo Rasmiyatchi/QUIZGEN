@@ -2,6 +2,7 @@
  * M11 — v5 F0: tuzatilgan xatolar uchun testlar (to'lov, kirish, urinish tartibi, kutubxona maydonlari, muhit).
  * Bot Telegram tarmog'iga chiqmaydi: fetch tutib olinadi.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

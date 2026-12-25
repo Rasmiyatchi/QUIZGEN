@@ -2,6 +2,7 @@
  * M11 — v5 F1: bot navbati, ommaviy xabar, tugmalar, xato matnlari, noaniq javoblar, mehmon rejimi, test ko'rinishi, SEO, va'dalar.
  * Raqamlar TZ_V5 F1 bandlariga mos. Bot Telegram tarmog'iga chiqmaydi: fetch va API chaqiruvlari tutib olinadi.
  */
+import './helpers/private-db.ts';
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
