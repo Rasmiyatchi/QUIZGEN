@@ -16,7 +16,7 @@
  * O'qish qoidalari versiyasi. Shu fayl, docx-extract.ts yoki file-extract.ts dagi o'zgarish natijani o'zgartirsa, OSHIRING:
  * aks holda avval yuklangan fayllar keshdan eski natija bilan chiqaveradi (src/lib/file-cache.ts).
  */
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 export interface HemisQuestion {
   question: string;
@@ -234,13 +234,54 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
 // ---------------------------------------------------------------------------
 // 1-shablon: ++++ / ====
 // ---------------------------------------------------------------------------
+const isMarkedPart = (part: string) => /^[#*+]/.test(part) || /\(\+\)\s*$/.test(part);
+/** "1. … / 2. …": bir nechta raqamlangan fikr */
+const isStatementList = (part: string) => /^1\s*[.)]\s*\D/.test(part) && /\n\s*2\s*[.)]\s*\D/.test(part);
+
+/**
+ * Ikki savol orasida "++++" tushib qolgan bo'lsa, blokni ajratadi. Faqat shubhasiz holatda: bo'laklar teng, har birida bitta belgi bor
+ * va keyingi bo'lak savol kabi tugaydi. Aks holda blok butun qoladi, egasi "bir nechta javob belgilangan" deb ko'radi.
+ */
+function splitGlued(parts: string[]): string[][] {
+  const count = parts.filter(isMarkedPart).length;
+  const size = parts.length / count;
+  if (count < 2 || !Number.isInteger(size) || size < 4) return [parts];
+  const chunks = Array.from({ length: count }, (_, i) => parts.slice(i * size, (i + 1) * size));
+  const clean = chunks.every(([question, ...options], i) =>
+    !isMarkedPart(question) && options.filter(isMarkedPart).length === 1 && (i === 0 || /[?:]$/.test(question)));
+  return clean ? chunks : [parts];
+}
+
+/** Savol bilan uning raqamlangan fikrlari orasiga ortiqcha "====" tushgan bo'lsa, fikrlar savolga qaytariladi. */
+function joinStatements(parts: string[]): string[] {
+  const [question, first, ...rest] = parts;
+  return rest.length >= 2 && isStatementList(first) && !rest.some(isStatementList) ? [`${question}\n${first}`, ...rest] : parts;
+}
+
+const joinLines = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+/**
+ * Savol matni: fayldagi tartib raqami tushib qoladi (yil bo'lishi mumkin bo'lgan son emas), ko'chgan qatorlar birlashadi,
+ * raqamlangan fikrlar esa har biri o'z qatorida qoladi (ekranda ham shunday chiqadi).
+ */
+function questionTitle(raw: string, total: number): string {
+  const number = total >= 1000 ? /^\d{1,4}\s*[.)](?:\s+|(?=[^\d\s]))/ : /^\d{1,3}\s*[.)](?:\s+|(?=[^\d\s]))/;
+  const text = ((isStatementList(raw) ? raw : raw.replace(number, '')).replace(/^\.\s+/, '') || raw).replace(/[ \t]+/g, ' ');
+  const list = isStatementList(text) ? 0 : text.search(/\n\s*1\s*[.)]\s*\D/);
+  if (list < 0) return joinLines(text);
+  const statements = text.slice(list).trim().replace(/\s*\n\s*/g, '\n');
+  return list ? `${joinLines(text.slice(0, list).trim())}\n${statements}` : statements;
+}
+
 function parseSymbolFormat(text: string): { questions: HemisQuestion[]; warnings: string[] } {
-  const blocks = text.split(/\+{4,}/).map((b) => b.trim()).filter(Boolean);
+  const blocks = text
+    .split(/\+{4,}/)
+    .flatMap((b) => splitGlued(b.split(/={4,}/).map((p) => p.trim()).filter(Boolean)))
+    .filter((parts) => parts.length > 0)
+    .map(joinStatements);
   const questions: HemisQuestion[] = [];
   const warnings: string[] = [];
 
-  blocks.forEach((block, bIdx) => {
-    const parts = block.split(/={4,}/).map((p) => p.trim()).filter(Boolean);
+  blocks.forEach((parts, bIdx) => {
     const label = `${bIdx + 1}-savol`;
     if (parts.length < 2) {
       if (parts[0] && parts[0].length > 5) warnings.push(`${label}: ajratuvchi (====) bilan to'liq ajratilmagan`);
@@ -268,11 +309,11 @@ function parseSymbolFormat(text: string): { questions: HemisQuestion[]; warnings
     const multiple = marked.length > 1;
     if (needsReview) warnings.push(`${label}: ${multiple ? `${marked.length} ta variant to'g'ri deb belgilangan` : "to'g'ri javob belgilanmagan (# yoki * yo'q)"} — qo'lda tekshirish kerak`);
     questions.push({
-      question: parts[0].replace(/\s*\n\s*/g, ' '),
+      question: questionTitle(parts[0], blocks.length),
       options,
       correctAnswer: correct,
       needsReview,
-      ...(needsReview ? { reviewReason: multiple ? 'multiple' as const : 'none' as const, sourceText: block.slice(0, MAX_SOURCE_CHARS) } : {}),
+      ...(needsReview ? { reviewReason: multiple ? 'multiple' as const : 'none' as const, sourceText: parts.join('\n====\n').slice(0, MAX_SOURCE_CHARS) } : {}),
     });
   });
   return { questions, warnings };

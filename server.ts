@@ -170,6 +170,7 @@ import { BROADCAST_MAX_LENGTH, startBroadcast, stopBroadcast } from './src/servi
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
+import { MAX_QUESTIONS_CEILING } from './src/lib/plan-defaults.ts';
 import { QuizCreationService } from './src/services/quiz-creation.service.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1035,7 +1036,8 @@ async function startServer() {
     ...publishMeta,
     subject: z.string().trim().max(100).optional(),
     sourceType: z.enum(['hemis', 'gemini', 'manual']).optional(),
-    questions: z.array(draftQuestionSchema).min(1).max(1000),
+    // Son chegarasi yo'q: ortig'ini publish() tarifga qarab kesadi va buni javobda aytadi. So'rov hajmini express.json cheklaydi.
+    questions: z.array(draftQuestionSchema).min(1),
   });
   const quizLimitResponse = (res: express.Response, message?: string) =>
     res.status(402).json({ error: message || "Testlar limiti to'lgan.", code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
@@ -1257,7 +1259,7 @@ async function startServer() {
       options: z.array(z.string().max(1000)).min(2).max(6),
       correctAnswer: z.number().int().min(0).max(5),
       explanation: z.string().max(2000).optional().nullable(),
-    }).refine(q => q.correctAnswer < q.options.length, { message: "correctAnswer variantlar ichida bo'lishi kerak" })).max(1000).optional(),
+    }).refine(q => q.correctAnswer < q.options.length, { message: "correctAnswer variantlar ichida bo'lishi kerak" })).max(MAX_QUESTIONS_CEILING).optional(),
   });
   app.put('/api/quizzes/:id', requireAuth, requireFeature('editor'), validateBody(quizUpdateSchema), (req, res) => {
     try {

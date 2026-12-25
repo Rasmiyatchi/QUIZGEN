@@ -11,7 +11,7 @@ import { escapeHtml } from '../lib/security.ts';
 import {
   getDatabase, getUser, addAuditLog, updatePromoCode, promoCodeById, bulkGrantSubscriptions, listUsers, getUserOverview, listSubscriptions, getAuditLogs, markBotBlocked, type UserSegment,
 } from '../lib/db.ts';
-import { PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
+import { MAX_QUESTIONS_CEILING, PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { usageReport } from '../lib/events.ts';
 import { isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
@@ -27,7 +27,7 @@ const entitlementsPatch = z
     hemis_import: z.boolean(),
     ai_daily_limit: z.number().int().min(0).max(100000),
     max_quizzes: z.number().int().min(1).max(1_000_000),
-    max_questions: z.number().int().min(1).max(5000),
+    max_questions: z.number().int().min(1).max(MAX_QUESTIONS_CEILING),
     editor: z.boolean(),
     flashcards: z.boolean(),
     wrong_only: z.boolean(),

@@ -11,8 +11,10 @@ const require = createRequire(import.meta.url);
 
 export type FileKind = 'pdf' | 'docx' | 'txt';
 
-/** UTF-8, buzilgan bo'lsa Windows-1251 (HEMIS .txt fayllari ko'pincha kirillcha cp1251). */
+/** UTF-8, "Unicode" (UTF-16) yoki, buzilgan bo'lsa, Windows-1251 (HEMIS .txt fayllari ko'pincha kirillcha cp1251). */
 export function decodeText(buf: Buffer): string {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
   let t = buf.toString('utf8');
   if (t.charCodeAt(0) === 0xfeff) t = t.slice(1);
   const bad = (t.match(/�/g) || []).length;

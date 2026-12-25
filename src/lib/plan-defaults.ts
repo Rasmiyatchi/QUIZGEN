@@ -7,6 +7,9 @@
  * Hech qanday import yo'q (migratsiyalar bilan aylanma bog'liqlik bo'lmasligi uchun).
  */
 
+/** Admin tarifga bera oladigan eng katta "bitta testdagi savollar" soni. So'rov tekshiruvlari ham shu songa tayanadi, tarif chegarasini esa publish() qo'yadi. */
+export const MAX_QUESTIONS_CEILING = 5000;
+
 export type PlanId = 'free' | 'start' | 'pro' | 'master';
 export type PaidPlanId = Exclude<PlanId, 'free'>;
 

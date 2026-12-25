@@ -33,6 +33,11 @@ export function uploadProblem(e: unknown, maxMb: number): UploadProblem {
   if (!(e instanceof ApiError)) return { text: UNREADABLE, action: 'pick' };
   if (e.status === 413) return { text: maxMb ? tooBig(maxMb) : e.message, action: 'pick' };
   if (e.status === 402) return { text: e.message, action: 'plans' };
+  if (e.code === 'VALIDATION') {
+    // "questions.241.options.2": fayldagi bitta savol sig'magan, qolganlari joyida
+    const at = /^questions\.(\d+)/.exec(e.data?.details?.[0]?.field || '')?.[1];
+    if (at) return { text: `${Number(at) + 1}-savol yoki uning varianti juda uzun. Fayldagi shu joyda ajratuvchi tushib qolmaganini tekshiring.`, action: 'pick' };
+  }
   if (e.status === 429) return { text: "Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring.", action: 'retry' };
   if (e.status === 0 || e.status === 422) return { text: e.message, action: 'retry' };
   // HEMIS yozuvi topilmadi, AI ham yordam bera olmadi (kalit yo'q, o'chiq, budjet tugagan, javob bermadi)
@@ -55,6 +60,7 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void, onDraft?: (d
     if (running.current) return;
     setFile(next);
     setProblem(null);
+    if (/\.doc$/i.test(next.name)) return setProblem({ text: "Bu Word'ning eski formati (.doc). Faylni Word'da .docx qilib saqlang va qayta yuklang.", action: 'pick' });
     if (!FILE_TYPES.split(',').some((ext) => next.name.toLowerCase().endsWith(ext))) return setProblem({ text: 'Bu turdagi fayl ochilmaydi. Word (.docx), PDF yoki matn (.txt) fayl yuklang.', action: 'pick' });
     if (maxMb && next.size > maxMb * 1024 * 1024) return setProblem({ text: tooBig(maxMb), action: 'pick' });
     running.current = true;

@@ -301,7 +301,12 @@ export function setReviewAnswer(quizId: string, questionId: string, correctAnswe
   return 'ok';
 }
 
+/** Test va savollari bitta tranzaksiyada: chala test qolmaydi, mingta savol ham serverni to'xtatib turmaydi (har qatorga alohida commit sekin). */
 export function createQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
+  return inTransaction(() => writeQuiz(quiz, questions));
+}
+
+function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
   const quizId = quiz.id || generateId();
   const now = new Date().toISOString();
   const slug = quiz.slug || generateSlug(quiz.title, quizId);

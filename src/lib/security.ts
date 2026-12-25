@@ -79,6 +79,8 @@ export function checkFileMagicBytes(buffer: Buffer, extension: string): boolean 
       if (buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF) {
         return true; // UTF-8 BOM
       }
+      // UTF-16 BOM: Notepad va Word'da "Unicode" qilib saqlangan matn
+      if ((buffer[0] === 0xFF && buffer[1] === 0xFE) || (buffer[0] === 0xFE && buffer[1] === 0xFF)) return true;
       // Birinchi 100 baytni tekshiramiz — control character bo'lmasin
       const sample = buffer.slice(0, Math.min(100, buffer.length));
       for (const byte of sample) {

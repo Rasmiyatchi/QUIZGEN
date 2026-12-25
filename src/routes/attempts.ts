@@ -17,6 +17,7 @@ import { validateBody } from '../lib/validate.ts';
 import { canViewQuiz, isAdminActor } from '../lib/access.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { requireFeature, inTransaction } from '../lib/entitlements.ts';
+import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { openMistakes, resolveMistakes, listOpenMistakes, MISTAKES_PER_SESSION, type MistakeKey } from '../lib/mistakes.ts';
 import { buildOrder, publicQuestion, resolveOrder, type QuestionOrder } from '../lib/question-order.ts';
 import {
@@ -127,17 +128,17 @@ const createSchema = z.object({
 }).refine((b) => b.scope === 'mistakes' || b.quizId, { message: 'Test tanlanmagan.', path: ['quizId'] });
 
 const answersSchema = z.object({
-  answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(2000),
+  answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(MAX_QUESTIONS_CEILING),
   timeSpentSeconds: z.number().int().min(0).max(86400).optional(),
 });
 
 const answerSchema = z.object({
-  questionIndex: z.number().int().min(0).max(1999),
+  questionIndex: z.number().int().min(0).max(MAX_QUESTIONS_CEILING - 1),
   chosenOption: z.number().int().min(0).max(9),
 });
 
 const finishSchema = z.object({
-  answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(2000).optional(),
+  answersGiven: z.array(z.number().int().min(-1).max(9).nullable()).max(MAX_QUESTIONS_CEILING).optional(),
   timeSpentSeconds: z.number().int().min(0).max(86400).optional(),
 });
 
