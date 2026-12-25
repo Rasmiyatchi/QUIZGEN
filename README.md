@@ -100,6 +100,8 @@ cp .env.example .env
 ```bash
 npm run dev
 ```
+
+Mini App'ni Telegram'siz ko'rish: `http://localhost:3000/?tma=mock`. Qo'shimcha: `&tmaTheme=dark`, `&tmaVersion=7.0`, `&tmaStart=quiz_<id>`. O'chirish: `?tma=off`. Faqat dev'da ishlaydi.
 Brauzerda oching: `http://localhost:3000`
 
 ### 5. Ishlab chiqarish (Production Build & Run)
@@ -133,7 +135,7 @@ docker compose logs -f
 npm test                      # hamma fayllar, har biri alohida vaqtinchalik bazada (dev bazasiga tegmaydi)
 npm test -- tests/m3-payments.test.ts
 npm run lint                  # tsc --noEmit (testlar ham tekshiriladi)
-npm run build && npm run e2e  # brauzerda to'liq oqim, 3 ekran o'lchamida (Chrome kerak, baza vaqtinchalik)
+npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida va Mini App (Chrome kerak, baza vaqtinchalik)
 ```
 
 | Fayl | Nimani tekshiradi |
@@ -151,7 +153,9 @@ npm run build && npm run e2e  # brauzerda to'liq oqim, 3 ekran o'lchamida (Chrom
 | `m13-deploy` | tungi zaxira (tiklash bilan), kanalga yuborish, server kodi tashqariga chiqmasligi, `deploy/` sozlamalari |
 | `m14-design` | eski uslub va emoji qaytmasligi, sahifalar alohida yuklanishi, `/ui` productionga kirmasligi, bundle hisobi |
 | `m15-screens` | chipta raqami, xatolar daftari, kabinet, kutubxona filtrlari, tarif limitlari, muharrir savollarni yo'qotmasligi |
+| `m16-tma` | startapp havolalari, Telegram mavzusi, tugmalar va hook'larning tozalanishi, natija bo'limlari, ulashish, `?tma=mock` productionga kirmasligi |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar (390, 768, 1440 px) |
+| `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif va Click, eskirgan `initData`, mavzu, eski Telegram |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |
