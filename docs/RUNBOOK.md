@@ -42,7 +42,7 @@ Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Yuqoridagila
 
 **Kartaga o'tkazish.** `.env` da `MANUAL_PAYMENT_CARD_NUMBER`, `MANUAL_PAYMENT_CARD_HOLDER`, `MANUAL_PAYMENT_BANK`. Raqam bo'sh bo'lsa, usul ko'rinmaydi. Chek `ADMIN_TELEGRAM_IDS` dagi odamlarga bot orqali keladi, tasdiqlansa tarif ochiladi.
 
-**Telegram Stars.** Standart holatda o'chiq. Yoqish: `.env` da `STARS_ENABLED=true`, qayta yoqish, keyin admin panel, Tariflar, "Stars narxi". Narxi bo'sh tarifda tugma ko'rinmaydi. Pulni qaytarish: botga admin hisobidan `/refund BUYURTMA_RAQAMI`, tarif ham yopiladi. Foydalanuvchining `/paysupport` xabarlari `ADMIN_TELEGRAM_IDS` dagi odamlarga keladi.
+**Telegram Stars.** Standart holatda o'chiq. Yoqish: `.env` da `STARS_ENABLED=true`, qayta yoqish, keyin admin panel, "Tariflar & AI", "Narx (Telegram Stars)". Narxi bo'sh tarifda tugma ko'rinmaydi. Pulni qaytarish: botga admin hisobidan `/refund BUYURTMA_RAQAMI`, tarif ham yopiladi. Foydalanuvchining `/paysupport` xabarlari `ADMIN_TELEGRAM_IDS` dagi odamlarga keladi.
 
 ### GitHub'ni ulash
 

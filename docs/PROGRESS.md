@@ -44,7 +44,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Muharrirdagi eksport faylni brauzer yuklab olishi bilan beradi, Telegram ichidagi oynada bu ishlamasligi mumkin. `downloadFile` (8.0+) uchun faylning vaqtinchalik ochiq havolasi kerak bo'ladi (F6 matnida yo'q, qilinmadi).
 * Mini App'da kulrang yozuvlar Telegram mavzusining o'z rangida (dizayn tokenlari shunday). iOS yorug' mavzusida ularning kontrasti 3,3:1, saytdagi 4,5:1 dan past.
 * Bot oddiy savolni hech kimga uzatmaydi, faqat `/paysupport` xabari adminlarga boradi. "Aloqa" sahifasi esa savollar uchun ham botni ko'rsatadi. Egasi manzil berishi kerak.
-* Telegram bot va Mini App ichida raqamli xizmatni faqat Stars bilan sotishga ruxsat beradi. Karta raqami kiritilsa, karta usuli u yerda ham chiqadi, qaror egasida (DEC-029).
+* Telegram bot va Mini App ichida raqamli xizmatni faqat Stars bilan sotishga ruxsat beradi. Karta u yerda ham qoldi, egasining qarori (DEC-029).
 * Server yonayotganda Telegram javob bermasa, bot qayta urinadi, lekin har safar uzoqroq kutadi va logga yozmaydi (grammY'ning o'z tartibi). Logda "Telegram bot: polling rejimi" yoki "webhook rejimi" chiqmasa, serverni qayta yoqing.
 * AI kunlik limiti UTC kuni bilan yangilanadi: Toshkentda 05:00 da.
 * Admin panelda 44px dan kichik tugmalar bor: u F5 ekranlariga kirmagan.
