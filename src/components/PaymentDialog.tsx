@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useApi } from '../lib/api';
 import { som, type PlanInfo } from '../lib/plans';
 import { cn } from '../lib/utils';
-import { isTma, openUrl } from '../tma/sdk';
+import { isTma, openUrl, payInvoice, supports } from '../tma/sdk';
 import { useToast } from './Toast';
 import { Button, buttonClass } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -13,30 +13,37 @@ export interface PaymentConfig {
   click: boolean;
   payme: boolean;
   manual: boolean;
+  /** Telegram Stars: tarif narxi, faqat yoqilgan va narxi qo'yilgan bo'lsa */
+  stars?: Record<string, number> | null;
   demoEnabled: boolean;
   manualConfig: { cardNumber: string; cardHolder: string; bankName: string } | null;
 }
 
-type Method = 'click' | 'payme' | 'manual' | 'demo';
+type Method = 'stars' | 'click' | 'payme' | 'manual' | 'demo';
 const METHODS: [Method, string, string][] = [
+  ['stars', 'Telegram Stars', "To'lov shu yerning o'zida, ilovadan chiqmaysiz"],
   ['click', 'Click', 'Click ilovasi, Uzcard yoki Humo kartasi'],
   ['payme', 'Payme', 'Payme ilovasi orqali'],
   ['manual', "Karta raqamiga o'tkazish", "Pulni o'tkazib, chek rasmini yuklaysiz"],
   ['demo', "Sinov to'lovi", 'Pul yechilmaydi, faqat ishlab chiqish muhitida'],
 ];
 
-/** Serverda sozlangan to'lov usullari */
-export const paymentMethods = (config: PaymentConfig | null) => METHODS.filter(([m]) => config && (m === 'demo' ? config.demoEnabled : config[m]));
+/** Serverda sozlangan to'lov usullari. Stars oynasini faqat Telegram'ning o'zi ochadi, saytda ko'rinmaydi. */
+export const paymentMethods = (config: PaymentConfig | null, planId?: string) => METHODS.filter(([m]) => {
+  if (!config) return false;
+  if (m === 'stars') return Boolean(config.stars && (!planId || config.stars[planId]) && supports('6.1'));
+  return m === 'demo' ? config.demoEnabled : config[m];
+});
 
 /**
  * To'lov oynasi. Buyurtma "To'lash" bosilganda ochiladi. Tarifni server yoqadi:
  * Click va Payme'da to'lov tizimi xabari bilan, kartada administrator chekni tasdiqlagach.
  */
-export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void; /** Mini App: to'lov sahifasi brauzerda ochildi */ onOpened: (orderId: string) => void }) {
+export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void; /** Tasdiq to'lov tizimidan kelishi kutiladi. browser: Mini App'da to'lov sahifasi brauzerda ochildi */ onOpened: (orderId: string, browser: boolean) => void }) {
   const api = useApi();
   const toast = useToast();
   const { refreshSubscription } = useAuth();
-  const methods = paymentMethods(config);
+  const methods = paymentMethods(config, plan.id);
   const [method, setMethod] = useState<Method | undefined>(methods[0]?.[0]);
   const [proof, setProof] = useState<File | null>(null);
   const [error, setError] = useState('');
@@ -71,10 +78,16 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
         await api('POST', '/api/subscriptions/pay-demo', { orderId: id });
         await refreshSubscription();
         setDone('paid');
+      } else if (method === 'stars') {
+        const d = await api('POST', '/api/payments/checkout/stars', { orderId: id });
+        const status = await payInvoice(d.redirectUrl);
+        // Tarifni oyna javobi emas, Telegram'ning serverga yuborgan xabari ochadi
+        if (status === 'paid' || status === 'pending') return onOpened(id, false);
+        if (status !== 'cancelled') setError("To'lov o'tmadi, Stars yechilmadi. Qayta urinib ko'ring.");
       } else {
         const d = await api('POST', `/api/payments/checkout/${method}`, { orderId: id });
         // Click va Payme Telegram oynasi ichida ishlamaydi: tashqi brauzerda to'lanadi, ilova ochiq qoladi
-        if (isTma()) { openUrl(d.redirectUrl); return onOpened(id); }
+        if (isTma()) { openUrl(d.redirectUrl); return onOpened(id, true); }
         window.location.href = d.redirectUrl;
         return; // sahifa almashguncha tugma band turadi
       }
@@ -104,7 +117,7 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
         {method && <Button size="sm" loading={busy} onClick={pay}>{method === 'manual' ? 'Chekni yuborish' : "To'lash"}</Button>}
       </>}
     >
-      <p className="font-mono text-[26px] font-bold text-ink [word-spacing:-0.28em]">{som(plan.price)}</p>
+      <p className="font-mono text-[26px] font-bold text-ink [word-spacing:-0.28em]">{method === 'stars' ? `${config.stars![plan.id]} Stars` : som(plan.price)}</p>
       {!method ? <p className="mt-3">Saytda to'lov hozircha yoqilmagan. Keyinroq qayta kirib ko'ring.</p> : (
         <fieldset className="mt-4 flex flex-col gap-2.5" disabled={busy}>
           <legend className="mb-2 font-semibold text-ink">To'lov usuli</legend>

@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
-import { GOOD, rowAction, ticketNo, type Dashboard, type Row } from '../lib/dashboard';
+import { GOOD, rowAction, ticketNo, untilExam, type Dashboard, type Exam, type Row } from '../lib/dashboard';
 import { cn } from '../lib/utils';
+import { CalendarCard } from '../components/ExamCalendar';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
 import PageLoading from '../components/PageLoading';
@@ -17,7 +18,7 @@ import { TicketStub } from '../components/ui/TicketStub';
 /** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
 const SHOWN = 8;
 
-/** / — kirgan foydalanuvchining kabineti. Sessiya taqvimi F8 da qo'shiladi. */
+/** / — kirgan foydalanuvchining kabineti */
 export default function Home() {
   const api = useApi();
   const { user, subscription } = useAuth();
@@ -31,11 +32,8 @@ export default function Home() {
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
-  const fresh = data?.quizCount === 0 && !data.active && data.mistakes === 0;
-  const plan = data && [
-    data.mistakes > 0 && `${data.mistakes} ta xato takrorlashni kutyapti.`,
-    data.streak > 1 && `${data.streak} kundan beri har kuni yechyapsiz.`,
-  ].filter(Boolean).join(' ');
+  const fresh = data?.quizCount === 0 && !data.active && data.mistakes === 0 && !data.exams.length;
+  const exam = data?.exams[0];
 
   return (
     <div className="flex bg-pen/20">
@@ -45,10 +43,10 @@ export default function Home() {
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4.5">
             <div className="min-w-0">
               <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">
-                {fresh ? <>Birinchi testingizni <Marked>yuklang</Marked></> : <>Bugun nimani <Marked>yechamiz?</Marked></>}
+                {fresh ? <>Birinchi testingizni <Marked>yuklang</Marked></> : exam ? <Until days={exam.days} first={data!.exams.length > 1} /> : <>Bugun nimani <Marked>yechamiz?</Marked></>}
               </h1>
               <p className="mt-3 text-lg text-ink-2">
-                {fresh ? "Fayl o'zi testga aylanadi. Javobi noaniq savollarni alohida ko'rsatamiz." : plan || 'Testingizni tanlang yoki yangi fayl yuklang.'}
+                {fresh ? "Fayl o'zi testga aylanadi. Javobi noaniq savollarni alohida ko'rsatamiz." : <Plan mistakes={data?.mistakes ?? 0} exam={exam} />}
               </p>
             </div>
             {data && !fresh && <Button onClick={() => drop.current?.pick()}><Upload className="size-5" strokeWidth={2.4} aria-hidden="true" />Fayl yuklash</Button>}
@@ -90,8 +88,9 @@ export default function Home() {
                   <FormatGuide />
                 </div>
               </div>
-              <div className="w-full min-w-0 xl:w-auto xl:flex-[1_1_320px]">
-                <Mistakes total={data.mistakes} rows={data.quizzes} locked={!subscription?.is_active && user?.role === 'student'} />
+              <div className="flex w-full min-w-0 flex-col gap-6 xl:w-auto xl:flex-[1_1_320px]">
+                <CalendarCard exams={data.exams} today={data.today} solved={data.solvedDays} streak={data.streak} quizzes={data.quizzes} onChange={(exams) => setData((d) => d && { ...d, exams })} />
+                <Mistakes total={data.mistakes} rows={data.quizzes} exam={exam} locked={!subscription?.is_active && user?.role === 'student'} />
               </div>
             </div>
           )}
@@ -99,6 +98,18 @@ export default function Home() {
       </div>
     </div>
   );
+}
+
+function Until({ days, first }: { days: number; first: boolean }) {
+  const [label, value] = untilExam(days);
+  return <>{first && days > 1 ? `Birinchi ${label}` : label[0].toUpperCase() + label.slice(1)} <Marked>{value}</Marked></>;
+}
+
+/** Bugunga reja: ochiq xatolar va eng yaqin imtihonga bog'langan test */
+function Plan({ mistakes, exam }: { mistakes: number; exam?: Exam }) {
+  const full = exam?.quizId && <Link to={`/quiz/${exam.quizId}?mode=exam`} className="font-semibold text-link underline underline-offset-3">bitta to'liq imtihon</Link>;
+  if (full) return <span className="break-words">Bugunga reja: {mistakes > 0 && `${mistakes} ta xato va `}«{exam.title}» fanidan {full}.</span>;
+  return <>{mistakes > 0 ? `${mistakes} ta xato takrorlashni kutyapti.` : 'Testingizni tanlang yoki yangi fayl yuklang.'}</>;
 }
 
 function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
@@ -151,7 +162,7 @@ function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
   );
 }
 
-function Mistakes({ total, rows, locked }: { total: number; rows: Row[]; locked: boolean }) {
+function Mistakes({ total, rows, exam, locked }: { total: number; rows: Row[]; exam?: Exam; locked: boolean }) {
   if (!total) {
     return (
       <section className="rounded-card border border-line bg-paper p-6">
@@ -162,6 +173,7 @@ function Mistakes({ total, rows, locked }: { total: number; rows: Row[]; locked:
     );
   }
   const top = rows.reduce<Row | null>((best, r) => (r.mistakes > (best?.mistakes ?? 0) ? r : best), null);
+  const urgent = top && top.id === exam?.quizId ? ', imtihoni ham yaqin' : '';
   return (
     <section className="rounded-card bg-red-soft p-6">
       <div className="flex items-center justify-between gap-4">
@@ -169,7 +181,7 @@ function Mistakes({ total, rows, locked }: { total: number; rows: Row[]; locked:
         <span className="font-mono text-[34px] leading-none font-bold text-red">{total}</span>
       </div>
       <p className="mt-2.5 mb-4 break-words text-ink-2">
-        {top && top.mistakes < total ? `${top.mistakes} tasi «${top.title}» testidan. Shundan boshlaganingiz ma'qul.` : top && rows.length > 1 ? `Hammasi «${top.title}» testidan.` : "To'g'ri topgan savolingiz bu ro'yxatdan chiqadi."}
+        {top && top.mistakes < total ? `${top.mistakes} tasi «${top.title}» testidan${urgent}. Shundan boshlaganingiz ma'qul.` : top && rows.length > 1 ? `Hammasi «${top.title}» testidan.` : "To'g'ri topgan savolingiz bu ro'yxatdan chiqadi."}
       </p>
       <Button to="/mistakes" variant="outline" className="min-h-12 w-full rounded-xl border-red text-red hover:border-red hover:bg-red-soft">Xatolarni yechish</Button>
       {locked && <p className="mt-3 text-[15px] text-ink-2">Xatolarni alohida yechish pullik tarifda ochiladi.</p>}

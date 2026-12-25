@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BookOpen, History, Home, Plus, User } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Home, Plus, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
@@ -8,7 +8,7 @@ import { isTma } from '../tma/sdk';
 import { FOCUS_PAGES } from './Navbar';
 
 /** Mini App: pastda Telegram tugmasi turadigan sahifalar. Ikkita panel ustma-ust chiqmaydi, orqaga BackButton bor. */
-const MAIN_BUTTON_PAGES = /^\/(result|pricing|create)(\/|$)/;
+const MAIN_BUTTON_PAGES = /^\/(result|pricing|create|room)(\/|$)/;
 
 /** Telefonda va Mini App'da pastki menyu. O'rtadagi sariq tugma: yangi test. */
 export default function BottomNav() {
@@ -51,7 +51,7 @@ export default function BottomNav() {
           >
             <Plus className="size-6" strokeWidth={2.6} aria-hidden="true" />
           </Link>
-          {item('/history', t('nav.history'), History)}
+          {item('/rooms', t('nav.rooms'), ChartNoAxesColumn)}
           {item('/profile', t('nav.profile'), User)}
         </div>
       </nav>

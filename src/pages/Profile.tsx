@@ -9,11 +9,12 @@ import { cn } from '../lib/utils';
 import { isTma } from '../tma/sdk';
 import { PLAN_NAMES } from '../components/Navbar';
 import PageLoading from '../components/PageLoading';
+import { ReminderDialog, useReminder } from '../components/Reminder';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 
 interface Stats { total_attempts: number; total_quizzes_created: number; avg_percentage: number; best_score: number; streak_days: number; xp: number; rank_title: string; next_level_xp: number }
-interface Order { id: string; plan: string; amount: number; status: string; created_at: string }
+interface Order { id: string; plan: string; amount: number; payment_method?: string; stars_amount?: number | null; status: string; created_at: string }
 
 const ORDER_STATUS: Record<string, [string, string]> = {
   completed: ["to'langan", 'text-green'],
@@ -29,6 +30,8 @@ export default function Profile() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
+  const { reminder, save } = useReminder();
+  const [timing, setTiming] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -95,13 +98,27 @@ export default function Profile() {
             </dl>
           </section>
         )}
+        {reminder && (
+          <section aria-labelledby="eslatma" className="mt-10 border-b border-line pb-4">
+            <h2 id="eslatma" className="text-2xl font-extrabold tracking-[-0.015em]">Kunlik eslatma</h2>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t-[1.5px] border-ink pt-4">
+              <p className="flex-[1_1_300px] text-ink-2">
+                {reminder.enabled
+                  ? <>Bot har kuni <b className="font-mono text-ink">{reminder.time}</b> da takrorlanadigan xatolaringizni yuboradi. Xato qolmasa, xabar kelmaydi.</>
+                  : "O'chiq. Yoqsangiz, bot har kuni tanlagan vaqtingizda takrorlanadigan xatolaringizni yuboradi."}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => setTiming(true)}>{reminder.enabled ? "O'zgartirish" : 'Yoqish'}</Button>
+            </div>
+            {timing && <ReminderDialog reminder={reminder} save={save} onClose={() => setTiming(false)} />}
+          </section>
+        )}
         {orders.length > 0 && (
           <section aria-labelledby="tolovlarim" className="mt-10">
             <h2 id="tolovlarim" className="text-2xl font-extrabold tracking-[-0.015em]">To'lovlarim</h2>
             <ul className="mt-3 border-t-[1.5px] border-ink">
               {orders.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 border-b border-line py-3.5">
-                  <span className="flex-[1_1_220px]"><b>{PLAN_NAMES[o.plan] || o.plan}</b>, {som(o.amount)}</span>
+                  <span className="flex-[1_1_220px]"><b>{PLAN_NAMES[o.plan] || o.plan}</b>, {o.payment_method === 'stars' ? `${o.stars_amount} Stars` : som(o.amount)}</span>
                   <span className={cn('font-semibold', ORDER_STATUS[o.status][1])}>{ORDER_STATUS[o.status][0]}</span>
                   <span className="w-full text-[15px] text-ink-3">{dayText(o.created_at)}, buyurtma raqami <span className="font-mono break-all select-all">{o.id}</span></span>
                 </li>

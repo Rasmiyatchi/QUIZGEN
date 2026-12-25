@@ -50,6 +50,8 @@ export default function Quiz() {
   const [params] = useSearchParams();
   const urlMode = params.get('mode');
   const urlAttempt = params.get('attemptId');
+  /** Kunlik eslatma havolasi: /mistakes?n=10 */
+  const limit = Number(params.get('n')) || undefined;
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
@@ -111,7 +113,7 @@ export default function Quiz() {
   }, [run, touch]);
   useEffect(() => { if (resumeFinish) { setResumeFinish(false); finishNow(); } }, [resumeFinish]);
 
-  const create = useCallback((options: StartOptions) => api('POST', '/api/attempts', quizId ? { quizId, ...options } : { scope: 'mistakes', mode: 'retry_wrong' }), [api, quizId]);
+  const create = useCallback((options: StartOptions) => api('POST', '/api/attempts', quizId ? { quizId, ...options } : { scope: 'mistakes', mode: 'retry_wrong', limit }), [api, quizId, limit]);
 
   const load = useCallback(async (alive: () => boolean) => {
     setError(null);

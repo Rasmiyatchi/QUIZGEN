@@ -8,6 +8,8 @@ import { isTma } from '../tma/sdk';
 import { shareInTelegram } from '../tma/share';
 import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
+import { ReminderNote } from '../components/Reminder';
+import { RoomPlace, type Place } from '../components/RoomPlace';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -39,7 +41,7 @@ export default function Result() {
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
-  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz } | null>(null);
+  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz; /** Shu testning guruh xonasidagi o'rin */ room?: (Place & { id: string }) | null } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -69,7 +71,7 @@ export default function Result() {
   }
   if (!data) return <PageLoading />;
 
-  const { attempt, quiz } = data;
+  const { attempt, quiz, room } = data;
   const mixed = attempt.scope === 'mistakes';
   const rows = quiz.questions.map((q, i) => ({ q, n: i + 1, mine: attempt.answers_given[i] ?? -1 }));
   const wrong = rows.filter((r) => r.mine !== r.q.correctAnswer);
@@ -139,6 +141,7 @@ export default function Result() {
         verdict={verdict(attempt.percentage)} wrong={wrong.length} mixed={mixed} starting={starting}
         sections={mixed || attempt.mode === 'retry_wrong' ? [] : sectionsOf(rows.map((r) => ({ position: r.q.position, right: r.mine === r.q.correctAnswer })))}
         again={again} onAgain={() => navigate(again)} onRepeat={retryWrong} onShare={share}
+        room={room}
         links={{ flashcards: mixed ? undefined : `/flashcards/${attempt.quiz_id}`, ranking: shared ? `/q/${quiz.slug}` : undefined }}
       >
         {list}
@@ -157,6 +160,7 @@ export default function Result() {
           />
           <h1 className="mt-3.5 text-[34px] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance">{verdict(attempt.percentage)}</h1>
           <p className="mt-2 text-ink-2">{attempt.percentage} foiz, {duration(attempt.time_spent_seconds || 0)}</p>
+          {room && <div className="mt-5"><RoomPlace room={room} percent={attempt.percentage} /></div>}
           <div className="mt-6.5 flex flex-wrap gap-3 print:hidden">
             <Button to={again}>{mixed ? 'Qolgan xatolarni yechish' : 'Qaytadan yechish'}</Button>
             {!mixed && wrong.length > 0 && <Button variant="outline" loading={starting} onClick={retryWrong}>Xatolarni yechish</Button>}
@@ -168,6 +172,7 @@ export default function Result() {
             <button type="button" onClick={share} className={quiet}><Send className="size-5" aria-hidden="true" />Ulashish</button>
             <button type="button" onClick={() => window.print()} className={quiet}><Printer className="size-5" aria-hidden="true" />Chop etish</button>
           </div>
+          <ReminderNote className="mt-5" />
         </section>
 
         {list}

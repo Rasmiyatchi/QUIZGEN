@@ -18,6 +18,7 @@ export interface BottomButton extends NativeButton {
   showProgress(leaveActive?: boolean): unknown;
   hideProgress(): unknown;
 }
+export type InvoiceStatus = 'paid' | 'cancelled' | 'failed' | 'pending';
 type Hex = `#${string}`;
 type ThemeColor = 'bg_color' | 'secondary_bg_color' | Hex;
 
@@ -52,6 +53,8 @@ export interface WebApp {
   openLink(url: string): void;
   openTelegramLink(url: string): void;
   shareMessage(id: string, done?: (sent: boolean) => void): void;
+  openInvoice(url: string, done?: (status: InvoiceStatus) => void): void;
+  requestWriteAccess(done?: (granted: boolean) => void): void;
 }
 declare global {
   interface Window { Telegram?: { WebApp?: WebApp } }
@@ -154,4 +157,20 @@ export function closeApp() {
 export function sharePrepared(id: string): boolean {
   if (!supports('8.0')) return false;
   try { webApp()!.shareMessage(id); return true; } catch { return false; }
+}
+
+/** Bot shaxsiy xabar yubora olishi uchun ruxsat oynasi. false: odam rad etdi yoki bu Telegram uni bilmaydi. */
+export function askWriteAccess(): Promise<boolean> {
+  return new Promise((done) => {
+    if (!supports('6.9')) return done(false);
+    try { webApp()!.requestWriteAccess((granted) => done(Boolean(granted))); } catch { done(false); }
+  });
+}
+
+/** Stars bilan to'lov oynasi. null: bu Telegram uni bilmaydi yoki ocha olmadi. */
+export function payInvoice(url: string): Promise<InvoiceStatus | null> {
+  return new Promise((done) => {
+    if (!supports('6.1')) return done(null);
+    try { webApp()!.openInvoice(url, done); } catch { done(null); }
+  });
 }

@@ -10,6 +10,8 @@ interface PlanRow {
   name: string;
   subtitle: string;
   priceSom: number;
+  /** null: Stars bilan sotilmaydi */
+  starsPrice: number | null;
   durationDays: number;
   isActive: boolean;
   features: string[];
@@ -59,6 +61,7 @@ export default function PlansPanel({ authFetch, notify }: Props) {
       const body: any = { name: p.name, entitlements: p.entitlements };
       if (p.id !== 'free') {
         body.priceSom = p.priceSom;
+        body.starsPrice = p.starsPrice;
         body.durationDays = p.durationDays;
         body.isActive = p.isActive;
       }
@@ -159,6 +162,13 @@ export default function PlansPanel({ authFetch, notify }: Props) {
                 <input type="number" min={1} disabled={p.id === 'free'} className={input} value={p.durationDays}
                   onChange={(e) => patch(p.id, { durationDays: Number(e.target.value) })} />
               </label>
+              {p.id !== 'free' && (
+                <label className="col-span-2 text-xs text-ink-3 font-bold">
+                  Narx (Telegram Stars), bo'sh qolsa Stars bilan sotilmaydi
+                  <input type="number" min={1} className={input} value={p.starsPrice ?? ''}
+                    onChange={(e) => patch(p.id, { starsPrice: e.target.value ? Number(e.target.value) : null })} />
+                </label>
+              )}
               <label className="text-xs text-ink-3 font-bold">
                 AI / kun
                 <input type="number" min={0} className={input} value={p.entitlements.ai_daily_limit}

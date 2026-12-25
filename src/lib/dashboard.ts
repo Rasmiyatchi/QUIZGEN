@@ -1,15 +1,26 @@
 /** Kabinet ma'lumoti: saytdagi (pages/Home) va Mini App'dagi (tma/AppHome) bosh sahifa uchun umumiy */
-export interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; mistakes: number }
+export interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; mistakes: number; /** Guruh xonasi ochilgan */ hasRoom?: boolean }
+/** Sessiya taqvimidagi imtihon. days: Toshkent bo'yicha necha kun qoldi, 0 — bugun */
+export interface Exam { id: string; title: string; quizId: string | null; date: string; days: number }
 /** GET /api/me/dashboard */
 export interface Dashboard {
   active: { attemptId: string; quizId: string | null; title: string; ticket: number | null; done: number; total: number; next: number } | null;
   quizzes: Row[];
   quizCount: number;
   streak: number;
+  /** Toshkent bo'yicha bugun, "2026-12-25" */
+  today: string;
+  /** Shu haftada test yechilgan kunlar */
+  solvedDays: string[];
+  /** Yaqinidan boshlab */
+  exams: Exam[];
   mistakes: number;
   /** Takrorlash vaqti kelgan kartochkalar va ular eng ko'p to'plangan test */
   cards: { due: number; quizId: string | null };
 }
+
+/** Sarlavhadagi so'z: "Imtihongacha 12 kun", "Imtihon ertaga" */
+export const untilExam = (days: number): [string, string] => (days > 1 ? ['imtihongacha', `${days} kun`] : ['imtihon', days ? 'ertaga' : 'bugun']);
 
 export const ticketNo = (n: number | null) => (n ? String(n).padStart(2, '0') : '—');
 /** Natija rangi: 70 foizdan boshlab "yaxshi" */

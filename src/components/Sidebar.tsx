@@ -4,7 +4,7 @@ import { cn } from '../lib/utils';
 import Logo from './Logo';
 import { PLAN_NAMES } from './Navbar';
 
-const TABS: [string, string][] = [['/', 'Daftarim'], ['/library', 'Kutubxona'], ['/history', 'Tarix'], ['/pricing', 'Tariflar']];
+const TABS: [string, string][] = [['/', 'Daftarim'], ['/library', 'Kutubxona'], ['/rooms', 'Guruhlar'], ['/pricing', 'Tariflar']];
 
 /** Kabinetning chap tomoni: daftar xatcho'plari. Kichik ekranda o'rnini yuqori va pastki menyu bosadi. */
 export default function Sidebar() {

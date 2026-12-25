@@ -21,6 +21,8 @@ const Result = lazyPage(() => import('./pages/Result'));
 const History = lazyPage(() => import('./pages/History'));
 const Editor = lazyPage(() => import('./pages/Editor'));
 const Flashcards = lazyPage(() => import('./pages/Flashcards'));
+const Room = lazyPage(() => import('./pages/Room'));
+const Rooms = lazyPage(() => import('./pages/Rooms'));
 const Pricing = lazyPage(() => import('./pages/Pricing'));
 const Admin = lazyPage(() => import('./pages/Admin'));
 const Library = lazyPage(() => import('./pages/Library'));
@@ -86,6 +88,8 @@ function Pages() {
         <Route path="/flashcards/:quizId" element={<ProtectedRoute><Flashcards /></ProtectedRoute>} />
         <Route path="/result/:resultId" element={<ProtectedRoute><Result /></ProtectedRoute>} />
         <Route path="/history" element={<ProtectedRoute><History /></ProtectedRoute>} />
+        <Route path="/rooms" element={<ProtectedRoute><Rooms /></ProtectedRoute>} />
+        <Route path="/room/:roomId" element={<ProtectedRoute><Room /></ProtectedRoute>} />
         <Route path="/library" element={<Library />} />
         <Route path="/q/:slug" element={<PublicQuiz />} />
         <Route path="/pricing" element={<Pricing />} />

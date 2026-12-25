@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Link2 } from 'lucide-react';
 import { useApi } from '../../lib/api';
+import RoomInvite from '../RoomInvite';
 import TelegramShare from '../TelegramShare';
 import { useToast } from '../Toast';
 import { Button } from '../ui/Button';
@@ -47,6 +48,7 @@ export function ShareDialog({ quiz, onClose }: { quiz: LibraryQuiz; onClose: () 
       title="Testni ulashish"
       onClose={onClose}
       actions={<>
+        <RoomInvite quiz={quiz} />
         <TelegramShare quiz={quiz} url={url} />
         <Button size="sm" onClick={copy}><Link2 className="size-5" aria-hidden="true" />Nusxalash</Button>
       </>}
@@ -57,7 +59,7 @@ export function ShareDialog({ quiz, onClose }: { quiz: LibraryQuiz; onClose: () 
   );
 }
 
-const REASONS = [
+export const REASONS = [
   ['incorrect_answers', "Javoblari noto'g'ri"],
   ['offensive_content', 'Nomaqbul yoki haqoratli matn'],
   ['copyright', 'Mualliflik huquqi buzilgan'],

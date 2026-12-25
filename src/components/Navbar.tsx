@@ -50,8 +50,8 @@ export default function Navbar() {
 
         <nav aria-label="Asosiy" className={cn('flex items-center gap-4 lg:gap-6', user && 'max-md:hidden')}>
           <NavLink to="/library">{t('nav.library')}</NavLink>
+          {user && <NavLink to="/rooms">{t('nav.rooms')}</NavLink>}
           <NavLink to="/pricing">{t('nav.pricing')}</NavLink>
-          {user && <NavLink to="/history">{t('nav.history')}</NavLink>}
         </nav>
 
         {!user ? !loading && (

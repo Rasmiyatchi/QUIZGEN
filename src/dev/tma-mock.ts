@@ -8,7 +8,7 @@
  *
  * Sozlama shu yorliqda saqlanadi, sahifa yangilansa ham Mini App ochiq qoladi. Testlar uchun: window.tmaMock.
  */
-import type { BottomButton, NativeButton, WebApp } from '../tma/sdk';
+import type { BottomButton, InvoiceStatus, NativeButton, WebApp } from '../tma/sdk';
 
 interface Config { theme: 'light' | 'dark'; version: string; start: string; auth: string; hash: string }
 type Params = Parameters<BottomButton['setParams']>[0];
@@ -114,6 +114,8 @@ export async function installMock() {
     return button;
   }
 
+  /** Stars oynasi nima deb yopiladi: testlar almashtiradi */
+  const invoice: { status: InvoiceStatus } = { status: 'paid' };
   const user = { id: 1, first_name: 'Demo' };
   const signed = new URLSearchParams(cfg.auth);
   const tg: WebApp = {
@@ -132,6 +134,8 @@ export async function installMock() {
     enableClosingConfirmation: log('confirm on'), disableClosingConfirmation: log('confirm off'),
     enableVerticalSwipes: log('swipes on'), disableVerticalSwipes: log('swipes off'),
     openLink: log('openLink'), openTelegramLink: log('openTelegramLink'), shareMessage: log('shareMessage'),
+    openInvoice: (url, done) => { calls.push(`openInvoice ${url}`); setTimeout(() => done?.(invoice.status)); },
+    requestWriteAccess: (done) => { calls.push('requestWriteAccess'); setTimeout(() => done?.(true)); },
   };
   function setTheme(theme: Config['theme']) {
     tg.colorScheme = theme;
@@ -144,7 +148,7 @@ export async function installMock() {
   setTheme(cfg.theme);
   layout();
   window.addEventListener('resize', layout);
-  Object.assign(window, { tmaMock: { calls, handlers, events, emit, setTheme } });
+  Object.assign(window, { tmaMock: { calls, handlers, events, emit, setTheme, invoice } });
 
   // Imzolangan initData berilmagan bo'lsa, server o'rniga demo hisob kiradi (dev serverda ENABLE_DEMO_AUTH yoqilgan)
   if (cfg.auth) return;

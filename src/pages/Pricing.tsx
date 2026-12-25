@@ -45,9 +45,12 @@ export default function Pricing() {
   const [orders, setOrders] = useState<Order[]>([]);
   /** To'lov tizimidan qaytgan buyurtma: ?paid=1&order=... Mini App'da: brauzerda ochilgan to'lov */
   const [returned, setReturned] = useState(() => (params.get('paid') === '1' ? params.get('order') || '' : null));
+  const [inBrowser, setInBrowser] = useState(false);
 
   const loadConfig = () => api('GET', '/api/payments/config').then((d) => { setConfig(d); return true; });
   useEffect(() => { loadConfig().catch(() => {}); }, []);
+  // Voronka uchun: tariflar sahifasi ko'rildi
+  useEffect(() => { if (user) api('POST', '/api/events/paywall').catch(() => {}); }, [user?.uid]);
 
   const loadOrders = () => api('GET', '/api/subscriptions/orders').then((d) => { setOrders(d.orders || []); return (d.orders || []) as Order[]; }).catch(() => [] as Order[]);
   /** Mini App'ga har qaytganda holat qayta so'raladi */
@@ -120,7 +123,7 @@ export default function Pricing() {
           {returned !== null && user && (
             <p role="status" className={cn('mt-6 rounded-2xl border-[1.5px] px-5 py-4 text-[17px]', back?.status === 'completed' ? 'border-green-line bg-green-soft' : 'border-marker bg-marker-soft')}>
               {back?.status === 'completed' ? `To'lov qabul qilindi, ${planName(back.plan)} tarifi ochildi.`
-                : isTma() ? "To'lov sahifasi brauzerda ochildi. To'lab bo'lgach, shu yerga qayting: tarif o'zi ochiladi."
+                : inBrowser ? "To'lov sahifasi brauzerda ochildi. To'lab bo'lgach, shu yerga qayting: tarif o'zi ochiladi."
                 : "To'lov tasdig'ini kutyapmiz. Odatda bir necha soniya ketadi, sahifani yopsangiz ham tarif ochiladi."}
             </p>
           )}
@@ -177,7 +180,7 @@ export default function Pricing() {
       </section>
       <Footer />
 
-      {buying && config && <PaymentDialog plan={buying} config={config} onClose={() => setBuying(null)} onPaid={loadOrders} onOpened={(id) => { setBuying(null); setReturned(id); window.scrollTo(0, 0); }} />}
+      {buying && config && <PaymentDialog plan={buying} config={config} onClose={() => setBuying(null)} onPaid={loadOrders} onOpened={(id, browser) => { setBuying(null); setReturned(id); setInBrowser(browser); window.scrollTo(0, 0); }} />}
       {login && (
         <Dialog
           title="Avval kiring"

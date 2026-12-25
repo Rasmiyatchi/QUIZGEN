@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Layers, RotateCcw, Trophy } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { ReminderNote } from '../components/Reminder';
+import { RoomPlace, type Place } from '../components/RoomPlace';
 import { Button } from '../components/ui/Button';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
 import { useMainButton, useSecondaryButton } from './hooks';
@@ -27,13 +29,15 @@ interface ResultViewProps {
   onAgain: () => void;
   onShare: () => void;
   links: { flashcards?: string; ranking?: string };
+  /** Shu testning guruh xonasidagi o'rin */
+  room?: (Place & { id: string }) | null;
   /** Savollar ro'yxati */
   children: ReactNode;
 }
 
 const spent = (s: number) => (s < 60 ? `${s} soniya` : [s >= 3600 && `${Math.floor(s / 3600)} soat`, Math.floor((s % 3600) / 60) > 0 && `${Math.floor((s % 3600) / 60)} daq`].filter(Boolean).join(' '));
 
-/** Mini App'da natija (docs/design, 06). Guruhdagi o'rin va eslatma F8 da qo'shiladi. */
+/** Mini App'da natija (docs/design, 06) */
 export default function ResultView(p: ResultViewProps) {
   const weak = p.sections.filter((s) => s.weak).length;
   const repeat = p.wrong > 0 && !p.mixed;
@@ -73,6 +77,9 @@ export default function ResultView(p: ResultViewProps) {
           </ul>
         </section>
       )}
+
+      {p.room && <RoomPlace room={p.room} percent={p.percent} />}
+      <ReminderNote />
 
       <nav aria-label="Keyingi amallar" className="flex flex-wrap gap-x-6">
         {!p.mixed && p.wrong > 0 && <button type="button" onClick={p.onAgain} className={quiet}><RotateCcw className="size-5" aria-hidden="true" />Qaytadan yechish</button>}

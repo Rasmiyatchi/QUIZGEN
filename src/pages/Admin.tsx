@@ -7,8 +7,11 @@ import { X,
   Send, AlertTriangle, ArrowRight, Eye, ShieldCheck, FileText, Ban,
   Radio, Tag, Download, Trash2, Flag, UserCheck, Megaphone, Check
 } from 'lucide-react';
+import { dayText } from '../lib/format';
 import { cn } from '../lib/utils';
 import PlansPanel from '../components/admin/PlansPanel';
+import UsagePanel from '../components/admin/UsagePanel';
+import { REASONS } from '../components/library/shared';
 import OrderReview, { type AdminOrder } from '../components/admin/OrderReview';
 
 const ORDER_STATUS: Record<string, string> = {
@@ -17,6 +20,13 @@ const ORDER_STATUS: Record<string, string> = {
   completed: "To'langan",
   cancelled: 'Bekor qilingan',
   refunded: 'Qaytarilgan',
+};
+
+/** "copyright: izoh" → "Mualliflik huquqi buzilgan: izoh" */
+const reasonText = (reason: string) => {
+  const [id] = reason.split(':');
+  const label = REASONS.find(([r]) => r === id)?.[1];
+  return label ? label + reason.slice(id.length) : reason;
 };
 
 const BROADCAST_STATUS: Record<string, string> = { sending: 'Yuborilmoqda', completed: 'Tugadi', interrupted: "To'xtagan" };
@@ -654,6 +664,7 @@ export default function Admin() {
               <div className="p-4 rounded-card bg-paper border border-line col-span-2 md:col-span-1">
                 <span className="text-xs text-ink-3 font-bold block mb-1">Jami Tushum</span>
                 <span className="text-2xl font-extrabold text-ink">{(stats?.totalRevenue || 0).toLocaleString()} so'm</span>
+                {stats?.totalStars > 0 && <span className="block text-xs text-ink-2">va {stats.totalStars.toLocaleString()} Stars</span>}
               </div>
             </div>
 
@@ -675,6 +686,8 @@ export default function Admin() {
                 <span className="text-lg font-extrabold text-green">{stats?.pendingOrders || 0} / {stats?.openReports || 0}</span>
               </div>
             </div>
+
+            <UsagePanel authFetch={authFetch} />
 
             {/* Faol Obunalar Bo'linishi */}
             <div className="p-6 rounded-card bg-paper border border-line">
@@ -825,11 +838,12 @@ export default function Admin() {
                 {reportsList.map(rep => (
                   <div key={rep.report_id} className="p-4 rounded-btn bg-paper border border-line flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-red-soft text-red text-xs font-bold">
-                          {rep.reason}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-red-soft text-red text-xs font-bold break-words">
+                          {reasonText(rep.reason)}
                         </span>
-                        <span className="text-xs text-ink-3">{new Date(rep.reported_at).toLocaleDateString()}</span>
+                        <span className="text-xs text-ink-3">{dayText(rep.reported_at)}</span>
+                        <span className="text-xs font-bold text-ink">{rep.report_status !== 'pending' ? "ko'rib chiqilgan" : rep.quiz_status === 'hidden_by_admin' ? 'yashirilgan' : rep.unlisted ? `${rep.reporters} kishi shikoyat qildi, kutubxonadan yashirildi` : `${rep.reporters} kishi shikoyat qildi`}</span>
                       </div>
                       <h4 className="font-extrabold text-ink text-sm">{rep.quiz_title || `Quiz ID: ${rep.quiz_id}`}</h4>
                       <p className="text-xs text-ink-3">
@@ -1029,7 +1043,7 @@ export default function Admin() {
                     <td className="p-3.5 font-mono text-xs text-ink-3">{o.id}</td>
                     <td className="p-3.5 font-bold text-ink">{o.first_name || o.user_id}</td>
                     <td className="p-3.5 font-bold text-link">{o.plan}</td>
-                    <td className="p-3.5 font-bold text-ink">{(o.amount || 0).toLocaleString()} so'm</td>
+                    <td className="p-3.5 font-bold text-ink">{o.payment_method === 'stars' ? `${o.stars_amount} Stars` : `${(o.amount || 0).toLocaleString()} so'm`}</td>
                     <td className="p-3.5 font-bold">{ORDER_STATUS[o.status] || o.status}</td>
                     <td className="p-3.5 text-ink-3">{o.created_at}</td>
                     <td className="p-3.5">

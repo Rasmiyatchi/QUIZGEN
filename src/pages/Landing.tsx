@@ -246,7 +246,7 @@ function Formats() {
   );
 }
 
-/** Guruh xonasi F8'da ochiladi: hozircha faqat bor narsa yozilgan (havola va test reytingi). */
+/** Guruh xonasi: bot xabari Telegram guruhining o'zida turadi (docs/design, 03) */
 function Sharing() {
   const rows: [string, number][] = [['Madina', 94], ['Aziza', 88], ['Jasur', 81]];
   return (
@@ -254,11 +254,11 @@ function Sharing() {
       <div className={cn(WRAP, 'flex flex-wrap items-center gap-x-18 gap-y-10')}>
         <div className="flex-[1.3_1_290px]">
           <h2 className="text-[clamp(34px,4.7vw,62px)] leading-[1.04] font-extrabold tracking-[-0.03em] text-balance">Bir kishi yuklaydi, butun guruh tayyorlanadi</h2>
-          <p className="mt-5.5 max-w-[480px] text-lg text-on-block-2">Guruhda fayl baribir bitta. Havolani Telegram guruhiga tashlang: hamma bir xil testni yechadi, natijalar test reytingida turadi.</p>
+          <p className="mt-5.5 max-w-[480px] text-lg text-on-block-2">Guruhda fayl baribir bitta. Testingizdan guruh xonasini oching: bot Telegram guruhingizga xabar yuboradi, hamma bir xil testni yechadi, reyting o'sha xabarda yangilanib turadi. Xona bepul.</p>
         </div>
         <figure className="min-w-0 flex-[1_1_280px]">
           <div className="flex flex-col gap-3.75 rounded-[22px] bg-paper px-6.5 pt-6 pb-6.5 text-ink">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><b className="text-[19px]">Fiziologiya, yakuniy</b><span className="text-[15px] text-ink-3">test reytingi</span></div>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><b className="text-[19px]">Fiziologiya, yakuniy</b><span className="text-[15px] text-ink-3">guruh xonasi</span></div>
             {rows.map(([name, percent], i) => (
               <div key={name} className="grid grid-cols-[24px_74px_minmax(0,1fr)_50px] items-center gap-3 text-base">
                 <span className="font-mono font-bold">{i + 1}</span>

@@ -1,6 +1,7 @@
 import { Link2 } from 'lucide-react';
 import { useToast } from './Toast';
 import AddToLibrary from './AddToLibrary';
+import RoomInvite from './RoomInvite';
 import TelegramShare from './TelegramShare';
 import { Button } from './ui/Button';
 
@@ -23,11 +24,12 @@ export default function ShareQuiz({ quiz, onChange }: ShareQuizProps) {
         {quiz.visibility === 'private'
           ? <p className="mt-1 text-ink-2">Bu test yopiq: uni faqat siz ko'rasiz.</p>
           : <>
-              <p className="mt-1 text-ink-2">Havolani ochgan odam shu testni yechadi, natijasi test reytingiga tushadi.</p>
+              <p className="mt-1 text-ink-2">Havolani ochgan odam shu testni yechadi, natijasi test reytingiga tushadi. Guruh xonasida reyting guruhning o'zida yangilanib turadi.</p>
               <p className="mt-2 font-mono text-[15px] break-all text-ink-3">{url}</p>
               <div className="mt-3 flex flex-wrap gap-2.5">
                 <Button variant="outline" size="sm" onClick={copy}><Link2 className="size-5" aria-hidden="true" /> Nusxalash</Button>
                 <TelegramShare quiz={quiz} url={url} />
+                <RoomInvite quiz={quiz} />
               </div>
             </>}
       </div>

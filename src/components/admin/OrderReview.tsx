@@ -9,6 +9,8 @@ export interface AdminOrder {
   username?: string;
   plan: string;
   amount: number;
+  payment_method?: string;
+  stars_amount?: number | null;
   status: string;
   proof_image?: string | null;
   created_at: string;
