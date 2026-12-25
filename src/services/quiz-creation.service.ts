@@ -5,6 +5,7 @@
  * Kod takrorlanmaydi.
  */
 import { env } from '../lib/env.ts';
+import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
 import { 
   createQuiz, 
@@ -26,6 +27,7 @@ import { generateQuestions, questionCountFor, truncatedMessage } from './ai-gene
 import { AiBudgetError, AI_BUDGET_MESSAGE, AI_FAILED_MESSAGE, isAiBudgetExhausted, type Difficulty } from './ai.service.ts';
 import { 
   getEffectiveEntitlements, 
+  inTransaction,
   consumeAiQuota,
   refundAiQuota
 } from '../lib/entitlements.ts';
@@ -39,6 +41,18 @@ export type Visibility = 'private' | 'unlisted' | 'public';
 export const autoMinutes = (questions: number) => Math.max(5, Math.ceil(questions * 0.8));
 /** Yangi test kutubxonaga o'zi chiqmaydi: havola bilan ochiladi (TZ v5, E1). Kutubxonaga egasi qo'shadi. */
 export const DEFAULT_VISIBILITY: Visibility = 'unlisted';
+
+/** Katta fayldan ochilgan testlardan biri. label: savollarning fayldagi oralig'i, "501–1000" */
+export type QuizPart = QuizRecord & { label: string };
+
+/** 1197 savol, chegara 500: [500, 500, 197]. Oxirgisi juda kichik chiqsa (501 dan 1 ta qolsa), oxirgi ikkitasi teng bo'linadi. */
+function partSizes(total: number, max: number): number[] {
+  const sizes: number[] = [];
+  for (let rest = total; rest > 0; rest -= sizes.at(-1)!) {
+    sizes.push(rest <= max ? rest : rest - max < max / 10 ? Math.ceil(rest / 2) : max);
+  }
+  return sizes;
+}
 
 export class QuizCreationService {
   /**
@@ -100,7 +114,7 @@ export class QuizCreationService {
       sourceType: options.sourceType || 'hemis',
       visibility: options.visibility,
     });
-    if (pub.truncated) d.report.warnings.push(`Tarifingiz bo'yicha maksimal ${pub.max} ta savol saqlandi (${d.report.totalFound} tadan).`);
+    if (pub.notice) d.report.warnings.push(pub.notice);
     if (!pub.success) return { success: false, report: d.report, message: pub.message };
     return { success: true, quiz: pub.quiz, report: d.report };
   }
@@ -168,8 +182,9 @@ export class QuizCreationService {
   }
 
   /**
-   * Qoralamani NASHR qiladi: nom, kategoriya, vaqt, ko'rinish. Tarif maks. savol sonini qo'llaydi.
-   * Web (/create) va bot shu funksiyadan foydalanadi.
+   * Qoralamani NASHR qiladi: nom, kategoriya, vaqt, ko'rinish. Web (/create) va bot shu funksiyadan foydalanadi.
+   * Tarifdagi "bitta testda savol" soniga sig'masa, savollar tartib bilan bir nechta testga bo'linadi (`parts`, `quiz` birinchisi).
+   * Testlar soni limiti ham yetmasa, sig'gani saqlanadi (`truncated`). Bo'lingani yoki qolgani `notice` da odam tilida.
    */
   static publish(options: {
     userId: string;
@@ -180,9 +195,10 @@ export class QuizCreationService {
     visibility?: Visibility;
     questions: DraftQuestion[];
     sourceType?: 'hemis' | 'gemini' | 'manual';
-  }): { success: boolean; quiz?: QuizRecord; message?: string; truncated?: boolean; max?: number; quizLimit?: boolean } {
+  }): { success: boolean; quiz?: QuizRecord; parts?: QuizPart[]; notice?: string; message?: string; truncated?: boolean; max?: number; quizLimit?: boolean } {
     const ent = getEffectiveEntitlements(options.userId).entitlements;
-    if (countUserQuizzes(options.userId) >= ent.max_quizzes) {
+    const room = ent.max_quizzes - countUserQuizzes(options.userId);
+    if (room <= 0) {
       return { success: false, message: `Testlar limitingiz (${ent.max_quizzes} ta) to'lgan. Eskilarini o'chiring yoki tarifni oshiring.`, quizLimit: true };
     }
     const max = ent.max_questions;
@@ -191,35 +207,50 @@ export class QuizCreationService {
         (q.needsReview || (Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length))
     );
     if (qs.length === 0) return { success: false, message: "Yaroqli savol yo'q." };
-    const truncated = qs.length > max;
-    if (truncated) {
-      // Chegaraga sig'masa, avval javobi noaniq savollar tushib qoladi
-      let ready = Math.min(max, qs.filter((q) => !q.needsReview).length);
-      let unsure = max - ready;
+    const fits = Math.min(room * max, MAX_QUESTIONS_CEILING);
+    const left = Math.max(0, qs.length - fits);
+    if (left) {
+      // Joy yetmasa, avval javobi noaniq savollar tushib qoladi
+      let ready = Math.min(fits, qs.filter((q) => !q.needsReview).length);
+      let unsure = fits - ready;
       qs = qs.filter((q) => (q.needsReview ? unsure-- > 0 : ready-- > 0));
     }
 
-    const quizId = generateId();
-    const records: QuestionRecord[] = qs.map((q, idx) => ({
-      id: generateId(), quiz_id: quizId, question: q.question.trim(), options: q.options.map((o) => o.trim()),
-      correctAnswer: q.correctAnswer, explanation: q.explanation || '', order_num: idx,
-      ...(q.needsReview ? { needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText } : {}),
-    }));
+    const sizes = partSizes(qs.length, max);
+    const split = sizes.length > 1 || left > 0;
+    const title = (options.title || '').trim() || (split ? 'Test' : `Test (${qs.length} ta savol)`);
     const visibility: Visibility = options.visibility || DEFAULT_VISIBILITY;
-    const quiz = createQuiz({
-      id: quizId,
-      user_id: options.userId,
-      title: (options.title || '').trim().slice(0, 200) || `Test (${qs.length} ta savol)`,
-      subject: options.category || 'Umumiy',
-      category: options.category || 'Umumiy',
-      source_type: options.sourceType || 'manual',
-      total_questions: qs.length,
-      time_limit_minutes: options.timeLimitMinutes === 'auto' ? autoMinutes(qs.length) : options.timeLimitMinutes ?? 0,
-      is_public: visibility === 'public' ? 1 : 0,
-      visibility,
-      status: 'published',
-    }, records);
-    return { success: true, quiz, truncated, max };
+    let from = 0;
+    const plan = sizes.map((size) => ({ label: `${from + 1}–${from + size}`, questions: qs.slice(from, (from += size)) }));
+    // Oxirgisidan boshlab yoziladi: ro'yxatda yangi test tepada turadi, shunda birinchi qism birinchi ko'rinadi
+    const parts = inTransaction(() => plan.reverse().map(({ label, questions }): QuizPart => {
+      const quizId = generateId();
+      const records: QuestionRecord[] = questions.map((q, idx) => ({
+        id: generateId(), quiz_id: quizId, question: q.question.trim(), options: q.options.map((o) => o.trim()),
+        correctAnswer: q.correctAnswer, explanation: q.explanation || '', order_num: idx,
+        ...(q.needsReview ? { needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText } : {}),
+      }));
+      const quiz = createQuiz({
+        id: quizId,
+        user_id: options.userId,
+        // Oraliq nomning boshida: uzun nom ro'yxatda kesilsa ham qismlar bir-biridan ajralib turadi
+        title: `${split ? `${label}: ` : ''}${title}`.slice(0, 200),
+        subject: options.category || 'Umumiy',
+        category: options.category || 'Umumiy',
+        source_type: options.sourceType || 'manual',
+        total_questions: questions.length,
+        time_limit_minutes: options.timeLimitMinutes === 'auto' ? autoMinutes(questions.length) : options.timeLimitMinutes ?? 0,
+        is_public: visibility === 'public' ? 1 : 0,
+        visibility,
+        status: 'published',
+      }, records);
+      return { ...quiz, label };
+    })).reverse();
+    const notice = [
+      split && (parts.length > 1 ? `${qs.length} savol ${parts.length} ta testga bo'lindi: tarifingizda bitta testga ${max} ta savol sig'adi.` : `Tarifingizda bitta testga ${max} ta savol sig'adi.`),
+      left > 0 && `${left} ta savol saqlanmadi: ${fits === MAX_QUESTIONS_CEILING ? `bitta fayldan ko'pi bilan ${fits} ta savol olinadi` : "testlar soni limiti to'ldi"}.`,
+    ].filter(Boolean).join(' ') || undefined;
+    return { success: true, quiz: parts[0], parts, notice, truncated: left > 0, max };
   }
 
   /**

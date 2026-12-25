@@ -1152,7 +1152,9 @@ async function startServer() {
         if (pub.quizLimit) return quizLimitResponse(res, pub.message);
         return res.status(400).json({ error: pub.message });
       }
-      res.json({ success: true, quiz: pub.quiz, truncated: Boolean(pub.truncated), maxQuestions: pub.max });
+      // Bitta testga sig'magan savollar bir nechta testga bo'lingan: qismlari alohida ro'yxatda
+      const parts = pub.parts!.length > 1 ? pub.parts!.map((p) => ({ id: p.id, label: p.label, review_count: p.review_count || 0 })) : undefined;
+      res.json({ success: true, quiz: pub.quiz, parts, notice: pub.notice, truncated: Boolean(pub.truncated), maxQuestions: pub.max });
     } catch (err: any) {
       console.error('Create quiz error:', err);
       res.status(500).json({ error: err.message || 'Testni saqlashda xatolik' });

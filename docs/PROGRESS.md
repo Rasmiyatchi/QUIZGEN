@@ -38,6 +38,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F8** Guruh, taqvim, eslatma | guruh xonasi va reyting xabari, `/rooms`, `/room/:id`, sessiya taqvimi, kunlik eslatma, Telegram Stars (o'chiq) va `/paysupport`, 3 ta shikoyatda kutubxonadan yashirish, voronka va qaytish hisoboti (DEC-028) | `v5/f8-guruh` | ✅ 474/474 test, Playwright 22/22. Landing JS 107,6 KB. Haqiqiy guruhda va haqiqiy Stars to'lovi bilan sinov egasida |
 | **Admin panel** (egasining talabi) | karta raqami va Stars narxi paneldan, chek saytdan ham botga rasm qilib ham keladi va faqat admin tasdig'i bilan tarif ochadi, takror chek belgisi, qaytarish, kunlik tushum, foydalanuvchi kartasi, filtr va qidiruv, telefonda ham ishlaydigan yangi ko'rinish (DEC-030) | `v5/admin-panel` | ✅ 498/498 test, Playwright 25/25. Landing JS 107,7 KB. Haqiqiy karta va haqiqiy chek bilan sinov egasida |
 | **Katta HEMIS fayli** (egasining xabari) | mingdan ortiq savolli fayl endi saqlanadi, uzilgan ajratuvchilar tuzatiladi, savol raqami matndan tushadi, UTF-16 `.txt`, saqlash 3,4 s o'rniga 27 ms (DEC-031) | `fix/katta-hemis-fayl` | ✅ 511/511 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy fayl `.txt` va Word ko'rinishida saytda va botda sinaldi |
+| **Katta faylni bo'lish** (egasining qarori) | bitta testga sig'magan fayl tartib bilan bir nechta testga bo'linadi, qismlar saytda va botda yonma-yon (DEC-032) | `feat/faylni-bolish` | ✅ 518/518 test, Playwright 25/25. Landing JS 107,6 KB. 1197 savolli haqiqiy fayl saytda (kompyuter va telefon o'lchamida) va soxta Telegram bilan botda sinaldi |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
@@ -56,7 +57,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
 * **Haqiqiy tashqi tizimlar bilan qo'lda sinov kerak:** Telegram webhook/polling, Click/Payme sandbox, Telegram Payments tokeni, Gemini (testlarda tarmoqqa chiqilmaydi, chaqiruvlar tutib olinadi).
 * Sayt faqat o'zbekcha (DEC-025). `src/lib/i18n.tsx` dagi ruscha matnlar ishlatilmaydi.
-* Bepul va Start tarifida bitta testga 300 tagacha savol sig'adi, TZ misolidagi fayl esa 412 savolli. Limitni egasi hal qiladi.
+* Bepul va Start tarifida bitta testga 300 tagacha savol sig'adi, TZ misolidagi 412 savolli fayl ikkita testga bo'linadi (DEC-032). Limitni egasi hal qiladi.
 * AI vazifalari jarayon xotirasida (bir nusxa); bir nechta server bo'lsa tashqi navbat (Redis) kerak.
 * Klient access token hali `localStorage` da (httpOnly cookie ham o'rnatiladi va ishlaydi); to'liq cookie-only rejimga o'tish — keyingi iteratsiya.
 * Telegram'ga "admin obuna berdi" xabari bot tokeni bo'lmagan test muhitida tekshirilmaydi (kod yo'li mavjud).

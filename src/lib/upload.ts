@@ -12,6 +12,9 @@ export interface UploadProblem {
   action: 'pick' | 'retry' | 'plans';
 }
 
+/** Bitta testga sig'magan fayl bir nechta testga bo'lingan: tekshirish sahifasi qismlarini shu yerdan biladi (sahifa manzili bilan birga saqlanadi) */
+export interface Split { text: string; parts: { id: string; label: string; review_count: number }[] }
+
 export interface UploadedQuiz {
   id: string;
   slug: string;
@@ -21,7 +24,9 @@ export interface UploadedQuiz {
   review_count?: number;
   /** AI yoki tarif chegarasi haqida eslatma */
   notice?: string;
+  split?: Split;
 }
+export const splitOf = (saved: { parts?: Split['parts']; notice?: string }): Split | undefined => (saved.parts ? { text: saved.notice || '', parts: saved.parts } : undefined);
 
 /** O'qilgan, hali saqlanmagan fayl */
 export interface FileDraft { title: string; questions: DraftQuestion[]; source: string; notice?: string }
@@ -78,8 +83,8 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void, onDraft?: (d
       if (onDraft) return onDraft({ title, questions, source, notice });
       const saved = await api('POST', '/api/quizzes', { title: title || undefined, sourceType: source, questions, timeLimitMinutes: 0 });
       parsed.current = null;
-      const cut = saved.truncated ? `Tarifingizda bitta testga ${saved.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.` : undefined;
-      onDone({ ...saved.quiz, notice: [notice, cut].filter(Boolean).join(' ') || undefined });
+      const split = splitOf(saved);
+      onDone({ ...saved.quiz, split, notice: [notice, !split && saved.notice].filter(Boolean).join(' ') || undefined });
     } catch (e) {
       setProblem(uploadProblem(e, maxMb));
     } finally {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, Pencil } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
+import type { Split } from '../lib/upload';
 import { cn } from '../lib/utils';
 import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
@@ -47,6 +48,7 @@ export default function Review() {
   const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
+  const split: Split | undefined = useLocation().state?.split;
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [at, setAt] = useState(0);
@@ -133,6 +135,19 @@ export default function Review() {
           </div>
           <Map total={total} items={items} />
         </div>
+
+        {split && (
+          <nav aria-label="Faylning qismlari" className="mt-8 rounded-card border border-line bg-paper p-5">
+            <p className="text-ink-2">{split.text}</p>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {split.parts.map((p) => (
+                <Link key={p.id} to={`/review/${p.id}`} replace state={{ split }} aria-current={p.id === quiz.id ? 'page' : undefined} className={cn('flex min-h-11.5 items-center rounded-xl border-[1.5px] px-4.5 font-bold', p.id === quiz.id ? 'border-block bg-block text-on-block' : 'border-line bg-paper')}>
+                  {p.label}{p.review_count > 0 && p.id !== quiz.id && `, ${p.review_count} ta noaniq`}
+                </Link>
+              ))}
+            </div>
+          </nav>
+        )}
 
         {active && (
           <div className="mt-9 flex flex-wrap items-stretch gap-7">

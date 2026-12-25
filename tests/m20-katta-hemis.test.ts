@@ -3,14 +3,17 @@
  * Namunalar sun'iy: tuzilishi HEMIS eksportiniki, savollari o'ylab topilgan.
  */
 import './helpers/private-db.ts';
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHemisQuizWithReport } from '../shared/parser/hemis-parser.ts';
 import { extractDocxText } from '../shared/parser/docx-extract.ts';
 import { mergeDraft } from '../shared/draft.ts';
 import { createQuiz, getDatabase, getQuiz, initDatabase, upsertUser } from '../src/lib/db.ts';
 import { closeParsePool, extractTextFromFile } from '../src/lib/file-parse.ts';
+import { MAX_QUESTIONS_CEILING, PLAN_ENTITLEMENTS } from '../src/lib/plan-defaults.ts';
 import { uploadProblem } from '../src/lib/upload.ts';
+import { listScreen, partsScreen } from '../src/bot/cards.ts';
+import { autoMinutes, QuizCreationService } from '../src/services/quiz-creation.service.ts';
 import { ApiError } from '../src/lib/api.ts';
 import { buildDocx, p } from './helpers/docx.ts';
 import { adminLogin, api, demoLogin, startTestServer, type TestServer } from './helpers/server.ts';
@@ -118,6 +121,69 @@ describe('Testni bazaga yozish', () => {
   });
 });
 
+describe("Bitta testga sig'magan savollar", () => {
+  let was = {};
+  const limit = (values: object) => Object.assign(PLAN_ENTITLEMENTS.free, was, values);
+  let n = 960100;
+  let uid = '';
+  const qs = (count: number, unclear: number[] = []) => Array.from({ length: count }, (_, i) => ({ question: `${i + 1}-savol?`, options: ['a', 'b'], correctAnswer: unclear.includes(i + 1) ? -1 : 0, ...(unclear.includes(i + 1) ? { needsReview: true, reviewReason: 'none' as const } : {}) }));
+  const publish = (questions: any[], title = 'Tarix', extra = {}) => QuizCreationService.publish({ userId: uid, title, questions, ...extra });
+  const sizes = (r: ReturnType<typeof publish>) => r.parts!.map((p) => getQuiz(p.id)!.questions!.length);
+
+  before(() => { initDatabase(); was = { ...PLAN_ENTITLEMENTS.free }; });
+  beforeEach(() => { uid = String(++n); upsertUser({ id: uid, first_name: 'Talaba', role: 'student' }); limit({ max_questions: 50, max_quizzes: 4 }); });
+  after(() => { limit({}); });
+
+  test("sig'sa, avvalgidek bitta test: nomi o'zgarmaydi", () => {
+    const r = publish(qs(50));
+    assert.deepEqual([r.parts!.length, r.quiz!.title, r.notice, r.truncated], [1, 'Tarix', undefined, false]);
+  });
+
+  test("oxirgi qism juda kichik chiqsa, oxirgi ikkitasi teng bo'linadi", () => {
+    limit({ max_questions: 50, max_quizzes: 10 });
+    assert.deepEqual(sizes(publish(qs(51))), [26, 25]);
+    assert.deepEqual(sizes(publish(qs(120))), [50, 50, 20]);
+  });
+
+  test("javobi noaniq savol o'z qismida qoladi, vaqt har qismning o'ziga hisoblanadi", () => {
+    const r = publish(qs(70, [60]), 'Tarix', { timeLimitMinutes: 'auto' });
+    assert.deepEqual(r.parts!.map((p) => [p.label, p.review_count || 0, p.time_limit_minutes]), [['1–50', 0, autoMinutes(50)], ['51–70', 1, autoMinutes(20)]]);
+  });
+
+  test("testlar soni limiti yetmasa, sig'gani saqlanadi va nechta savol qolgani aytiladi", () => {
+    publish(qs(1)); publish(qs(1));
+    const r = publish(qs(130));
+    assert.deepEqual(sizes(r), [50, 50]);
+    assert.equal(r.truncated, true);
+    assert.match(r.notice!, /30 ta savol saqlanmadi: testlar soni limiti to'ldi/);
+    assert.equal(publish(qs(5)).quizLimit, true);
+  });
+
+  test("bitta fayldan cheklanmagan miqdorda test ochib bo'lmaydi", () => {
+    limit({ max_questions: 1000, max_quizzes: 1000 });
+    const r = publish(qs(MAX_QUESTIONS_CEILING + 7));
+    assert.equal(sizes(r).reduce((a, b) => a + b, 0), MAX_QUESTIONS_CEILING);
+    assert.match(r.notice!, /7 ta savol saqlanmadi/);
+  });
+
+  test("nomi uzun bo'lsa ham qismlar botdagi ro'yxatda ajralib turadi", () => {
+    const r = publish(qs(100), 'x'.repeat(200));
+    assert.ok(r.parts!.every((p) => p.title.length === 200));
+    const rows = (listScreen('Testlar', r.parts!, { uid, appUrl: 'https://app.test' }).reply_markup as any).inline_keyboard.flat().map((b: any) => b.text);
+    assert.match(rows[0], /^1–50: x/);
+    assert.match(rows[1], /^51–100: x/);
+  });
+
+  test("botda har qism alohida tugma, matnda fayl nomi himoyalangan", () => {
+    const r = publish(qs(70, [60]), 'Tarix <b>');
+    const s = partsScreen(r.parts!, 'Tarix <b>', r.notice!);
+    assert.match(s.text, /<b>2 ta test tayyor<\/b>\nTarix &lt;b&gt;/);
+    assert.match(s.text, /1 ta savolda to'g'ri javob belgilanmagan/);
+    const buttons = (s.reply_markup as any).inline_keyboard.flat().map((b: any) => [b.text, b.callback_data]);
+    assert.deepEqual(buttons, [...r.parts!.map((p) => [p.label, `b:q:${p.id}`]), ['Mening testlarim', 'b:mine']]);
+  });
+});
+
 describe('Mingdan ortiq savol: fayldan natijagacha', () => {
   let server: TestServer;
   let user: ReturnType<typeof api>;
@@ -144,14 +210,29 @@ describe('Mingdan ortiq savol: fayldan natijagacha', () => {
     return mergeDraft(d.questions, d.review);
   };
 
-  test("fayl rad etilmaydi: tarifga siqqani saqlanadi, qolgani haqida aytiladi", async () => {
-    const questions = await upload(many(1200));
-    assert.equal(questions.length, 1200);
+  test("bitta testga sig'magan fayl bir nechta testga bo'linadi, savol yo'qolmaydi", async () => {
+    const questions = await upload(many(1190));
+    assert.equal(questions.length, 1190);
     const r = await user('POST', '/api/quizzes', { title: 'Katta fayl', sourceType: 'hemis', questions, timeLimitMinutes: 0 });
     assert.equal(r.status, 200, JSON.stringify(r.json).slice(0, 300));
-    assert.equal(r.json.truncated, true);
-    assert.ok(r.json.maxQuestions < 1200);
-    assert.equal(r.json.quiz.total_questions, r.json.maxQuestions);
+    const { parts, maxQuestions: max, notice } = r.json;
+    assert.equal(r.json.truncated, false);
+    assert.equal(parts.length, Math.ceil(1190 / max));
+    assert.equal(parts[0].id, r.json.quiz.id);
+    assert.equal(parts[0].label, `1–${max}`);
+    assert.equal(parts.at(-1).label.split('–')[1], '1190');
+    assert.ok(notice.includes(`1190 savol ${parts.length} ta testga bo'lindi`) && notice.includes(String(max)), notice);
+    const texts: string[] = [];
+    for (const part of parts) {
+      const { quiz } = (await user('GET', `/api/quizzes/${part.id}`)).json;
+      assert.equal(quiz.title, `${part.label}: Katta fayl`);
+      assert.ok(quiz.questions.length <= max);
+      texts.push(...quiz.questions.map((q: any) => q.question));
+    }
+    assert.deepEqual(texts, questions.map((q) => q.question));
+    // Daftarda birinchi qism tepada turadi
+    const mine = (await user('GET', '/api/quizzes')).json.quizzes.filter((q: any) => q.title.endsWith(': Katta fayl')).map((q: any) => q.id);
+    assert.deepEqual(mine, parts.map((p: any) => p.id));
   });
 
   test("tarif ruxsat bersa, 2100 savolli test to'liq saqlanadi, yechiladi va tahrirlanadi", async () => {

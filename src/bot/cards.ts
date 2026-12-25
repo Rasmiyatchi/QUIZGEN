@@ -10,7 +10,7 @@ import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { formatSom, PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
-import type { Visibility } from '../services/quiz-creation.service.ts';
+import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts';
 import type { Place } from '../lib/rooms.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
@@ -175,12 +175,23 @@ function solveRows(quiz: QuizRecord, v: View, share = true): any[][] {
 }
 const fixButton = (quiz: QuizRecord, v: View) => Boolean(quiz.review_count) && app(v, `/create?review=${quiz.id}`, `${quiz.review_count} savolni tuzatish`);
 
+/** Bitta testga sig'magan fayl: har qismga bitta tugma, u shu testning kartasini ochadi. Juda ko'p qismning qolgani "Mening testlarim" da. */
+export function partsScreen(parts: QuizPart[], title: string, notice: string): Screen {
+  const unclear = parts.reduce((sum, p) => sum + (p.review_count || 0), 0);
+  const buttons = parts.slice(0, 60).map((p) => cb(p.label, `b:q:${p.id}`));
+  return screen(
+    `<b>${parts.length} ta test tayyor</b>\n${escapeHtml(title)}\n\n${escapeHtml(notice)}` +
+      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.` : ''),
+    [...Array.from({ length: Math.ceil(buttons.length / 3) }, (_, i) => buttons.slice(i * 3, i * 3 + 3)), [cb('Mening testlarim', 'b:mine')]],
+  );
+}
+
 /** Fayl (yoki matn, AI, so'rovnoma) testga aylandi. Faqat egasiga ko'rsatiladi. */
-export function readyScreen(quiz: QuizRecord, v: View, cut?: number): Screen {
+export function readyScreen(quiz: QuizRecord, v: View, notice?: string): Screen {
   const unclear = quiz.review_count || 0;
   const all = (quiz.total_questions || 0) + unclear;
   const title = escapeHtml(quiz.title);
-  const limit = cut ? `\nTarifingizda bitta testga ${cut} ta savol sig'adi, qolgani saqlanmadi.` : '';
+  const limit = notice ? `\n${escapeHtml(notice)}` : '';
   if (!quiz.total_questions) {
     return screen(`<b>Javoblarni belgilang</b>\n${title}\n\n${all} ta savol topildi, birortasida ham to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.${limit}`, [[fixButton(quiz, v)]]);
   }

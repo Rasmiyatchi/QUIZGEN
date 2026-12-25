@@ -5,7 +5,7 @@ import { mergeDraft } from '../../shared/draft';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { useAppConfig } from '../lib/app-config';
-import type { FileDraft } from '../lib/upload';
+import { splitOf, type FileDraft } from '../lib/upload';
 import { cn } from '../lib/utils';
 import { useBackButton, useHaptic, useMainButton } from '../tma/hooks';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
@@ -99,8 +99,9 @@ export default function CreateQuiz() {
     return attempt(async () => {
       const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source });
       haptic.notify('success');
-      if (d.truncated) toast.info(`Tarifingizda bitta testga ${d.maxQuestions} ta savol sig'adi, qolgani saqlanmadi.`);
-      navigate(`/review/${d.quiz.id}`, { replace: true });
+      const split = splitOf(d);
+      if (d.notice && !split) toast.info(d.notice);
+      navigate(`/review/${d.quiz.id}`, { replace: true, state: { split } });
     });
   };
 

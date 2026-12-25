@@ -329,3 +329,12 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Kodirovka.** Notepad yoki Word'da "Unicode" (UTF-16) qilib saqlangan `.txt` endi o'qiladi. Eski `.doc` hali ham o'qilmaydi, sayt ham bot kabi `.docx` qilib saqlashni aytadi.
 - **Saqlash tezligi.** `createQuiz` har savolni alohida commit qilardi: 1197 savol 3,4 soniya va shu vaqt butun server to'xtardi. Endi bitta tranzaksiya, 27 ms. Yarim yo'lda xato chiqsa, chala test qolmaydi.
 - **Sinaldi.** Haqiqiy fayl `.txt`, Word'ning o'zi yasagan `.docx` va UTF-16 `.txt` ko'rinishida: uchalasida 1197 savol, hammasida javob aniq, birorta harf yo'qolmagan. Chrome'da yuklash, tahrir va imtihon, bot yo'li soxta Telegram bilan. Faylning o'zi repoga qo'shilmadi, testlardagi namunalar sun'iy.
+
+## [DEC-032] Bitta testga sig'magan fayl bo'linadi
+- **Egasining qarori** (2026-12-25): katta fayl kesib tashlanmaydi, tartib bilan bir nechta testga bo'linadi. Avval tarifdan ortig'i saqlanmasdi: 1197 savolli fayldan Pro'da 697 tasi yo'qolardi.
+- **Qoida** bitta joyda, `QuizCreationService.publish()` da: sayt, bot va API bir xil bo'ladi. Qism hajmi tarifdagi "bitta testda savol" soni. Oxirgisi juda kichik chiqsa, oxirgi ikkitasi teng bo'linadi. Tarif limitlari o'zgarmadi, har qism "testlar soni" ga alohida kiradi.
+- **Chegara.** Testlar soni limiti yetmasa, sig'gani saqlanadi va nechta savol qolgani aytiladi. Bitta fayldan ko'pi bilan `MAX_QUESTIONS_CEILING` ta savol olinadi: bitta so'rov bazani uzoq band qilmasin. Hamma qism bitta tranzaksiyada yoziladi.
+- **Tijorat ta'siri.** Bepul tarifda ham 1197 savolli faylni to'liq yechsa bo'ladi (4 ta test). Pro'ning ustunligi bitta uzun imtihon va ko'proq test. Egasi buni xohlamasa, bo'lishni tarifga bog'lash mumkin.
+- **Nomi** "1–500: Fayl nomi". Oraliq boshida: uzun fayl nomi botda 40 belgida kesiladi, oxirida tursa qismlar bir xil ko'rinardi. Qismlar oxirgisidan boshlab yoziladi, shunda ro'yxatda birinchisi tepada.
+- **Ko'rinishi.** Saytda tekshirish sahifasida qismlar tugmasi (sahifa yangilansa ham qoladi, boshqa qurilmada ochilsa ko'rinmaydi, u yerda ro'yxatdan topiladi). Botda har qism alohida tugma.
+- **O'zgargan test.** `m20-katta-hemis`: "tarifga siqqani saqlanadi, qolgani aytiladi" o'rniga "bo'linadi, savol yo'qolmaydi", talab ataylab o'zgardi.

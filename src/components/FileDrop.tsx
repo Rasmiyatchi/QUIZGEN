@@ -31,7 +31,7 @@ export default function FileDrop({ ref, primary = false, onDraft, className }: F
   const [over, setOver] = useState(false);
   const onDone = useCallback((quiz: UploadedQuiz) => {
     if (quiz.notice) toast.info(quiz.notice);
-    navigate(`/review/${quiz.id}`);
+    navigate(`/review/${quiz.id}`, { state: { split: quiz.split } });
   }, [navigate, toast]);
   const { file, busy, problem, maxMb, upload } = useQuizUpload(onDone, onDraft);
 

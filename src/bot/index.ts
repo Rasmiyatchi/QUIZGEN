@@ -30,7 +30,7 @@ import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility }
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
@@ -401,7 +401,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   function publish(ctx: Context, { time, ...quiz }: NewQuiz): { saved: boolean; screen: Screen } {
     const res = QuizCreationService.publish({ userId: uidOf(ctx), timeLimitMinutes: time, ...quiz });
     if (!res.success || !res.quiz) return { saved: false, screen: { text: escapeHtml(res.message || 'Test saqlanmadi.'), ...(res.quizLimit ? { reply_markup: plansButton() } : {}) } };
-    return { saved: true, screen: readyScreen(res.quiz, viewOf(ctx), res.truncated ? res.max : undefined) };
+    const parts = res.parts || [];
+    return { saved: true, screen: parts.length > 1 ? partsScreen(parts, quiz.title || 'Test', res.notice || '') : readyScreen(res.quiz, viewOf(ctx), res.notice) };
   }
 
   // ====================== USTA (/create) ======================
@@ -416,7 +417,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       `<b>${questions.length - unclear} ta savol tayyor</b>`,
       ...(unclear ? [`${unclear} ta savolda to'g'ri javob belgilanmagan. Test saqlangach, o'zingiz belgilaysiz.`] : []),
       ...notes.map(escapeHtml),
-      ...(questions.length > max ? [`Tarifingizda bitta testga ${max} ta savol sig'adi, qolgani saqlanmaydi.`] : []),
+      ...(questions.length > max ? [`Tarifingizda bitta testga ${max} ta savol sig'adi, shuning uchun bir nechta testga bo'linadi.`] : []),
     ];
     return { text: `${lines.join('\n')}\n\nTest nomini yozing.`, reply_markup: new InlineKeyboard().text('Avtomatik nom', 'w:name:auto').text('Bekor qilish', 'w:cancel') };
   }
