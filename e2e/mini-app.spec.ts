@@ -52,7 +52,9 @@ const tg = (page: Page) => ({
 });
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Asosiy menyu' });
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-async function answer(page: Page, choose: (right: string, options: string[]) => string) {
+/** n-savolga javob beradi. Telegram tugmasidan keyin savol darhol almashmaydi, shuning uchun avval o'sha savol chiqishi kutiladi */
+async function answer(page: Page, n: number, choose: (right: string, options: string[]) => string) {
+  await expect(page.getByText(`SAVOL № ${n}`)).toBeVisible();
   const text = await page.getByRole('heading', { level: 1 }).innerText();
   const [, options, right] = QUESTIONS.find(([q]) => text.includes(q))!;
   await page.getByRole('button', { name: choose(options[right], options) }).click();
@@ -96,7 +98,7 @@ test('fayldan natijagacha, hammasi Telegram tugmalari bilan', async ({ page }) =
   await expect(page.getByRole('button', { name: /^(Keyingi|Yakunlash|Belgilash)/ }).and(page.locator('#root *'))).toHaveCount(0);
   await noSideScroll(page);
   for (let i = 0; i < QUESTIONS.length; i++) {
-    await answer(page, i === 0 ? wrong : (right) => right);
+    await answer(page, i + 1, i === 0 ? wrong : (right) => right);
     await expect(t.main).toHaveText(i < QUESTIONS.length - 1 ? 'Keyingi savol' : 'Yakunlash');
     await t.main.click();
     if (i === 0) { // ilova yopilib ochilsa, shu joydan davom etadi
@@ -134,7 +136,7 @@ test("xatolar va o'rganish rejimi: javob darhol, keyin \"avval adashgansiz\" bel
   const id = newId(), quiz = seed(id), t = tg(page);
   await open(page, id, { start: `quiz_${quiz}` });
   await expect(page).toHaveURL(new RegExp(quiz));
-  for (let i = 0; i < QUESTIONS.length; i++) { await answer(page, i === 0 ? wrong : (right) => right); await t.main.click(); }
+  for (let i = 0; i < QUESTIONS.length; i++) { await answer(page, i + 1, i === 0 ? wrong : (right) => right); await t.main.click(); }
   await expect(t.main).toHaveText('1 xatoni takrorlash');
 
   await page.goto(`/quiz/${quiz}?mode=study`);
@@ -143,7 +145,7 @@ test("xatolar va o'rganish rejimi: javob darhol, keyin \"avval adashgansiz\" bel
   let marked = 0;
   for (let i = 0; i < QUESTIONS.length; i++) {
     marked += await page.getByText('avval adashgansiz').count();
-    await answer(page, (right) => right);
+    await answer(page, i + 1, (right) => right);
     await expect(page.getByText("To'g'ri.")).toBeVisible();
     await expect(t.main).toBeEnabled();
     if (i < QUESTIONS.length - 1) { await t.main.click(); await expect(page.getByText(`SAVOL № ${i + 2}`)).toBeVisible(); }
