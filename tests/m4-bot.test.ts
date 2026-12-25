@@ -69,8 +69,10 @@ const pollUpdate = (o: { correct?: number; type?: string }): any => ({
 });
 const pollAnswer = (pollId: string, opt: number): any => ({ update_id: updSeq++, poll_answer: { poll_id: pollId, user: from(), option_ids: [opt] } });
 
-const lastText = () => [...calls].reverse().find((c) => c.method === 'sendMessage')?.payload.text as string;
-const sent = (method: string) => calls.filter((c) => c.method === method);
+// v5/F7: tugma bosilganda yangi xabar yuborilmaydi, o'sha xabar yangilanadi. Shuning uchun matn xabari — ikkalasi ham (DEC-027)
+const sent = (method: string) => calls.filter((c) => c.method === method || (method === 'sendMessage' && c.method === 'editMessageText'));
+// Eski klaviaturani olib tashlaydigan xabar darhol o'chiriladi, odam uni ko'rmaydi
+const lastText = () => sent('sendMessage').filter((c) => !c.payload.reply_markup?.remove_keyboard).at(-1)?.payload.text as string;
 const hasButton = (call: any, data: string) =>
   JSON.stringify(call?.payload?.reply_markup?.inline_keyboard || []).includes(data);
 
@@ -125,11 +127,13 @@ describe('M4 — Telegram bot (grammY)', () => {
     fileContent = Buffer.from(HEMIS, 'utf8');
   });
 
-  test('/start: 5 tugmali asosiy menyu (➕ 📚 ▶️ 💎 👤)', async () => {
+  test('/start: bitta xabar, tugmalari ostida; pastki klaviatura endi yuborilmaydi', async () => {
     const bot = makeBot();
     await bot.handleUpdate(textUpdate('/start'));
-    const kb = JSON.stringify(sent('sendMessage')[0].payload.reply_markup.keyboard);
-    for (const label of Object.values(MENU)) assert.ok(kb.includes(label), label);
+    assert.equal(sent('sendMessage').length, 1);
+    const [call] = sent('sendMessage');
+    for (const b of ['s:sample', 's:how']) assert.ok(hasButton(call, b), b);
+    assert.equal(call.payload.reply_markup.keyboard, undefined);
   });
 
   test("➕ Test yaratish: 5 usul tugmasi chiqadi", async () => {
@@ -139,29 +143,25 @@ describe('M4 — Telegram bot (grammY)', () => {
     for (const m of ['w:m:file', 'w:m:text', 'w:m:ai', 'w:m:manual', 'w:m:poll']) assert.ok(hasButton(call, m), m);
   });
 
-  test("A) FAYL: hisobot (o'qildi/ogohlantirish), javobsiz savol o'tkazib yuboriladi (jimgina 'A' emas); nashr → yopiq test", async () => {
+  test("A) FAYL: savolsiz-javobsiz ustasiz test bo'ladi; javobsiz savol belgilashga qoladi (jimgina 'A' emas); havola orqali ochiladi", async () => {
     const bot = makeBot();
     await bot.handleUpdate(cbUpdate('w:m:file'));
     await bot.handleUpdate(docUpdate('Fizika 1-modul.txt'));
-    const report = lastText();
-    assert.match(report, /2 ta savol/);
-    assert.match(report, /1 ta savolda to'g'ri javob aniqlanmadi/);
-    assert.equal(getSession(USER).state, 'name');
-
-    await walkToPublish(bot, { cat: 1, time: '30', vis: 'private' });
     const quiz = latestQuizOf(USER)!;
     assert.ok(quiz, 'test yaratilmadi');
     assert.equal(quiz.title, 'Fizika 1-modul', 'avtomatik nom = fayl nomi');
     assert.equal(quiz.total_questions, 2);
-    assert.equal(quiz.visibility, 'private');
+    assert.equal(quiz.review_count, 1);
+    assert.equal(quiz.visibility, 'unlisted');
     assert.equal(quiz.is_public, 0);
-    assert.equal(quiz.time_limit_minutes, 30);
-    assert.equal(quiz.category, 'Tibbiyot');
+    assert.equal(quiz.time_limit_minutes, 5, 'vaqt savol soniga qarab, kamida 5 daqiqa');
     assert.deepEqual(quiz.questions!.map((q) => q.correctAnswer), [0, 1]);
-    assert.equal(getSession(USER).state, 'idle', 'nashrdan keyin holat tozalanadi');
-    // [Boshlash][Chatda yechish][Ulashish][Tahrirlash]
-    const card = [...sent('sendMessage')].reverse().find((c) => hasButton(c, 'q:chat:'))!;
-    for (const part of ['/quiz/' + quiz.id, 'q:chat:' + quiz.id, 'q:share:' + quiz.id, '/editor/' + quiz.id]) assert.ok(JSON.stringify(card.payload.reply_markup).includes(part), part);
+    assert.equal(getSession(USER).state, 'idle', 'usta ochilmaydi');
+    assert.match(lastText(), /1 ta savolda to'g'ri javob belgilanmagan/);
+    for (const part of ['/quiz/' + quiz.id, 'q:chat:' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
+    // Qolgan amallar test kartasida
+    await bot.handleUpdate(cbUpdate('b:q:' + quiz.id));
+    for (const part of ['/quiz/' + quiz.id, 'q:chat:' + quiz.id, 'q:share:' + quiz.id, '/editor/' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
   });
 
   test("A) FAYL: noto'g'ri format va katta fayl rad etiladi", async () => {
@@ -173,7 +173,7 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.match(lastText(), new RegExp(`${env.MAX_UPLOAD_MB} MB`));
     fileContent = Buffer.from('bu test emas');
     await bot.handleUpdate(docUpdate('bosh.txt'));
-    assert.match(lastText(), /❌/);
+    assert.match(lastText(), /savol topa olmadik/);
     assert.equal(getSession(USER).state, 'idle');
   });
 
@@ -181,7 +181,7 @@ describe('M4 — Telegram bot (grammY)', () => {
     const bot = makeBot();
     await bot.handleUpdate(cbUpdate('w:m:text'));
     await bot.handleUpdate(textUpdate('buzuq matn'));
-    assert.match(lastText(), /❌/);
+    assert.match(lastText(), /savol topa olmadik/);
     assert.equal(getSession(USER).state, 'await_text', 'xatoda usta davom etadi');
     await bot.handleUpdate(textUpdate(HEMIS));
     await walkToPublish(bot, { title: 'Matndan test', time: '0', vis: 'unlisted', cat: 0 });
@@ -335,18 +335,17 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.equal(polls.length, 1);
     assert.equal(polls[0].payload.type, 'quiz');
     assert.equal(polls[0].payload.is_anonymous, false);
-    assert.equal(polls[0].payload.correct_option_id, 0);
     assert.ok(polls[0].payload.options.every((o: any) => o.text.length <= 100));
+    // Savollar ham, variantlar ham aralashadi: to'g'ri javob o'rnini so'rovnomaning o'zi aytadi
+    const right = () => sent('sendPoll').at(-1)!.payload.correct_option_ids[0];
 
-    await bot.handleUpdate(pollAnswer('poll' + pollSeq, 0)); // 1-savol to'g'ri
+    await bot.handleUpdate(pollAnswer('poll' + pollSeq, right())); // 1-savol to'g'ri
     assert.equal(sent('sendPoll').length, 2, 'keyingi savol yuborildi');
     await bot.handleUpdate(pollAnswer('poll' + (pollSeq - 1), 3)); // takroriy (eski poll) — e'tiborsiz
     assert.equal(sent('sendPoll').length, 2);
-    await bot.handleUpdate(pollAnswer('poll' + pollSeq, 0)); // 2-savol noto'g'ri (to'g'risi B=1)
+    await bot.handleUpdate(pollAnswer('poll' + pollSeq, (right() + 1) % 4)); // 2-savol noto'g'ri
 
-    const final = lastText();
-    assert.match(final, /Test yakunlandi/);
-    assert.match(final, /1 \/ 2/);
+    assert.match(lastText(), /2 tadan 1 tasi to'g'ri/);
     const att: any = getDatabase().prepare("SELECT id, status, score, total, percentage FROM attempts WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").get(String(USER));
     assert.equal(att.status, 'completed');
     assert.equal(att.score, 1);
@@ -356,11 +355,15 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.ok(gam.xp > 0, 'XP berilishi kerak');
   });
 
-  test("CHATDA YECHISH: yopiq test boshqa foydalanuvchida ishlamaydi; uzun savol alohida xabar bo'ladi", async () => {
+  test("CHATDA YECHISH: yopiq test boshqa foydalanuvchida ishlamaydi; 300 belgidan uzun savol olinmaydi", async () => {
     const owner = USER;
     const bot = makeBot();
     await bot.handleUpdate(cbUpdate('w:m:manual'));
     await bot.handleUpdate(textUpdate('U'.repeat(400)));
+    await bot.handleUpdate(textUpdate('a\nb'));
+    await bot.handleUpdate(cbUpdate('w:man:c:0'));
+    await bot.handleUpdate(cbUpdate('w:man:more'));
+    await bot.handleUpdate(textUpdate('Qisqa savol?'));
     await bot.handleUpdate(textUpdate('a\nb'));
     await bot.handleUpdate(cbUpdate('w:man:c:0'));
     await bot.handleUpdate(cbUpdate('w:man:done'));
@@ -369,8 +372,8 @@ describe('M4 — Telegram bot (grammY)', () => {
 
     calls = [];
     await bot.handleUpdate(cbUpdate('q:chat:' + quiz.id));
-    assert.equal(sent('sendPoll')[0].payload.question.length <= 300, true);
-    assert.ok(sent('sendMessage').some((c) => String(c.payload.text).includes('U'.repeat(400))));
+    assert.deepEqual(sent('sendPoll').map((c) => c.payload.question), ['1/1. Qisqa savol?'], "uzunining o'rniga boshqa savol");
+    assert.ok(!JSON.stringify(calls).includes('UUUU'), 'uzun savol alohida xabar bo\'lib ham kelmaydi');
 
     USER += 1; // boshqa foydalanuvchi
     calls = [];

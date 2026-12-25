@@ -15,7 +15,7 @@ import { miniAppButton, miniAppLink } from '../src/bot/buttons.ts';
 import { startBroadcast, BROADCAST_PER_SECOND } from '../src/services/broadcast.ts';
 import { handleBotMessage, handleCallbackQuery, handleInlineQuery } from '../src/services/telegram-bot.ts';
 import { PLAN_ENTITLEMENTS } from '../src/lib/plan-defaults.ts';
-import { getSession, setSession } from '../src/lib/bot-state.ts';
+import { setSession } from '../src/lib/bot-state.ts';
 import { env } from '../src/lib/env.ts';
 import { parseHemisQuizWithReport as parseHemisText } from '../shared/parser/hemis-parser.ts';
 import { mergeDraft } from '../shared/draft.ts';
@@ -76,7 +76,8 @@ const docUpd = (id: number): any => ({
 const cbUpd = (id: number, data: string, chat: any = chatOf(id)): any => ({
   update_id: ++seq, callback_query: { id: `cb${++seq}`, from: person(id), chat_instance: 'x', data, message: { message_id: ++seq, date: 0, chat, text: 'x' } },
 });
-const textsTo = (chatId: number) => calls.filter((c) => c.method === 'sendMessage' && String(c.body.chat_id) === String(chatId)).map((c) => c.body.text as string);
+// v5/F7: bot o'z xabarini yangilaydi, tahrir ham odam ko'radigan matn (DEC-027)
+const textsTo = (chatId: number) => calls.filter((c) => (c.method === 'sendMessage' || c.method === 'editMessageText') && String(c.body.chat_id) === String(chatId)).map((c) => c.body.text as string);
 const lastKeyboard = () => [...calls].reverse().find((c) => c.body?.reply_markup?.inline_keyboard)?.body.reply_markup.inline_keyboard as any[][];
 
 const q = (n: number) => ({ question: `Savol ${n}?`, options: ['bir', 'ikki', 'uch'], correctAnswer: n % 3 });
@@ -325,13 +326,7 @@ describe('F1.6 — javobi noaniq savollar', () => {
     download = async () => new Response(HEMIS_MIXED);
     const bot = makeBot();
     await bot.handleUpdate(docUpd(USER));
-    assert.match(textsTo(USER).at(-1)!, /2 ta savol[\s\S]*2 ta savolda to'g'ri javob aniqlanmadi/);
-    assert.equal(getSession(USER).data.questions.length, 4);
-    await bot.handleUpdate(cbUpd(USER, 'w:name:auto'));
-    await bot.handleUpdate(cbUpd(USER, 'w:cat:0'));
-    await bot.handleUpdate(cbUpd(USER, 'w:time:0'));
-    await bot.handleUpdate(cbUpd(USER, 'w:vis:unlisted'));
-    await bot.handleUpdate(cbUpd(USER, 'w:pub'));
+    assert.match(textsTo(USER).at(-1)!, /4 savol[\s\S]*2 ta savolda to'g'ri javob belgilanmagan/);
     const row: any = getDatabase().prepare('SELECT id FROM quizzes WHERE user_id = ?').get(String(USER));
     const quiz = getQuiz(row.id)!;
     assert.equal(quiz.total_questions, 2);

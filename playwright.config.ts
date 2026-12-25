@@ -31,9 +31,12 @@ export default defineConfig({
   testDir: 'e2e',
   outputDir: 'build/e2e-natija',
   timeout: 60_000,
+  // Sovuq server (CI) birinchi so'rovga 4 soniyadan ko'proq javob berishi mumkin, 5 soniyalik odatiy kutish yetmaydi
+  expect: { timeout: 15_000 },
   fullyParallel: true,
   workers: 2,
-  reporter: 'list',
+  // CI'da yiqilgan testning sababi GitHub sahifasining o'zida ko'rinsin
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   globalTeardown: './e2e/teardown.ts',
   use: { baseURL: url, channel: 'chrome', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
