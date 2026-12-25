@@ -1,0 +1,259 @@
+/** v5 F6 qabuli: Mini App oqimi ?tma=mock bilan (src/dev/tma-mock.ts). initData haqiqiydagidek bot tokeni bilan imzolanadi. */
+import { expect, test, type Page } from '@playwright/test';
+import crypto, { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const HOUR = 3600;
+
+const QUESTIONS: [string, string[], number][] = [
+  ['Yurak nechta kameradan iborat?', ['Ikkita', 'Uchta', "To'rtta", 'Beshta'], 2],
+  ['Insulin qaysi hujayralarda ishlab chiqariladi?', ['Alfa', 'Beta', 'Delta', 'Atsinar'], 1],
+  ['Kislorodni qonda nima tashiydi?', ['Albumin', 'Fibrinogen', 'Globulin', 'Gemoglobin'], 3],
+];
+const UNCLEAR = 1;
+const FILE = QUESTIONS.map(([q, options, right], i) => [q, ...options.map((o, k) => (k === right && i !== UNCLEAR ? '#' : '') + o)].join('\n====\n')).join('\n++++\n');
+
+function signed(id: number, ageSeconds = 0): string {
+  const data: Record<string, string> = { auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds), query_id: randomUUID(), user: JSON.stringify({ id, first_name: 'Aziza' }) };
+  const check = Object.keys(data).sort().map((k) => `${k}=${data[k]}`).join('\n');
+  const key = crypto.createHmac('sha256', 'WebAppData').update(process.env.E2E_BOT_TOKEN!).digest();
+  return new URLSearchParams({ ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') }).toString();
+}
+const newId = () => Number(String(Date.now()).slice(-8) + crypto.randomInt(100));
+
+function db<T>(use: (d: any) => T): T {
+  const d = new DatabaseSync(path.join(process.env.E2E_DATA_DIR!, 'mini-app', 'quizgen.db'));
+  d.exec('PRAGMA busy_timeout = 5000');
+  try { return use(d); } finally { d.close(); }
+}
+/** Foydalanuvchi, pullik tarif va testi bor */
+function seed(id: number): string {
+  const quiz = randomUUID();
+  db((d) => {
+    d.prepare("INSERT INTO users (id, first_name) VALUES (?, 'Aziza')").run(String(id));
+    d.prepare("INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at) VALUES (?, ?, 'pro', ?, ?)").run(randomUUID(), String(id), Date.now() - 1000, Date.now() + 86_400_000);
+    d.prepare("INSERT INTO quizzes (id, user_id, title, total_questions, slug, visibility, status, ticket_no) VALUES (?, ?, 'Fiziologiya', ?, ?, 'unlisted', 'published', 1)").run(quiz, String(id), QUESTIONS.length, `fiziologiya-${quiz.slice(0, 6)}`);
+    QUESTIONS.forEach(([q, options, right], i) => d.prepare('INSERT INTO questions (id, quiz_id, question_text, options, correct_answer) VALUES (?, ?, ?, ?, ?)').run(`${quiz}-${i}`, quiz, q, JSON.stringify(options), right));
+  });
+  return quiz;
+}
+
+/** Mini App'ni ochadi: bot tugmasi yoki havola bosilgandagidek */
+async function open(page: Page, id: number, o: { start?: string; theme?: string; version?: string; age?: number; path?: string } = {}) {
+  const q = new URLSearchParams({ tma: 'mock', tmaAuth: signed(id, o.age), ...(o.start && { tmaStart: o.start }), ...(o.theme && { tmaTheme: o.theme }), ...(o.version && { tmaVersion: o.version }) });
+  await page.goto(`${o.path ?? '/'}?${q}`);
+}
+const tg = (page: Page) => ({
+  main: page.locator('[data-tg=main]'), second: page.locator('[data-tg=secondary]'), back: page.locator('[data-tg=back]'),
+  calls: () => page.evaluate(() => (window as any).tmaMock.calls as string[]),
+  handlers: () => page.evaluate(() => Object.values((window as any).tmaMock.handlers as Record<string, Set<unknown>>).map((s) => s.size)),
+});
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Asosiy menyu' });
+const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+async function answer(page: Page, choose: (right: string, options: string[]) => string) {
+  const text = await page.getByRole('heading', { level: 1 }).innerText();
+  const [, options, right] = QUESTIONS.find(([q]) => text.includes(q))!;
+  await page.getByRole('button', { name: choose(options[right], options) }).click();
+}
+const wrong = (right: string, options: string[]) => options.find((o) => o !== right)!;
+
+let errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  // Vite'ning o'zi: HMR o'chiq, uning soketi ochilmaydi
+  page.on('pageerror', (e) => { if (e.message !== 'WebSocket closed without opened.') errors.push(e.message); });
+  page.on('console', (m) => { if (m.text().startsWith('[tma]')) errors.push(m.text()); });
+  await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+test('fayldan natijagacha, hammasi Telegram tugmalari bilan', async ({ page }) => {
+  const id = newId(), t = tg(page);
+  await open(page, id);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Birinchi testingizni yuklang');
+  await expect(nav(page)).toBeVisible();
+  await expect(t.main).toBeHidden();
+  await noSideScroll(page);
+
+  // Tekshirish: pastki menyu ham, veb tugmalar ham yo'q
+  await page.getByTestId('file').setInputFiles({ name: 'Fiziologiya.txt', mimeType: 'text/plain', buffer: Buffer.from(FILE) });
+  await expect(t.main).toHaveText('Hozircha 2 tasi bilan boshlash');
+  await expect(nav(page)).toHaveCount(0);
+  await expect(page.getByText('Orqaga', { exact: true })).toHaveCount(1); // Telegram'niki
+  await page.getByRole('button', { name: QUESTIONS[UNCLEAR][1][QUESTIONS[UNCLEAR][2]] }).click();
+  await expect(t.main).toHaveText('Testni boshlash');
+  await noSideScroll(page);
+  await t.main.click();
+
+  // Test: belgilash ikkinchi tugmada, yopishdan oldin Telegram so'raydi
+  await expect(page).toHaveURL(/\/quiz\//);
+  await expect(t.second).toHaveText('Belgilash');
+  await t.second.click();
+  await expect(t.second).toHaveText('Belgilandi');
+  await expect(nav(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Keyingi|Yakunlash|Belgilash)/ }).and(page.locator('#root *'))).toHaveCount(0);
+  await noSideScroll(page);
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    await answer(page, i === 0 ? wrong : (right) => right);
+    await expect(t.main).toHaveText(i < QUESTIONS.length - 1 ? 'Keyingi savol' : 'Yakunlash');
+    await t.main.click();
+    if (i === 0) { // ilova yopilib ochilsa, shu joydan davom etadi
+      await expect(page.getByText('SAVOL № 2')).toBeVisible();
+      await page.reload();
+      await expect(page.getByText('SAVOL № 2')).toBeVisible();
+    }
+  }
+
+  // Natija
+  await expect(page).toHaveURL(/\/result\//);
+  await expect(page.getByRole('img', { name: "Natija: 67 foiz, 3 tadan 2 ta to'g'ri" })).toBeVisible();
+  await expect(t.main).toHaveText('1 xatoni takrorlash');
+  await expect(t.second).toHaveText('Ulashish');
+  await noSideScroll(page);
+  await t.second.click();
+  await expect.poll(t.calls).toContain('shareMessage tayyor-xabar');
+  const calls = await t.calls();
+  for (const pair of [['confirm on', 'confirm off'], ['swipes off', 'swipes on']]) {
+    const count = pair.map((c) => calls.filter((x) => x.trim() === c).length);
+    expect(count[0], pair[0]).toBeGreaterThan(0);
+    expect(count[1], pair[1]).toBe(count[0]);
+  }
+  expect(await t.handlers()).toEqual([1, 1, 1]);
+
+  // Orqaga: bosh sahifada hamma tugma uzilgan
+  while (new URL(page.url()).pathname !== '/') { const at = page.url(); await t.back.click(); await expect(page).not.toHaveURL(at); }
+  await expect(page.getByText('Bugun nimani takrorlaymiz?')).toBeVisible();
+  await expect(t.back).toHaveText('Yopish');
+  await expect(t.main).toBeHidden();
+  expect(await t.handlers()).toEqual([0, 0, 0]);
+});
+
+test("xatolar va o'rganish rejimi: javob darhol, keyin \"avval adashgansiz\" belgisi", async ({ page }) => {
+  const id = newId(), quiz = seed(id), t = tg(page);
+  await open(page, id, { start: `quiz_${quiz}` });
+  await expect(page).toHaveURL(new RegExp(quiz));
+  for (let i = 0; i < QUESTIONS.length; i++) { await answer(page, i === 0 ? wrong : (right) => right); await t.main.click(); }
+  await expect(t.main).toHaveText('1 xatoni takrorlash');
+
+  await page.goto(`/quiz/${quiz}?mode=study`);
+  await expect(t.main).toHaveText('Javobni tanlang');
+  await expect(t.main).toBeDisabled();
+  let marked = 0;
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    marked += await page.getByText('avval adashgansiz').count();
+    await answer(page, (right) => right);
+    await expect(page.getByText("To'g'ri.")).toBeVisible();
+    await expect(t.main).toBeEnabled();
+    if (i < QUESTIONS.length - 1) { await t.main.click(); await expect(page.getByText(`SAVOL № ${i + 2}`)).toBeVisible(); }
+  }
+  expect(marked).toBe(1);
+
+  // Oyna ochiq: sahifaning tugmalari yo'q, "Orqaga" oynani yopadi
+  await page.getByRole('button', { name: /Savollar xaritasini ochish/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(t.main).toBeHidden();
+  await t.back.dispatchEvent('click');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(t.main).toHaveText('Yakunlash');
+});
+
+test('kartochka: "Bilaman" va "Yana ko\'rsat"', async ({ page }) => {
+  const id = newId(), quiz = seed(id), t = tg(page);
+  await open(page, id);
+  await expect(page.getByText('Testlarim')).toBeVisible();
+  await page.getByRole('link', { name: /Kartochkalar/ }).click();
+  await expect(page).toHaveURL(`/flashcards/${quiz}`);
+  await expect(t.main).toHaveText('Bilaman');
+  await expect(t.second).toHaveText("Yana ko'rsat");
+  await expect(nav(page)).toHaveCount(0);
+  await noSideScroll(page);
+  await t.second.click();
+  await t.main.click();
+  await t.main.click();
+  await expect(page.getByText("3 ta kartochka ko'rildi.")).toBeVisible();
+  await expect(t.main).toBeHidden();
+  await expect.poll(() => db((d) => d.prepare('SELECT box FROM flashcard_progress WHERE user_id = ? ORDER BY box').all(String(id)).map((r: any) => r.box))).toEqual([0, 1, 1]);
+});
+
+test("tarif: narx asosiy tugmada, Click tashqi brauzerda ochiladi, qaytganda obuna yangilanadi", async ({ page }) => {
+  const id = newId(), t = tg(page);
+  await open(page, id, { start: 'pay_pro' });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(t.main).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Bekor qilish' }).click();
+  await expect(t.main).toHaveText(/^\d[\d\s]*\sso'm\sto'lash$/);
+  await expect(nav(page)).toHaveCount(0);
+  await noSideScroll(page);
+
+  await t.main.click();
+  await page.getByRole('dialog').getByRole('button', { name: "To'lash" }).click();
+  await expect.poll(async () => (await t.calls()).filter((c) => c.startsWith('openLink https://my.click.uz/')).length).toBe(1);
+  await expect(page).toHaveURL('/pricing');
+  // Odam brauzerda to'ladi, to'lov tizimi xabari keldi va u ilovaga qaytdi
+  db((d) => {
+    d.prepare("UPDATE orders SET status = 'completed' WHERE user_id = ?").run(String(id));
+    d.prepare("INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at) VALUES (?, ?, 'pro', ?, ?)").run(randomUUID(), String(id), Date.now() - 1000, Date.now() + 86_400_000);
+  });
+  const asked = page.waitForRequest('**/api/subscriptions/status', { timeout: 2000 });
+  await page.evaluate(() => (window as any).tmaMock.emit('activated'));
+  await asked;
+  await expect(page.getByText(/^To'lov qabul qilindi/)).toBeVisible();
+});
+
+test('startapp: noto\'g\'ri havola bosh sahifani ochadi, /login hech qachon ko\'rinmaydi', async ({ page }) => {
+  const id = newId();
+  for (const start of ['room_abc123', '../admin', 'quiz_']) {
+    await open(page, id, { start });
+    await expect(page.getByText('Birinchi testingizni yuklang')).toBeVisible();
+  }
+  await page.goto('/login?next=/library');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByText('Birinchi testingizni yuklang')).toBeVisible();
+});
+
+test('initData 24 soatdan eski: "Yopib, qayta oching"', async ({ page }) => {
+  const t = tg(page);
+  await open(page, newId(), { age: 25 * HOUR, path: '/library' });
+  await expect(page.getByText('Ilova uzoq ochiq turibdi. Yopib, qayta oching.')).toBeVisible();
+  await expect(page.getByRole('link')).toHaveCount(0);
+  await page.locator('#root').getByRole('button', { name: 'Yopish' }).click();
+  expect(await t.calls()).toContain('close');
+});
+
+test('token eskirsa, sessiya initData bilan jimgina yangilanadi', async ({ page }) => {
+  const id = newId();
+  seed(id);
+  let logins = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/auth/tma')) logins++; });
+  await open(page, id);
+  await expect(page.getByText('Testlarim')).toBeVisible();
+  const before = logins;
+  let refused = false;
+  await page.route('**/api/me/dashboard', (r) => { if (refused) return r.continue(); refused = true; return r.fulfill({ status: 401, json: { error: 'eskirgan' } }); });
+  await nav(page).getByRole('link', { name: 'Tarix' }).click();
+  await nav(page).getByRole('link', { name: 'Bosh' }).click();
+  await expect(page.getByText('Testlarim')).toBeVisible();
+  expect([refused, logins - before]).toEqual([true, 1]);
+});
+
+test('mavzu Telegram bilan birga almashadi, tugma rangi ham; eski Telegram\'da sahifa tugmani o\'zi chizadi', async ({ page }) => {
+  const id = newId(), quiz = seed(id), t = tg(page), html = page.locator('html');
+  await open(page, id, { theme: 'dark', start: `quiz_${quiz}` });
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(t.main).toHaveCSS('background-color', 'rgb(62, 136, 247)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await page.evaluate(() => (window as any).tmaMock.setTheme('light'));
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(t.main).toHaveCSS('background-color', 'rgb(0, 122, 255)');
+  expect((await t.calls()).filter((c) => c === 'bottomBar secondary_bg_color').length).toBeGreaterThan(1);
+
+  await open(page, id, { version: '7.0', start: `quiz_${quiz}` });
+  await expect(t.main).toBeVisible();
+  await expect(t.second).toBeHidden();
+  await page.locator('#root').getByRole('button', { name: 'Belgilash' }).click();
+  await expect(page.locator('#root').getByRole('button', { name: 'Belgilandi' })).toBeVisible();
+  const calls = await t.calls();
+  expect(calls.filter((c) => /^(bottomBar|swipes)/.test(c))).toEqual([]);
+});

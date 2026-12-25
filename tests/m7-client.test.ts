@@ -57,7 +57,7 @@ describe('M7 — Telegram Mini App: theme, BackButton, MainButton', () => {
   const vars: Record<string, string> = {};
   const handlers: Record<string, Function> = {};
   const g: any = globalThis;
-  let hooks: typeof import('../src/lib/tma-hooks.ts');
+  let hooks: typeof import('../src/tma/sdk.ts');
 
   before(async () => {
     g.window = {
@@ -74,7 +74,7 @@ describe('M7 — Telegram Mini App: theme, BackButton, MainButton', () => {
       },
     };
     g.document = { documentElement: { style: { setProperty: (k: string, v: string) => (vars[k] = v) }, dataset: {} as any } };
-    hooks = await import('../src/lib/tma-hooks.ts');
+    hooks = await import('../src/tma/sdk.ts');
   });
   after(() => {
     delete g.window;

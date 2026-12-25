@@ -12,7 +12,7 @@ import express from 'express';
 import { filesFor, JS_LIMIT_KB, CSS_LIMIT_KB } from '../scripts/check-bundle.ts';
 import { shouldReload } from '../src/lib/lazy-page.ts';
 import { mountSpa } from '../src/lib/spa.ts';
-import { applyTelegramTheme } from '../src/lib/tma-hooks.ts';
+import { applyTelegramTheme } from '../src/tma/sdk.ts';
 
 const read = (p: string) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
