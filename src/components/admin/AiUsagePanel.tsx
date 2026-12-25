@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, RefreshCw } from 'lucide-react';
 
 interface Period { calls: number; inputTokens: number; outputTokens: number; costUsd: number }
 interface Usage {
@@ -43,34 +42,29 @@ export default function AiUsagePanel({ authFetch }: Props) {
   useEffect(() => { load(); }, []);
 
   const box = 'rounded-btn bg-paper border border-line p-4';
-  const note = 'rounded-xl border border-marker bg-marker-soft px-3 py-2 text-xs text-ink break-words';
+  const note = 'rounded-xl border border-marker bg-marker-soft px-3 py-2 text-sm text-ink break-words';
 
   return (
     <section className="p-5 rounded-card bg-paper border border-line space-y-4" aria-label="AI xarajati">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-ink"><Coins className="w-4 h-4 text-link" /> AI xarajati</h3>
-        <button onClick={load} className="px-3 py-2 rounded-xl text-xs font-bold bg-desk hover:bg-pen-soft text-ink-2 flex items-center gap-1.5">
-          <RefreshCw className="w-3 h-3" /> Yangilash
-        </button>
-      </div>
+      <h2 className="text-lg font-extrabold text-ink">AI xarajati</h2>
 
-      {failed && <div className={note}>Xarajatni yuklab bo'lmadi. "Yangilash" tugmasini bosing.</div>}
-      {!usage && !failed && <div className="text-xs text-ink-3">Yuklanmoqda...</div>}
+      {failed && <div className={note}>Xarajatni yuklab bo'lmadi. Yuqoridagi "Yangilash" tugmasini bosing.</div>}
+      {!usage && !failed && <div className="text-sm text-ink-3">Yuklanmoqda…</div>}
 
       {usage && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {([['Bugun', usage.today], ['7 kun', usage.week], ['30 kun', usage.month]] as const).map(([label, p]) => (
               <div key={label} className={box}>
-                <div className="text-xs font-bold text-ink-3">{label}</div>
+                <div className="text-sm font-bold text-ink-3">{label}</div>
                 <div className="text-xl font-extrabold text-ink">{usd(p.costUsd)}</div>
-                <div className="text-xs text-ink-3">{count(p.calls)} ta so'rov</div>
-                <div className="text-xs text-ink-3">Token: {count(p.inputTokens)} kirish, {count(p.outputTokens)} chiqish</div>
+                <div className="text-sm text-ink-3">{count(p.calls)} ta so'rov</div>
+                <div className="text-sm text-ink-3">Token: {count(p.inputTokens)} kirish, {count(p.outputTokens)} chiqish</div>
               </div>
             ))}
           </div>
 
-          <div className="text-xs text-ink-2 space-y-1">
+          <div className="text-sm text-ink-2 space-y-1">
             <div>Kunlik budjet: <b className="text-ink">{usd(usage.budgetUsd)}</b>, qoldi: <b className={usage.leftUsd > 0 ? 'text-ink' : 'text-red'}>{usd(usage.leftUsd)}</b>. Kun Toshkent vaqti bilan almashadi.</div>
             <div>Model: <b className="text-ink">{usage.model}</b></div>
             <div>Fayl keshi: {count(usage.cache.files)} ta natija, {(usage.cache.bytes / 1024 / 1024).toFixed(1)} MB</div>
@@ -81,13 +75,13 @@ export default function AiUsagePanel({ authFetch }: Props) {
           {usage.lastError && <div className={note}>Oxirgi xato, {when(usage.lastError.at)}: {usage.lastError.message}</div>}
 
           <div>
-            <h4 className="text-xs font-bold text-ink-3 mb-2">Eng ko'p sarflaganlar, 30 kun</h4>
+            <h3 className="text-sm font-bold text-ink-3 mb-2">Eng ko'p sarflaganlar, 30 kun</h3>
             {usage.top.length === 0 ? (
-              <div className="text-xs text-ink-3">Hali AI so'rovi bo'lmagan.</div>
+              <div className="text-sm text-ink-3">Hali AI so'rovi bo'lmagan.</div>
             ) : (
               <ol className="divide-y divide-line">
                 {usage.top.map((t, i) => (
-                  <li key={t.userId} className="flex items-center gap-3 py-2 text-xs">
+                  <li key={t.userId} className="flex items-center gap-3 py-2 text-sm">
                     <span className="w-5 text-ink-3 tabular-nums">{i + 1}</span>
                     <span className="flex-1 min-w-0 truncate text-ink-2">
                       {t.firstName || 'Ismsiz'} <span className="text-ink-3">{t.username ? `@${t.username}` : t.userId}</span>

@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Cpu, Save, RotateCcw, Power, UserCog } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { cn } from '../../lib/utils';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { field } from '../ui/field';
 import AiUsagePanel from './AiUsagePanel';
+import { Status } from './shared';
 
 type AuthFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -10,8 +13,6 @@ interface PlanRow {
   name: string;
   subtitle: string;
   priceSom: number;
-  /** null: Stars bilan sotilmaydi */
-  starsPrice: number | null;
   durationDays: number;
   isActive: boolean;
   features: string[];
@@ -23,218 +24,122 @@ interface Props {
   notify: (kind: 'success' | 'error', text: string) => void;
 }
 
-const BOOL_FEATURES: { key: string; label: string }[] = [
-  { key: 'editor', label: 'Editor' },
-  { key: 'flashcards', label: 'Flashcards' },
-  { key: 'wrong_only', label: 'Faqat xatolar' },
-];
+const LIMITS = [['ai_daily_limit', "AI so'rov, kuniga"], ['max_questions', 'Bitta testda savol'], ['max_quizzes', 'Testlar soni'], ['library_saves', 'Saqlangan testlar']] as const;
+const SWITCHES = [['editor', 'Tahrirlash'], ['flashcards', 'Kartochkalar'], ['wrong_only', 'Faqat xatolarni ishlash']] as const;
+const FORMATS = ['txt', 'docx', 'xlsx', 'json'] as const;
 
-/** Admin: tariflar CRUD (narx, muddat, ruxsatlar), AI o'chirgich va foydalanuvchining shaxsiy AI limiti. */
+/** Admin: tariflar (narx, muddat, ruxsatlar) va AI o'chirgich. Stars narxi: PaymentsPanel. Odamning shaxsiy AI limiti: UserCard. */
 export default function PlansPanel({ authFetch, notify }: Props) {
   const [plans, setPlans] = useState<PlanRow[]>([]);
-  const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  const [limitUserId, setLimitUserId] = useState('');
-  const [limitValue, setLimitValue] = useState<string>('');
+  const [resetting, setResetting] = useState<PlanRow | null>(null);
 
   const load = async () => {
     const [p, a] = await Promise.all([authFetch('/api/admin/plans'), authFetch('/api/admin/settings/ai')]);
-    if (p.ok) setPlans((await p.json()).plans);
-    if (a.ok) setAiEnabled((await a.json()).enabled);
+    if (!p.ok || !a.ok) throw new Error();
+    setPlans((await p.json()).plans);
+    setAiEnabled((await a.json()).enabled);
   };
   useEffect(() => {
     load().catch(() => notify('error', "Tariflarni yuklab bo'lmadi"));
   }, []);
 
-  const patch = (id: string, changes: Partial<PlanRow> | { entitlements: Record<string, any> }) =>
-    setPlans((list) =>
-      list.map((p) =>
-        p.id === id
-          ? ({ ...p, ...changes, entitlements: { ...p.entitlements, ...((changes as any).entitlements || {}) } } as PlanRow)
-          : p
-      )
-    );
+  const patch = (id: string, changes: Partial<PlanRow>) => setPlans((list) => list.map((p) => (p.id === id ? { ...p, ...changes, entitlements: { ...p.entitlements, ...changes.entitlements } } : p)));
+  const post = (url: string, method: string, body?: unknown) => authFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
 
   const save = async (p: PlanRow) => {
     setSaving(p.id);
     try {
-      const body: any = { name: p.name, entitlements: p.entitlements };
-      if (p.id !== 'free') {
-        body.priceSom = p.priceSom;
-        body.starsPrice = p.starsPrice;
-        body.durationDays = p.durationDays;
-        body.isActive = p.isActive;
-      }
-      const res = await authFetch(`/api/admin/plans/${p.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const { name, subtitle, entitlements } = p;
+      const features = p.features.map((f) => f.trim()).filter(Boolean);
+      const res = await post(`/api/admin/plans/${p.id}`, 'PUT', { name, subtitle, features, entitlements, ...(p.id !== 'free' && { priceSom: p.priceSom, durationDays: p.durationDays, isActive: p.isActive }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.details?.[0]?.message || data.error || 'Xatolik');
-      notify('success', `${p.name} saqlandi`);
-      await load();
+      patch(p.id, data.plan);
+      notify('success', `${name} saqlandi`);
     } catch (e: any) {
       notify('error', e.message);
-    } finally {
-      setSaving(null);
     }
+    setSaving(null);
   };
 
-  const reset = async (id: string) => {
-    const res = await authFetch(`/api/admin/plans/${id}/reset`, { method: 'POST' });
-    if (res.ok) {
-      notify('success', 'Boshlang\'ich qiymatlar tiklandi');
-      load();
-    } else notify('error', 'Tiklab bo\'lmadi');
+  const reset = async (p: PlanRow) => {
+    setSaving(p.id);
+    const res = await post(`/api/admin/plans/${p.id}/reset`, 'POST').catch(() => null);
+    if (res?.ok) {
+      patch(p.id, (await res.json()).plan);
+      notify('success', "Boshlang'ich qiymatlar tiklandi");
+    } else notify('error', "Tiklab bo'lmadi");
+    setSaving(null);
+    setResetting(null);
   };
 
   const toggleAi = async () => {
-    const res = await authFetch('/api/admin/settings/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: !aiEnabled }),
-    });
-    if (res.ok) {
+    setSaving('ai');
+    const res = await post('/api/admin/settings/ai', 'POST', { enabled: !aiEnabled }).catch(() => null);
+    if (res?.ok) {
       setAiEnabled(!aiEnabled);
-      notify('success', !aiEnabled ? 'AI yoqildi' : "AI o'chirildi");
+      notify('success', aiEnabled ? "AI o'chirildi" : 'AI yoqildi');
     } else notify('error', "Sozlamani o'zgartirib bo'lmadi");
+    setSaving(null);
   };
 
-  const applyLimit = async (clear: boolean) => {
-    if (!limitUserId.trim()) return notify('error', 'Foydalanuvchi ID sini kiriting');
-    const limit = clear ? null : Number(limitValue);
-    if (!clear && (!Number.isInteger(limit) || (limit as number) < 0)) return notify('error', "Limit 0 yoki undan katta butun son bo'lishi kerak");
-    const res = await authFetch(`/api/admin/users/${encodeURIComponent(limitUserId.trim())}/ai-limit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ limit, resetToday: clear }),
-    });
-    const data = await res.json();
-    if (res.ok) notify('success', `AI limiti: ${data.entitlements.entitlements.ai_daily_limit} / kun`);
-    else notify('error', data.error || 'Xatolik');
-  };
-
-  const card = 'p-5 rounded-card bg-paper border border-line';
-  const input = 'w-full bg-paper border border-line rounded-xl px-3 py-2 text-xs text-ink focus:border-pen';
+  const card = 'rounded-card border border-line bg-paper p-5';
+  const label = 'block text-[15px] font-semibold text-ink';
+  const input = cn(field, 'mt-1 px-3 py-2');
+  const check = 'flex min-h-11 cursor-pointer items-center gap-2 text-[15px] font-semibold text-ink-2';
 
   return (
-    <div className="space-y-6">
-      {/* AI o'chirgich */}
-      <div className={cn(card, 'flex items-center justify-between gap-4 flex-wrap')}>
-        <div className="flex items-center gap-3">
-          <Cpu className={cn('w-5 h-5', aiEnabled ? 'text-green' : 'text-red')} />
-          <div>
-            <div className="text-sm font-bold text-ink">AI generatsiya (o'chirgich)</div>
-            <div className="text-xs text-ink-3">O'chirilsa web va botda AI test yaratish to'xtaydi; HEMIS fayl va qo'lda yaratish ishlayveradi.</div>
-          </div>
+    <div className="space-y-5">
+      <div className={cn(card, 'flex flex-wrap items-center justify-between gap-4')}>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold text-ink">AI bilan savol tuzish {aiEnabled !== null && <Status of={aiEnabled ? ['Yoqilgan', 'good'] : ["O'chirilgan", 'bad']} />}</h2>
+          <p className="text-[15px] text-ink-2">O'chirilsa, sayt va botda AI test tuzish to'xtaydi. Fayl yuklash va qo'lda yaratish ishlayveradi.</p>
         </div>
-        <button
-          onClick={toggleAi}
-          className={cn(
-            'px-4 py-2 rounded-btn text-xs font-bold flex items-center gap-2',
-            aiEnabled ? 'bg-red-solid hover:opacity-90 text-on-pen' : 'bg-green-solid hover:opacity-90 text-on-pen'
-          )}
-        >
-          <Power className="w-3.5 h-3.5" /> {aiEnabled ? "AI ni o'chirish" : 'AI ni yoqish'}
-        </button>
+        {aiEnabled !== null && <Button size="sm" variant="outline" loading={saving === 'ai'} onClick={toggleAi}>{aiEnabled ? "AI ni o'chirish" : 'AI ni yoqish'}</Button>}
       </div>
 
       <AiUsagePanel authFetch={authFetch} />
 
-      {/* Tariflar */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {plans.map((p) => (
-          <div key={p.id} className={card}>
-            <div className="flex items-center justify-between mb-4 gap-3">
-              <input className={cn(input, 'font-extrabold max-w-[220px]')} value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} aria-label="Tarif nomi" />
-              <span className="text-xs font-bold text-ink-3">{p.id}</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              <label className="text-xs text-ink-3 font-bold">
-                Narx (so'm)
-                <input type="number" min={1000} disabled={p.id === 'free'} className={input} value={p.priceSom}
-                  onChange={(e) => patch(p.id, { priceSom: Number(e.target.value) })} />
-              </label>
-              <label className="text-xs text-ink-3 font-bold">
-                Muddat (kun)
-                <input type="number" min={1} disabled={p.id === 'free'} className={input} value={p.durationDays}
-                  onChange={(e) => patch(p.id, { durationDays: Number(e.target.value) })} />
-              </label>
-              {p.id !== 'free' && (
-                <label className="col-span-2 text-xs text-ink-3 font-bold">
-                  Narx (Telegram Stars), bo'sh qolsa Stars bilan sotilmaydi
-                  <input type="number" min={1} className={input} value={p.starsPrice ?? ''}
-                    onChange={(e) => patch(p.id, { starsPrice: e.target.value ? Number(e.target.value) : null })} />
-                </label>
-              )}
-              <label className="text-xs text-ink-3 font-bold">
-                AI / kun
-                <input type="number" min={0} className={input} value={p.entitlements.ai_daily_limit}
-                  onChange={(e) => patch(p.id, { entitlements: { ai_daily_limit: Number(e.target.value) } })} />
-              </label>
-              <label className="text-xs text-ink-3 font-bold">
-                Maks. savol / test
-                <input type="number" min={1} className={input} value={p.entitlements.max_questions}
-                  onChange={(e) => patch(p.id, { entitlements: { max_questions: Number(e.target.value) } })} />
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-3 mb-3">
-              {BOOL_FEATURES.map((f) => (
-                <label key={f.key} className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
-                  <input type="checkbox" checked={Boolean(p.entitlements[f.key])}
-                    onChange={(e) => patch(p.id, { entitlements: { [f.key]: e.target.checked } })} />
-                  {f.label}
-                </label>
-              ))}
-              {(['txt', 'docx', 'xlsx', 'json'] as const).map((fmt) => (
-                <label key={fmt} className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
-                  <input type="checkbox" checked={(p.entitlements.export_formats || []).includes(fmt)}
-                    onChange={(e) => {
-                      const cur: string[] = p.entitlements.export_formats || [];
-                      patch(p.id, { entitlements: { export_formats: e.target.checked ? [...cur, fmt] : cur.filter((x) => x !== fmt) } });
-                    }} />
-                  .{fmt}
-                </label>
+          <form key={p.id} aria-label={p.name} className={cn(card, 'space-y-3')} onSubmit={(e) => { e.preventDefault(); save(p); }}>
+            <div className="grid grid-cols-2 gap-3">
+              <label className={label}>Nomi<input className={input} required minLength={2} maxLength={60} value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} /></label>
+              <label className={label}>Izohi<input className={input} maxLength={120} value={p.subtitle ?? ''} onChange={(e) => patch(p.id, { subtitle: e.target.value })} /></label>
+              {p.id !== 'free' && <>
+                <label className={label}>Narxi, so'm<input type="number" required min={1000} className={input} value={p.priceSom || ''} onChange={(e) => patch(p.id, { priceSom: Number(e.target.value) })} /></label>
+                <label className={label}>Muddati, kun<input type="number" required min={1} max={3650} className={input} value={p.durationDays || ''} onChange={(e) => patch(p.id, { durationDays: Number(e.target.value) })} /></label>
+              </>}
+              {LIMITS.map(([key, name]) => (
+                <label key={key} className={label}>{name}<input type="number" required min={key.startsWith('max') ? 1 : 0} className={input} value={p.entitlements[key] ?? ''} onChange={(e) => patch(p.id, { entitlements: { [key]: e.target.value === '' ? '' : Number(e.target.value) } })} /></label>
               ))}
             </div>
-
-            <div className="flex items-center justify-between gap-2">
-              {p.id !== 'free' ? (
-                <label className="flex items-center gap-1.5 text-xs text-ink-2 font-bold cursor-pointer">
-                  <input type="checkbox" checked={p.isActive} onChange={(e) => patch(p.id, { isActive: e.target.checked })} />
-                  Sotuvda
-                </label>
-              ) : <span />}
-              <div className="flex gap-2">
-                <button onClick={() => reset(p.id)} className="px-3 py-2 rounded-xl text-xs font-bold bg-desk hover:bg-pen-soft text-ink-2 flex items-center gap-1.5">
-                  <RotateCcw className="w-3 h-3" /> Tiklash
-                </button>
-                <button onClick={() => save(p)} disabled={saving === p.id}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-pen hover:opacity-90 text-on-pen flex items-center gap-1.5 disabled:opacity-50">
-                  <Save className="w-3 h-3" /> Saqlash
-                </button>
-              </div>
+            <div className="flex flex-wrap gap-x-5">
+              {SWITCHES.map(([key, name]) => <label key={key} className={check}><input type="checkbox" className="size-5 accent-pen" checked={Boolean(p.entitlements[key])} onChange={(e) => patch(p.id, { entitlements: { [key]: e.target.checked } })} />{name}</label>)}
             </div>
-          </div>
+            <div className="flex flex-wrap items-center gap-x-5">
+              <span className="text-[15px] font-semibold text-ink">Yuklab olish:</span>
+              {FORMATS.map((f) => {
+                const now: string[] = p.entitlements.export_formats || [];
+                return <label key={f} className={check}><input type="checkbox" className="size-5 accent-pen" checked={now.includes(f)} onChange={(e) => patch(p.id, { entitlements: { export_formats: e.target.checked ? [...now, f] : now.filter((x) => x !== f) } })} />.{f}</label>;
+              })}
+            </div>
+            <label className={label}>Tariflar sahifasidagi ro'yxat, har qatorda bitta<textarea rows={4} className={cn(input, 'text-[15px]')} value={p.features.join('\n')} onChange={(e) => patch(p.id, { features: e.target.value.split('\n') })} /></label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {p.id !== 'free' ? <label className={check}><input type="checkbox" className="size-5 accent-pen" checked={p.isActive} onChange={(e) => patch(p.id, { isActive: e.target.checked })} />Sotuvda</label> : <span className="text-[15px] text-ink-3">Bepul tarif doim ochiq</span>}
+              <div className="flex gap-2"><Button size="sm" variant="quiet" onClick={() => setResetting(p)}>Boshlang'ich holat</Button><Button type="submit" size="sm" loading={saving === p.id && !resetting}>Saqlash</Button></div>
+            </div>
+          </form>
         ))}
       </div>
 
-      {/* Shaxsiy AI limiti */}
-      <div className={card}>
-        <div className="flex items-center gap-2 mb-3">
-          <UserCog className="w-4 h-4 text-link" />
-          <h3 className="text-sm font-bold text-ink">Foydalanuvchining shaxsiy AI limiti</h3>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input className={input} placeholder="Telegram ID" value={limitUserId} onChange={(e) => setLimitUserId(e.target.value)} />
-          <input className={input} type="number" min={0} placeholder="Kunlik limit (0 = bloklash)" value={limitValue} onChange={(e) => setLimitValue(e.target.value)} />
-          <button onClick={() => applyLimit(false)} className="px-4 py-2 rounded-xl text-xs font-bold bg-pen hover:opacity-90 text-on-pen whitespace-nowrap">O'rnatish</button>
-          <button onClick={() => applyLimit(true)} className="px-4 py-2 rounded-xl text-xs font-bold bg-desk hover:bg-pen-soft text-ink-2 whitespace-nowrap">Tarifga qaytarish + bugungini nolga</button>
-        </div>
-      </div>
+      {resetting && (
+        <Dialog title={`${resetting.name}: boshlang'ich holat`} onClose={saving ? undefined : () => setResetting(null)} actions={<><Button size="sm" variant="outline" disabled={Boolean(saving)} onClick={() => setResetting(null)}>Bekor qilish</Button><Button size="sm" loading={Boolean(saving)} onClick={() => reset(resetting)}>Tiklash</Button></>}>
+          <p>Siz o'zgartirgan nom, narx, muddat va limitlar o'rniga dastur bilan kelgan qiymatlar qo'yiladi. Stars narxi o'zgarmaydi.</p>
+        </Dialog>
+      )}
     </div>
   );
 }

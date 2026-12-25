@@ -35,7 +35,7 @@ export default function UsagePanel({ authFetch }: { authFetch: (url: string) => 
   return (
     <section aria-labelledby="voronka" className="rounded-card border border-line bg-paper p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h3 id="voronka" className="text-sm font-bold text-ink">Voronka</h3>
+        <h2 id="voronka" className="text-lg font-extrabold text-ink">Voronka</h2>
         <div role="group" aria-label="Davr" className="flex gap-1.5">
           {PERIODS.map((n) => (
             <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={cn('min-h-11 rounded-xl px-3.5 text-xs font-bold', days === n ? 'bg-pen text-on-pen' : 'border border-line text-ink-2 hover:bg-pen-soft')}>{n} kun</button>

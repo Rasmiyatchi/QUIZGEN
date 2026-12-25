@@ -1,132 +1,136 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, X, XCircle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useApi } from '../../lib/api';
+import { timeText } from '../../lib/format';
+import { cn } from '../../lib/utils';
+import { useToast } from '../Toast';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { field } from '../ui/field';
+import { fullName, methodText, ORDER_STATUS, Person, PLAN_NAMES, priceText, Status, type AdminOrder } from './shared';
 
-export interface AdminOrder {
-  id: string;
-  user_id: string;
-  first_name?: string;
-  username?: string;
-  plan: string;
-  amount: number;
-  payment_method?: string;
-  stars_amount?: number | null;
-  status: string;
-  proof_image?: string | null;
-  created_at: string;
-}
+interface SameProof { id: string; user_id: string; first_name: string | null; status: string; created_at: string }
+type Action = 'approve' | 'reject' | 'refund' | 'reopen';
 
-interface Props {
-  order: AdminOrder;
-  onClose: () => void;
-  onDone: (message: string) => void;
-}
+const REASONS = ["Pul kartaga tushmagan", "Summa mos kelmadi", "Chek rasmi o'qilmaydi", "Bu chek avval ishlatilgan"];
 
-/** Karta orqali to'lovni tekshirish: chek rasmi, tasdiqlash yoki sabab bilan rad etish. */
-export default function OrderReview({ order, onClose, onDone }: Props) {
+/** Bitta buyurtma: chek rasmi, tasdiqlash yoki sabab bilan rad etish, to'langanini qaytarish. */
+export default function OrderReview({ id, onClose, onDone, onUser }: { id: string; onClose: () => void; onDone: () => void; onUser: (id: string) => void }) {
+  const api = useApi();
   const { authFetch } = useAuth();
-  const [imageUrl, setImageUrl] = useState('');
-  const [imageError, setImageError] = useState('');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const toast = useToast();
+  const [data, setData] = useState<{ order: AdminOrder; sameProof: SameProof[] } | null>(null);
   const [error, setError] = useState('');
+  const [image, setImage] = useState('');
+  const [zoom, setZoom] = useState(false);
+  const [reason, setReason] = useState('');
+  const [asking, setAsking] = useState<'reject' | 'refund' | null>(null);
+  const [busy, setBusy] = useState<Action | null>(null);
+
+  // authFetch har token yangilanishida o'zgaradi, buyurtma esa bir marta yuklanadi
+  useEffect(() => {
+    let alive = true;
+    api('GET', `/api/admin/orders/${id}`).then((d) => { if (alive) setData(d); }).catch((e) => { if (alive) setError(e.message); });
+    return () => { alive = false; };
+  }, [id]);
 
   // Chek himoyalangan: <img src> token yubormaydi, shuning uchun authFetch + blob
+  const proof = data?.order.proof_image;
   useEffect(() => {
-    if (!order.proof_image) return;
+    if (!proof) return;
     let url = '';
-    let cancelled = false;
-    authFetch(order.proof_image)
-      .then(async (res) => {
-        if (!res.ok) throw new Error();
-        const blob = await res.blob();
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setImageUrl(url);
-      })
-      .catch(() => { if (!cancelled) setImageError("Chek rasmini ochib bo'lmadi."); });
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-    // authFetch har token yangilanishida o'zgaradi; rasm bir marta yuklanadi
-  }, [order.proof_image]);
+    let alive = true;
+    authFetch(proof)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error())))
+      .then((blob) => { if (alive) setImage(url = URL.createObjectURL(blob)); })
+      .catch(() => { if (alive) setImage('error'); });
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [proof]);
 
-  const decide = async (action: 'approve' | 'reject') => {
+  const act = async (action: Action) => {
     setBusy(action);
     setError('');
     try {
-      const res = await authFetch(`/api/admin/orders/${order.id}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify(action === 'reject' ? { reason: reason.trim() || undefined } : {}),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Amal bajarilmadi.');
-      onDone(data.message);
-    } catch (err: any) {
-      setError(err.message);
+      const d = await api('POST', `/api/admin/orders/${id}/${action}`, action === 'reject' ? { reason: reason.trim() || undefined } : {});
+      toast.success(d.message);
+      onDone();
+    } catch (e: any) {
+      setError(e.message);
       setBusy(null);
     }
   };
 
+  const o = data?.order;
+  const open = o && (o.status === 'pending_review' || o.status === 'pending');
+  const refundable = o?.status === 'completed' && (o.payment_method === 'manual' || o.payment_method === 'stars');
   return (
-    <div className="fixed inset-0 z-50 grid grid-cols-1 place-items-center overflow-y-auto bg-block/60 p-4" role="dialog" aria-modal="true" aria-label="To'lov chekini tekshirish">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 rounded-card bg-paper border border-line space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-extrabold text-ink">To'lovni tekshirish</h3>
-            <p className="text-xs text-ink-3 mt-1">
-              {order.first_name || order.user_id}{order.username ? ` (@${order.username})` : ''} · <span className="">{order.plan}</span> · {(order.amount || 0).toLocaleString()} so'm
-            </p>
-            <p className="font-mono text-xs text-ink-3 mt-1 break-all">{order.id}</p>
+    <Dialog
+      title={o?.status === 'pending_review' ? 'Chekni tekshirish' : 'Buyurtma'}
+      onClose={busy ? undefined : onClose}
+      className="w-[min(560px,calc(100vw-24px))]"
+      actions={o && (asking === 'reject' ? <>
+        <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setAsking(null)}>Orqaga</Button>
+        <Button size="sm" className="bg-red-solid text-on-pen hover:bg-red-solid/90" loading={busy === 'reject'} onClick={() => act('reject')}>Rad etish</Button>
+      </> : asking === 'refund' ? <>
+        <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setAsking(null)}>Orqaga</Button>
+        <Button size="sm" className="bg-red-solid text-on-pen hover:bg-red-solid/90" loading={busy === 'refund'} onClick={() => act('refund')}>{o.payment_method === 'stars' ? "Stars'ni qaytarish" : 'Pulni qaytardim'}</Button>
+      </> : <>
+        {o.status === 'pending_review' && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setAsking('reject')}>Rad etish</Button>}
+        {open && <Button size="sm" variant={o.status === 'pending' ? 'outline' : 'primary'} loading={busy === 'approve'} onClick={() => act('approve')}>{o.status === 'pending' ? 'Pul tushgan, tasdiqlash' : 'Tasdiqlash'}</Button>}
+        {o.status === 'cancelled' && o.proof_image && <Button size="sm" variant="outline" loading={busy === 'reopen'} onClick={() => act('reopen')}>Ko'rikka qaytarish</Button>}
+        {refundable && <Button size="sm" variant="outline" onClick={() => setAsking('refund')}>Pulni qaytarish</Button>}
+        {!open && <Button size="sm" onClick={onClose}>Yopish</Button>}
+      </>)}
+    >
+      {!o ? <p role={error ? 'alert' : undefined} className={cn(error && 'font-semibold text-red')}>{error || 'Yuklanmoqda…'}</p> : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-[26px] leading-tight font-bold text-ink">{priceText(o)}</p>
+            <Status of={ORDER_STATUS[o.status]} />
           </div>
-          <button type="button" onClick={onClose} aria-label="Yopish" className="w-11 h-11 flex items-center justify-center rounded-xl text-ink-3 hover:text-ink">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px]">
+            <dt className="text-ink-3">Kim</dt>
+            <dd><button type="button" onClick={() => onUser(o.user_id)} className="-my-2 min-h-11 text-left underline decoration-line underline-offset-4 hover:decoration-ink"><Person name={fullName(o)} username={o.username} id={o.user_id} /></button></dd>
+            <dt className="text-ink-3">Tarif</dt><dd className="font-semibold text-ink">{PLAN_NAMES[o.plan] ?? o.plan}, {methodText(o)}{o.promo_code && `, promokod ${o.promo_code}`}</dd>
+            <dt className="text-ink-3">Ochilgan</dt><dd>{timeText(o.created_at)}</dd>
+            <dt className="text-ink-3">Raqami</dt><dd className="font-mono text-sm break-all">{o.id}</dd>
+            {o.reviewed_at && <><dt className="text-ink-3">Tekshirdi</dt><dd>{o.reviewer_name || o.reviewed_by}, {timeText(o.reviewed_at)}{o.admin_note && <span className="block">{o.admin_note}</span>}</dd></>}
+          </dl>
 
-        <div className="min-h-40 rounded-btn border border-line bg-paper flex items-center justify-center">
-          {imageUrl ? (
-            <img src={imageUrl} alt="To'lov cheki" className="max-h-[50vh] w-auto rounded-btn" />
-          ) : (
-            <p className="text-xs text-ink-3 p-6">
-              {imageError || (order.proof_image ? 'Chek yuklanmoqda...' : 'Chek yuklanmagan.')}
-            </p>
+          {data!.sameProof.length > 0 && (
+            <div className="flex gap-2.5 rounded-xl border border-red-line/50 bg-red-soft p-3 text-[15px] text-red">
+              <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <div><b>Aynan shu rasm boshqa buyurtmada ham bor.</b>{data!.sameProof.map((s) => <span key={s.id} className="block">{s.first_name || s.user_id}, {timeText(s.created_at)}: {(ORDER_STATUS[s.status]?.[0] ?? s.status).toLowerCase()}</span>)}</div>
+            </div>
           )}
+
+          {asking === 'reject' ? (
+            <div>
+              <label className="block font-semibold text-ink">Rad etish sababi. Xaridorga botda yuboriladi
+                <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Sababni tanlang yoki yozing" className={cn(field, 'mt-1.5')} />
+              </label>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">{REASONS.map((r) => <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)} className={cn('min-h-11 rounded-xl border px-3 text-[15px] font-semibold', reason === r ? 'border-pen bg-pen-soft text-ink' : 'border-line hover:border-ink')}>{r}</button>)}</div>
+            </div>
+          ) : asking === 'refund' ? (
+            <p className="text-ink">{o.payment_method === 'stars'
+              ? `${o.stars_amount} Stars xaridorga qaytadi, tarifi yopiladi. Buni ortga qaytarib bo'lmaydi.`
+              : "Avval pulni o'z bank ilovangizdan xaridorga o'tkazing. Bu tugma pul o'tkazmaydi: buyurtma \"qaytarilgan\" bo'ladi, tarif yopiladi va xaridorga xabar boradi."}</p>
+          ) : (
+            <>
+              {o.payment_method === 'manual' || o.proof_image ? (
+                <div className="flex min-h-[160px] items-center justify-center rounded-xl border border-line bg-desk p-3">
+                  {image && image !== 'error'
+                    ? <button type="button" aria-pressed={zoom} title={zoom ? 'Kichraytirish' : 'Kattalashtirish'} onClick={() => setZoom(!zoom)} className={cn(zoom ? 'w-full cursor-zoom-out' : 'cursor-zoom-in')}><img src={image} alt="To'lov cheki" className={cn('mx-auto rounded-lg', zoom ? 'w-full' : 'max-h-[34vh] w-auto')} /></button>
+                    : <p className="text-ink-3">{image === 'error' ? "Chek rasmini ochib bo'lmadi." : o.proof_image ? 'Chek yuklanmoqda…' : 'Chek hali yuborilmagan.'}</p>}
+                </div>
+              ) : null}
+              {open && <p className="text-[15px]">{o.status === 'pending' ? "Chek yo'q. Pul tushganini bank ilovangizda ko'rgan bo'lsangizgina tasdiqlang." : `Bank ilovangizda ${priceText(o)} tushganini ko'ring. Chek rasmining o'zi pul tushganini bildirmaydi.`}</p>}
+            </>
+          )}
+          <p role="alert" className="font-semibold text-red">{error}</p>
         </div>
-
-        <label className="block text-xs font-bold text-ink-2">
-          Rad etish sababi (talabaga yuboriladi)
-          <input
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={300}
-            placeholder="Masalan: chekdagi summa mos kelmadi"
-            className="mt-1 w-full bg-paper border border-line rounded-btn px-3 py-2.5 text-sm text-ink"
-          />
-        </label>
-
-        {error && <p className="text-xs text-red">{error}</p>}
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => decide('reject')}
-            disabled={busy !== null}
-            className="min-h-11 rounded-xl border border-red-line/40 text-red text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {busy === 'reject' ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />} Rad etish
-          </button>
-          <button
-            type="button"
-            onClick={() => decide('approve')}
-            disabled={busy !== null}
-            className="min-h-11 rounded-xl bg-green-solid text-on-pen text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {busy === 'approve' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Tasdiqlash
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
