@@ -49,8 +49,9 @@ Web, Telegram bot va Mini App **bitta hisob va bitta ma'lumotlar bazasi** bilan 
 * Tariflar va ruxsatlar bazada (`plans`), admin tahrirlaydi. Barcha obuna yo'llari (to'lov, admin, promo, trial) — yagona `activateSubscription()`; buyurtma idempotent; upgrade'da qolgan kunlar qo'shiladi, past tarif navbatga; cron 3 va 1 kun oldin Telegram eslatma.
 * To'lov: **qo'lda (karta+chek)**, **Payme** (JSON-RPC), **Click** (md5), **Telegram invoice**. Buyurtmani faqat server hodisasi "paid" qiladi; summa tiyinda tekshiriladi.
 
-### 5. 🤖 Telegram bot (grammY, webhook)
-Menyu: ➕ Test yaratish · 📚 Kutubxona · ▶️ Yechish · 💎 Obuna · 👤 Profil. "Test yaratish" ustasi: **fayl / matn / AI / savol-savol / quiz-poll forward** → nom → kategoriya → vaqt → ko'rinish → **Nashr** → [Boshlash][Chatda yechish][Ulashish][Tahrirlash]. Holat bazada, `/cancel`. Chatda yechish — `sendPoll` (quiz). Web va bot bitta `QuizCreationService`dan foydalanadi.
+### 5. Telegram bot (grammY, webhook)
+Bitta ish — bitta xabar: tugma bosilsa o'sha xabar yangilanadi. Fayl yuborilsa, u o'qiladi va darhol havola orqali ochiladigan testga aylanadi, xabarda `Imtihonni boshlash`, `Botda 10 ta savol` (`sendPoll`), `Guruhga yuborish` va javobi belgilanmagan savollarni tuzatish tugmasi turadi.
+Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create` matndan, mavzudan (AI), savolma-savol yoki uzatilgan so'rovnomalardan test tuzadi, `/cancel` to'xtatadi. Holat bazada. Web va bot bitta `QuizCreationService`dan foydalanadi. Matn va tugmalar `src/bot/cards.ts` da.
 
 ### 6. 📚 Kutubxona va yechish (M6)
 * Mening testlarim / saqlanganlar / ommaviy (qidiruv, kategoriya, saralash), papkalar, fork, shikoyat, ulashish (`/q/slug`, `t.me/<bot>?startapp=slug`). **Yopiq test faqat egasiga.**
@@ -155,6 +156,7 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m14-design` | eski uslub va emoji qaytmasligi, sahifalar alohida yuklanishi, `/ui` productionga kirmasligi, bundle hisobi |
 | `m15-screens` | chipta raqami, xatolar daftari, kabinet, kutubxona filtrlari, tarif limitlari, muharrir savollarni yo'qotmasligi |
 | `m16-tma` | startapp havolalari, Telegram mavzusi, tugmalar va hook'larning tozalanishi, natija bo'limlari, ulashish, `?tma=mock` productionga kirmasligi |
+| `m17-bot-look` | botda bitta ish — bitta xabar, fayl holatlari, 10 ta savol, guruhga yuborish, matnda emoji va va'da yo'qligi |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar (390, 768, 1440 px) |
 | `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif va Click, eskirgan `initData`, mavzu, eski Telegram |
 

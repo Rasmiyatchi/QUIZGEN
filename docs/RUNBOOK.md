@@ -29,6 +29,16 @@ Kerak: Ubuntu 24.04 server (1 vCPU, 1 GB RAM), domen va unga SSH kalit bilan kir
 
 **Zaxira kanali.** Telegram'da yopiq kanal oching, botni unga admin qiling. Kanalni kompyuterda https://web.telegram.org/a/ orqali oching: manzil oxiridagi `-100` bilan boshlanadigan raqam `BACKUP_CHAT_ID` bo'ladi. Kanalda sizdan boshqa odam bo'lmasin: zaxirada hamma foydalanuvchi va to'lov ma'lumoti bor.
 
+**BotFather.** Telegram'da @BotFather ga yozib, bot uchun bir marta qilinadi:
+
+| Buyruq | Nima uchun |
+|---|---|
+| `/setinline` | "Guruhga yuborish" va inline qidiruv. Yoqilmasa, tugma oddiy havola yuboradi |
+| Bot Settings, Configure Mini App | Guruhdagi "Testni yechish" tugmasi ilovani ochadi. Manzil: `https://DOMEN` |
+| `/setdomain` | Saytdagi Telegram orqali kirish. Qiymat: `DOMEN` |
+
+Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Inline rejim yoqilgach, `sudo systemctl restart quizgen`.
+
 ### GitHub'ni ulash
 
 1. **O'z kompyuteringizda** alohida kalit yarating: `ssh-keygen -t ed25519 -f quizgen-deploy -N ""`.

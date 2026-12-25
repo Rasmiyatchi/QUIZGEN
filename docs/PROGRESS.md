@@ -34,6 +34,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F4** Dizayn poydevori | tokenlar va lokal shriftlar, 10 ta komponent, `/ui` ko'rgazmasi, hamma sahifa alohida yuklanadi, oddiy skroll, blur va emoji yo'q, landing JS 156 KB dan 103 KB ga tushdi (DEC-024) | `v5/f4-design` | ✅ 348/348 test |
 | **F5** Sayt ekranlari | landing, tekshirish, test, natija, kabinet, kutubxona, tariflar, tarix, profil, kartochkalar, yangi test, muharrir; chipta raqami, xatolar daftari, `/mistakes`; kabinet, kutubxona va tarif API'lari; Telegram SDK faqat Telegram ichida; Playwright (DEC-025) | `v5/f5-screens` | ✅ 369/369 test, Playwright 6/6. Lighthouse mobil (15 sahifa, 3 tadan o'lchov, medianasi): Performance 94–100, Accessibility 100. Landing JS 105 KB. CI'da ham o'tdi. Haqiqiy telefonda hali sinalmagan |
 | **F6** Mini App | `src/tma/` (SDK, tugmalar navbati, hook'lar, qobiq), bosh sahifa, test va natija ekranlari dizayn bo'yicha, hamma ekranda Telegram tugmalari, `initData` bilan jim sessiya, `startapp` havolalari, tashqi brauzerda to'lov, `shareMessage`, `?tma=mock` (DEC-026) | `v5/f6-tma` | ✅ 393/393 test, Playwright 14/14, haqiqiy Telegram SDK bilan tekshirildi. Landing JS 107,4 KB. Haqiqiy Android, iOS, Desktop va Telegram Web sinovi egasida |
+| **F7** Botning yangi ko'rinishi | bitta ish — bitta xabar, fayl darhol testga aylanadi, `Botda 10 ta savol`, `Guruhga yuborish`, namuna test, beshta buyruq va "Ochish" tugmasi, hamma matn emojisiz (DEC-027) | `v5/f7-bot` | ✅ 425/425 test, Playwright 14/14. Haqiqiy Bot API matn, tugma va so'rovnomalarni qabul qildi. Guruhga yuborish BotFather'da inline rejim va Mini App yoqilgach sinaladi |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
@@ -42,6 +43,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
 * Muharrirdagi eksport faylni brauzer yuklab olishi bilan beradi, Telegram ichidagi oynada bu ishlamasligi mumkin. `downloadFile` (8.0+) uchun faylning vaqtinchalik ochiq havolasi kerak bo'ladi (F6 matnida yo'q, qilinmadi).
 * Mini App'da kulrang yozuvlar Telegram mavzusining o'z rangida (dizayn tokenlari shunday). iOS yorug' mavzusida ularning kontrasti 3,3:1, saytdagi 4,5:1 dan past.
+* Bot kelgan savol yoki shikoyatni hech kimga uzatmaydi. "Aloqa" sahifasi esa savollar uchun ham botni ko'rsatadi. Egasi manzil beradi yoki uzatish F8 dagi shikoyat bilan qo'shiladi.
 * Admin panelda 44px dan kichik tugmalar bor: u F5 ekranlariga kirmagan.
 * Testlar: `npm test` ham, `npx tsx --test …` ham vaqtinchalik bazada ishlaydi. Bazaga tegadigan yangi test faylining birinchi importi `./helpers/private-db.ts` bo'lsin.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
