@@ -26,7 +26,7 @@ import {
 import { escapeHtml } from '../lib/security.ts';
 import { formatSom } from '../lib/plan-defaults.ts';
 import { keyboardRows, miniAppButton, siteButton } from '../bot/buttons.ts';
-import { accountScreen, FORMATS, NOT_FOUND, plansScreen, quizScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
+import { FORMATS, NOT_FOUND, quizScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
 import { startBroadcast } from './broadcast.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { env } from '../lib/env.ts';
@@ -293,13 +293,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     return answerCallbackQuery(botToken, queryId, r.ok ? undefined : (r.message || 'Xatolik'), !r.ok);
   }
 
-  // 3. Tariflar va hisob
-  if (data === 'view_plans' || data === 'view_status') {
-    await answerCallbackQuery(botToken, queryId);
-    return show(data === 'view_plans' ? plansScreen() : accountScreen(String(user.id), user.first_name));
-  }
-
-  // 4. Kirishni tasdiqlash
+  // 3. Kirishni tasdiqlash
   if (data.startsWith('auth_reject_')) {
     const rec = getAuthTokenByStartCode(data.replace('auth_reject_', ''));
     if (rec) rejectAuthToken(rec.token);
@@ -314,7 +308,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     return show({ text: success ? `<b>Kirish tasdiqlandi.</b> Brauzerga qayting.` : LOGIN_EXPIRED });
   }
 
-  // 5. Admin: to'lov chekini tasdiqlash yoki rad etish
+  // 4. Admin: to'lov chekini tasdiqlash yoki rad etish
   const review = /^(approve|reject)_order_(.+)$/.exec(data);
   if (review) {
     if (!env.ADMIN_TELEGRAM_IDS.includes(String(user.id))) return refuse("Kirish huquqi yo'q, bu tugma faqat adminlar uchun.");

@@ -489,6 +489,11 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     }
   });
 
+  bot.callbackQuery(['view_plans', 'view_status'], async (ctx) => {
+    await ack(ctx);
+    await show(ctx, ctx.callbackQuery.data === 'view_plans' ? plansScreen() : accountScreen(uidOf(ctx), ctx.from.first_name));
+  });
+
   // To'lov, kirish va admin tugmalari
   bot.on('callback_query:data', async (ctx) => {
     await legacy.handleCallbackQuery(token, appUrl, ctx.callbackQuery);
