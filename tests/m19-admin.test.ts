@@ -85,6 +85,8 @@ before(async () => {
 });
 beforeEach(() => { calls = []; refuse = () => null; file = PNG; });
 after(async () => {
+  // CI'da hamma fayl bitta bazada ketma-ket yuradi: karta qolib ketsa, m3 dagi "karta sozlanmagan" yiqiladi
+  noCard();
   globalThis.fetch = realFetch;
   Object.assign(env as any, { TELEGRAM_BOT_TOKEN: saved.token, ADMIN_TELEGRAM_IDS: saved.ids, STARS_ENABLED: saved.stars, MANUAL_PAYMENT_CARD_NUMBER: saved.card, MANUAL_PAYMENT_CARD_HOLDER: saved.holder });
   await new Promise((r) => server.close(r));
