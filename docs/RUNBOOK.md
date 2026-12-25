@@ -36,8 +36,11 @@ Kerak: Ubuntu 24.04 server (1 vCPU, 1 GB RAM), domen va unga SSH kalit bilan kir
 | `/setinline` | "Guruhga yuborish" va inline qidiruv. Yoqilmasa, tugma oddiy havola yuboradi |
 | Bot Settings, Configure Mini App | Guruhdagi "Testni yechish" tugmasi ilovani ochadi. Manzil: `https://DOMEN` |
 | `/setdomain` | Saytdagi Telegram orqali kirish. Qiymat: `DOMEN` |
+| `/setjoingroups` | Guruh xonasi. `Enable` turishi kerak, aks holda botni guruhga qo'shib bo'lmaydi |
 
-Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Inline rejim yoqilgach, `sudo systemctl restart quizgen`.
+Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Yuqoridagilardan biri o'zgargach, `sudo systemctl restart quizgen`. Yetishmayotgani bo'lsa, logda `[DIQQAT]` bilan yoziladi.
+
+**Telegram Stars.** Standart holatda o'chiq. Yoqish: `.env` da `STARS_ENABLED=true`, qayta yoqish, keyin admin panel, Tariflar, "Stars narxi". Narxi bo'sh tarifda tugma ko'rinmaydi. Pulni qaytarish: botga admin hisobidan `/refund BUYURTMA_RAQAMI`, tarif ham yopiladi. Foydalanuvchining `/paysupport` xabarlari `ADMIN_TELEGRAM_IDS` dagi odamlarga keladi.
 
 ### GitHub'ni ulash
 
@@ -154,7 +157,7 @@ sudo journalctl -u quizgen -n 50              # oxirgi loglar
 | Yangi versiyadan keyin buzildi | `sudo quizgen-release rollback` |
 | Health yaxshi, sayt ochilmaydi | `sudo nginx -t`, `sudo systemctl restart nginx`, DNS yozuvini tekshiring |
 | Sertifikat muddati o'tgan | `sudo certbot renew`, sababi `/var/log/letsencrypt/` da |
-| Bot javob bermaydi | Logda `Bot` so'zini qidiring. Token almashgan bo'lsa, `.env` ga yangisini yozing |
+| Bot javob bermaydi | Logda `bot` so'zini qidiring. "webhook rejimi" qatori yo'q bo'lsa, server yonayotganda Telegram'ga ulanolmagan: `sudo systemctl restart quizgen`. Token almashgan bo'lsa, `.env` ga yangisini yozing |
 | Sayt o'zi qayta yonaveradi | `journalctl` da `oom` yoki `Failed with result` ni qidiring: xotira 600 MB dan oshgan |
 
 ## 7. Kalit oshkor bo'lsa

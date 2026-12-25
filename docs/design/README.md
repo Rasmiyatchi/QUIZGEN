@@ -22,7 +22,7 @@ Katak daftar, ko'k ruchka, sariq marker va imtihon chiptasi. Eski qorong'i shish
 | PNG | Prototip | Yo'l va fayl | Eslatma |
 |---|---|---|---|
 | `08`, `09` landing | `WebLanding` | `/` (mehmon), `Landing.tsx` | Chiptadagi savol bosiladi. FAQ `<details>` |
-| `10` kabinet | `WebHome` | `/` (kirgan), `Home.tsx` | Taqvim F8'da ulanadi, ungacha blok ko'rsatilmaydi |
+| `10` kabinet | `WebHome` | `/` (kirgan), `Home.tsx` | Taqvim: `ExamCalendar.tsx`. Menyudagi "Guruhlar": `/rooms` va `/room/:roomId` |
 | `11` tekshirish | `WebReview` | `/review/:quizId`, yangi `Review.tsx` | Bepul tarifda ham ochiq |
 | `12` test | `WebQuiz` | `/quiz/:quizId`, `Quiz.tsx` | Klaviatura: A B C D, ← →, F |
 | `12` natija | `WebQuiz` | `/result/:resultId`, `Result.tsx` | |
