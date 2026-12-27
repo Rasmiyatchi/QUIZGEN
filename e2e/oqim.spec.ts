@@ -31,6 +31,7 @@ async function signIn(page: Page) {
     localStorage.setItem('quizgen_access_token', token);
     localStorage.setItem('quizgen_user', JSON.stringify({ uid, displayName: 'Aziza', authType: 'widget', role: 'student' }));
   }, [token, uid]);
+  return uid;
 }
 
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -207,6 +208,85 @@ test("sessiya taqvimi: sana qo'shilsa, sarlavhada kunlar, taqvimda doira va ro'y
   await page.goto('/rooms');
   await expect(page.getByText("Hali guruh xonasi yo'q.")).toBeVisible();
   await noSideScroll(page);
+});
+
+test("imtihon rejasi va katak daftar: bugungi mashq, qisqa imtihon, muhr, katakdan mashq", async ({ page }) => {
+  const TOTAL = 24, DAYS = 2;
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const uid = await signIn(page);
+  await page.goto('/');
+  const file = Array.from({ length: TOTAL }, (_, i) => [`${i + 1}-raqamli atama nimani bildiradi?`, `#Ma'no ${i + 1}`, `Boshqa ${i + 1}a`, `Boshqa ${i + 1}b`].join('\n====\n')).join('\n++++\n');
+  await page.getByTestId('file').setInputFiles({ name: 'Atamalar.txt', mimeType: 'text/plain', buffer: Buffer.from(file) });
+  await expect(page).toHaveURL(/\/review\//);
+
+  // Imtihoni yo'q odamda reja ham yo'q. Testi bog'langan imtihon qo'shilishi bilan chiqadi
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Testlarim' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /bugungi reja$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: "Imtihon sanasini qo'shish" }).click();
+  await page.getByLabel(/^Shu fanning testi/).selectOption({ label: 'Atamalar' });
+  await page.getByLabel('Imtihon sanasi').fill(new Date(Date.now() + (5 + 24 * DAYS) * 3_600_000).toISOString().slice(0, 10));
+  await page.getByRole('button', { name: 'Saqlash' }).click();
+  const plan = page.getByRole('region', { name: 'Atamalar: bugungi reja' });
+  await expect(plan.getByText(`${DAYS} kun qoldi. ${TOTAL} savol, hali boshlanmagan. Bugun ${TOTAL / DAYS} ta.`)).toBeVisible();
+  await expect(plan.getByRole('listitem').filter({ hasText: `${TOTAL / DAYS} ta yangi savol` })).toContainText(`0 / ${TOTAL / DAYS}`);
+  await noSideScroll(page);
+
+  /** Hamma savolga to'g'ri javob beradi va yakunlaydi */
+  const solve = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      const at = page.getByRole('region', { name: `${i + 1}-savol, jami ${n} ta` });
+      const text = await at.getByRole('heading', { level: 1 }).innerText();
+      await at.getByRole('button', { name: new RegExp(`Ma'no ${parseInt(text)}$`) }).click();
+      if (await page.getByText('Bugungi mashq').or(page.getByText('Daftardan mashq')).count()) await expect(at.getByText("To'g'ri.", { exact: true })).toBeVisible();
+      await at.getByRole('button', { name: i < n - 1 ? 'Keyingi' : 'Yakunlash' }).click();
+    }
+    await expect(page.getByRole('img', { name: `Natija: ${n} tadan ${n} ta to'g'ri` })).toBeVisible();
+  };
+  await plan.getByRole('link', { name: 'Bugungi mashq' }).click();
+  await expect(page.getByRole('region', { name: `1-savol, jami ${TOTAL / DAYS} ta` })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Rejim' })).toHaveCount(0);
+  await noSideScroll(page);
+  await solve(TOTAL / DAYS);
+  await expect(page.getByRole('link', { name: 'Mashqni davom ettirish' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mashq yakunlandi');
+  // Katak birinchi kundayoq to'lmaydi
+  await expect(page.getByRole('region', { name: 'Katak daftar' })).toContainText(`0 / ${TOTAL}`);
+  await noSideScroll(page);
+
+  await page.goto('/');
+  await expect(plan.getByText(/Bugungi savollar yechildi\./)).toBeVisible();
+  await plan.getByRole('link', { name: 'Qisqa imtihon' }).click();
+  await expect(page.getByRole('timer')).toBeVisible();
+  await solve(20);
+  await expect(page.getByRole('region', { name: 'Yangi muhr' })).toContainText('Birinchi imtihon');
+  await expect(page.getByRole('region', { name: 'Yangi muhr' })).toContainText('Kun muhri');
+  await page.goto('/');
+  await expect(plan.getByText('Bugungi vazifalar bajarildi, kun taqvimda muhrlandi.')).toBeVisible();
+  await expect(page.getByRole('img', { name: /Muhrlangan kunlar: 1\./ })).toBeVisible();
+
+  // Ertasi kuni: to'g'ri topilgan savol yana to'g'ri topilsa, katagi to'ladi
+  const db = new DatabaseSync(path.join(process.env.E2E_DATA_DIR!, 'quizgen.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.prepare('UPDATE question_progress SET last_at = last_at - 86400000, streak = 1 WHERE user_id = ?').run(uid);
+  const first = db.prepare("SELECT q.order_num + 1 AS n FROM question_progress p JOIN questions q ON q.id = p.question_id WHERE p.user_id = ? ORDER BY q.order_num LIMIT 1").get(uid) as { n: number };
+  db.close();
+  await page.goto('/');
+  const cells = plan.getByRole('slider', { name: 'Savolni tanlash' });
+  await cells.press('Home');
+  for (let i = 1; i < first.n; i++) await cells.press('ArrowRight');
+  await expect(plan.getByText(`${first.n}-raqamli atama nimani bildiradi?`)).toBeVisible();
+  await noSideScroll(page);
+  await plan.getByRole('link', { name: 'Shu savolni yechish' }).click();
+  await expect(page.getByText('Daftardan mashq')).toBeVisible();
+  await solve(1);
+  await expect(page.getByRole('heading', { name: "Bugun 1 katak to'ldi" })).toBeVisible();
+  await page.goto('/profile');
+  // Fayl, imtihon, 20 savolli xatosiz varaq va kun muhri
+  await expect(page.getByRole('region', { name: 'Muhrlar' })).toContainText('4 / 12');
+  await noSideScroll(page);
+  expect(errors).toEqual([]);
 });
 
 test('mehmon ochadigan sahifalar yon tomonga surilmaydi', async ({ page }) => {

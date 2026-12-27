@@ -658,6 +658,62 @@ function migrate016ExamSetup(db: any) {
   `);
 }
 
+/**
+ * 017 — v6/F4: katak daftar, kunlik reja va muhrlar. Faqat jadval va ustun qo'shiladi.
+ *  - question_progress: har odamning har savoldagi holati. streak: turli kunda ketma-ket to'g'ri topilgani (0 — oxirgi javob xato).
+ *    filled_in: katak oxirgi marta qaysi urinishda to'lgani. Bo'sh bo'lsa, hali to'lmagan va XP berilmagan.
+ *  - study_days: Toshkent kuni bo'yicha nima qilingani. goal_*: shu kun boshidagi reja, kun davomida o'zgarmaydi.
+ *  - attempts.counted: urinish daftarga yozilganmi. Eski urinishlarni fon ishi bo'laklab yozadi (lib/progress.ts). Oldingi versiyaga
+ *    qaytilsa, u yozgan urinishlar 0 bo'lib qoladi va keyingi yangilanishda daftarga qo'shiladi.
+ *  - users.rest_day: oxirgi dam olish kuni (haftada bitta o'tkazib yuborilgan kun hisobni uzmaydi).
+ */
+function migrate017Progress(db: any) {
+  tryExec(db, 'ALTER TABLE attempts ADD COLUMN counted INTEGER NOT NULL DEFAULT 0');
+  tryExec(db, 'ALTER TABLE users ADD COLUMN rest_day TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS question_progress (
+      user_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      seen INTEGER NOT NULL DEFAULT 0,
+      right_count INTEGER NOT NULL DEFAULT 0,
+      wrong_count INTEGER NOT NULL DEFAULT 0,
+      streak INTEGER NOT NULL DEFAULT 0,
+      last_at INTEGER NOT NULL,
+      filled_in TEXT,
+      PRIMARY KEY (user_id, quiz_id, question_id)
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS study_days (
+      user_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      answered INTEGER NOT NULL DEFAULT 0,
+      filled INTEGER NOT NULL DEFAULT 0,
+      goal_key TEXT,
+      goal_fresh INTEGER NOT NULL DEFAULT 0,
+      goal_wrong INTEGER NOT NULL DEFAULT 0,
+      goal_again INTEGER NOT NULL DEFAULT 0,
+      goal_exam INTEGER NOT NULL DEFAULT 0,
+      done_fresh INTEGER NOT NULL DEFAULT 0,
+      done_wrong INTEGER NOT NULL DEFAULT 0,
+      done_again INTEGER NOT NULL DEFAULT 0,
+      done_exam INTEGER NOT NULL DEFAULT 0,
+      sealed INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, day)
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS user_seals (
+      user_id TEXT NOT NULL,
+      seal TEXT NOT NULL,
+      attempt_id TEXT,
+      earned_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, seal)
+    ) WITHOUT ROWID;
+
+    CREATE INDEX IF NOT EXISTS idx_attempts_uncounted ON attempts(user_id) WHERE counted = 0;
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -675,6 +731,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 14, name: 'groups_exams_reminders_events', up: migrate014Groups },
   { version: 15, name: 'order_proof_hash', up: migrate015ProofHash },
   { version: 16, name: 'exam_setup', up: migrate016ExamSetup },
+  { version: 17, name: 'question_progress', up: migrate017Progress },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

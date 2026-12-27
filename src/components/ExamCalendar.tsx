@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { useApi } from '../lib/api';
-import type { Exam, Row } from '../lib/dashboard';
+import { levelText, type Dashboard, type Exam, type Row } from '../lib/dashboard';
 import { cn } from '../lib/utils';
 import { addDays, examDayText, monday } from '../../shared/tashkent';
 import { Button } from './ui/Button';
@@ -25,8 +25,18 @@ interface ExamsProps {
   onChange: (exams: Exam[]) => void;
 }
 
+/** Taqvimda muhrlangan kun: burchakdagi belgi. `today` — sariq katakda ham ko'rinsin */
+export function DaySeal({ today }: { today?: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="absolute -top-1.5 -right-1 size-4.5">
+      <path d="M1 1h14v14h-14z" className={cn('stroke-paper', today ? 'fill-pen' : 'fill-marker')} strokeWidth={1.5} />
+      <path d="M4.5 8.3l2.4 2.4 4.6-5" fill="none" className={today ? 'stroke-on-pen' : 'stroke-on-marker'} strokeWidth={2} />
+    </svg>
+  );
+}
+
 /** Kabinetdagi "Sessiya taqvimi" (docs/design, 10) */
-export function CalendarCard({ solved, streak, ...exams }: ExamsProps & { solved: string[]; streak: number }) {
+export function CalendarCard({ solved, sealed, streak, level, ...exams }: ExamsProps & { solved: string[]; sealed: string[]; streak: number; level?: Dashboard['level'] }) {
   const first = monday(exams.today);
   const days = Array.from({ length: DAYS }, (_, i) => addDays(first, i));
   const marked = new Set(exams.exams.map((e) => e.date));
@@ -37,7 +47,7 @@ export function CalendarCard({ solved, streak, ...exams }: ExamsProps & { solved
         {streak > 1 && <span className="font-semibold text-ink-2">{streak} kun ketma-ket</span>}
       </div>
       {/* Kunlar rasm sifatida: imtihon sanalari pastdagi ro'yxatda matn bilan bor */}
-      <div role="img" aria-label={`To'rt haftalik taqvim. Shu haftada ${solved.length} kun test yechgansiz.`}>
+      <div role="img" aria-label={`To'rt haftalik taqvim. Shu haftada ${solved.length} kun test yechgansiz.${sealed.length ? ` Muhrlangan kunlar: ${sealed.length}.` : ''}`}>
         <div className="grid grid-cols-7 gap-1.25 pb-2 text-center text-sm font-semibold text-ink-3">{WEEK.map((d) => <span key={d}>{d}</span>)}</div>
         <div className="grid grid-cols-7 gap-1.25">
           {days.map((day) => {
@@ -51,6 +61,7 @@ export function CalendarCard({ solved, streak, ...exams }: ExamsProps & { solved
                 )}
               >
                 {Number(day.slice(8))}
+                {sealed.includes(day) && <DaySeal today={day === exams.today} />}
                 {exam && (
                   <svg viewBox="0 0 48 44" fill="none" preserveAspectRatio="none" className="absolute -inset-1 size-[calc(100%+8px)] text-red">
                     <path d="M10 12C18 1 42 3 44 20 46 38 14 44 6 30 1 18 14 5 30 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
@@ -61,6 +72,7 @@ export function CalendarCard({ solved, streak, ...exams }: ExamsProps & { solved
           })}
         </div>
       </div>
+      {level && <p className="mt-4 text-[15px] text-ink-2">{levelText(level)}</p>}
       <ExamList className="mt-4.5" {...exams} />
     </section>
   );

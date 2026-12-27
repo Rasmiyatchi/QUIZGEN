@@ -10,6 +10,7 @@
  *    undan keyin esa serverda oraliq saqlangan javoblar bilan baholanadi.
  *  - Aralash urinish (scope = 'mistakes', 'bundle'): savollar bir nechta testdan. Testni doim getAttemptQuiz() beradi.
  *  - Imtihon sozlamasi (count, minutes, from, to, pick) ixtiyoriy. Berilmasa, testning hammasi o'z tartibida tushadi.
+ *  - Mashq (drill) kunlik rejadan yoki katak daftardan ochiladi. Testning o'z urinishini davom ettirmaydi va o'chirmaydi.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import { getEffectiveEntitlements, requireFeature, inTransaction } from '../lib/
 import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { openMistakes, resolveMistakes, listOpenMistakes, MISTAKES_PER_SESSION, type MistakeKey } from '../lib/mistakes.ts';
 import { inRange, pickQuestions, seenCounts } from '../lib/exam-setup.ts';
+import { awardSeals, filledIn, pickToday, recordAttempt, sealsOf } from '../lib/progress.ts';
 import { buildOrder, publicQuestion, resolveOrder, type QuestionOrder } from '../lib/question-order.ts';
 import {
   getDatabase,
@@ -35,6 +37,7 @@ import {
   abandonActiveAttempts,
   abandonMistakeAttempts,
   abandonBundleAttempts,
+  dropEmptyDrills,
   getActiveBundle,
   getQuizCard,
   fileParts,
@@ -47,7 +50,8 @@ import { track } from '../lib/events.ts';
 import { getRoom, recordRoomResult, roomOfAttempt, roomSetup } from '../lib/rooms.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
-import { MAX_MINUTES, MAX_TOGETHER, withoutRange, type ExamSetup } from '../../shared/exam.ts';
+import { ASK_FROM, MAX_MINUTES, MAX_TOGETHER, minutesFor, withoutRange, type ExamSetup } from '../../shared/exam.ts';
+import { toDrill } from '../../shared/progress.ts';
 import { percentText } from '../../shared/percent.ts';
 
 /** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
@@ -145,6 +149,8 @@ const createSchema = z.object({
   from: z.number().int().min(1).optional(),
   to: z.number().int().min(1).optional(),
   pick: z.enum(['random', 'unseen', 'weak']).optional(),
+  /** Kunlik reja yoki daftardan ochilgan mashq. 'today' va 'exam' da savollarni server o'zi tanlaydi */
+  drill: z.enum(['today', 'cells', 'exam']).optional(),
   /** Guruh xonasi imtihoni: savol soni va vaqtini xona belgilaydi */
   roomId: z.string().min(1).max(100).optional(),
 }).refine((b) => b.scope === 'mistakes' || (b.scope === 'bundle' ? b.quizIds || b.retryWrongFromAttemptId : b.quizId), { message: 'Test tanlanmagan.', path: ['quizId'] })
@@ -152,13 +158,15 @@ const createSchema = z.object({
 type CreateBody = z.infer<typeof createSchema>;
 
 /** So'rovdagi sozlama. Hech biri berilmagan bo'lsa undefined: urinish avvalgidek boshlanadi */
-function setupOf({ count, minutes, from, to, pick }: CreateBody): ExamSetup | undefined {
-  const setup = Object.fromEntries(Object.entries({ count, minutes, from, to, pick }).filter(([, v]) => v !== undefined)) as ExamSetup;
+function setupOf({ count, minutes, from, to, pick, drill }: CreateBody): ExamSetup | undefined {
+  const setup = Object.fromEntries(Object.entries({ count, minutes, from, to, pick, drill }).filter(([, v]) => v !== undefined)) as ExamSetup;
   return Object.keys(setup).length ? setup : undefined;
 }
 
 /** Sozlama bo'yicha savollar. Tanlangan savollar bitta urinishga sig'adigan songacha */
 function choose<T extends { id?: string }>(userId: string, all: T[], setup: ExamSetup, quizIds: string[]): T[] {
+  if (setup.drill === 'today') return pickToday(userId, all, quizIds);
+  if (setup.drill === 'exam') return pickQuestions(all, { count: ASK_FROM });
   const pool = inRange(all, setup);
   return pickQuestions(pool, { ...setup, count: Math.min(setup.count ?? pool.length, MAX_QUESTIONS_CEILING) }, {
     seen: setup.pick === 'unseen' ? seenCounts(getDatabase(), userId, quizIds) : undefined,
@@ -166,7 +174,9 @@ function choose<T extends { id?: string }>(userId: string, all: T[], setup: Exam
   });
 }
 /** Tasodifiy tanlangan savollar aralash tushadi, variantlari ham: haqiqiy imtihonda shunday */
-const isDrawn = (setup?: ExamSetup) => setup?.count !== undefined || setup?.pick !== undefined;
+const isDrawn = (setup?: ExamSetup) => setup?.count !== undefined || setup?.pick !== undefined || setup?.drill === 'today' || setup?.drill === 'exam';
+/** Vaqt: o'zi tanlagani, bo'lmasa testniki. Qisqa imtihonda savollar soniga mutanosib */
+const minutesOf = (setup: ExamSetup | undefined, limit: number, total: number, count: number) => setup?.minutes ?? (setup?.drill === 'exam' ? minutesFor(limit, total, count) : limit);
 
 /** Birga yechilayotgan testlarning umumiy nomi: bitta faylning qismlari bo'lsa, fayl nomi */
 function togetherTitle(quizzes: QuizRecord[]): string {
@@ -220,8 +230,12 @@ export function finalizeAttempt(
       status,
     });
     noteMistakes(attempt, quiz, g.answers);
-    const xp = 15 + g.score * 5 + (g.percentage >= 80 ? 15 : 0) + (g.percentage === 100 ? 30 : 0);
-    return { completed, rooms: completed ? recordRoomResult(completed) : [], gamification: uid.startsWith('demo_') ? null : updateUserGamification(uid, xp) };
+    const rooms = completed ? recordRoomResult(completed) : [];
+    if (!completed || uid.startsWith('demo_')) return { completed, rooms, gamification: null };
+    const { xp, counts } = recordAttempt(completed);
+    const gamification = updateUserGamification(uid, xp, { counts });
+    awardSeals(uid, completed);
+    return { completed, rooms, gamification };
   });
   refreshRooms(botToken, rooms);
   track('quiz_finish', uid, { quiz: attempt.quiz_id, mode: attempt.mode || 'exam', scope: attempt.scope || 'quiz', percentage: g.percentage });
@@ -237,7 +251,7 @@ export function finalizeAttempt(
   return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };
 }
 
-/** Yakunlangan urinishdan "Xatolarim" daftarini yangilaydi: xato javoblar ochiladi, xatolar mashqida to'g'ri topilgani yopiladi. */
+/** Yakunlangan urinishdan "Xatolarim" daftarini yangilaydi: xato javoblar ochiladi, xatolar yoki reja mashqida to'g'ri topilgani yopiladi. */
 function noteMistakes(attempt: AttemptRecord, quiz: QuizRecord, answers: number[]) {
   const wrong: MistakeKey[] = [];
   const right: MistakeKey[] = [];
@@ -246,7 +260,7 @@ function noteMistakes(attempt: AttemptRecord, quiz: QuizRecord, answers: number[
     (answers[i] === correct ? right : wrong).push({ quiz_id: question.quiz_id!, question_id: String(question.id) });
   });
   openMistakes(getDatabase(), attempt.user_id, wrong, attempt.mode === 'study' ? attempt.started_at : null);
-  if (attempt.mode === 'retry_wrong') resolveMistakes(getDatabase(), attempt.user_id, right);
+  if (attempt.mode === 'retry_wrong' || attempt.setup?.drill === 'today' || attempt.setup?.drill === 'cells') resolveMistakes(getDatabase(), attempt.user_id, right);
 }
 
 export function createAttemptsRouter(opts: { botToken: string }): Router {
@@ -308,7 +322,9 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
   router.get('/active/:quizId', (req, res) => {
     try {
       const { quizId } = req.params;
-      const active = quizId === 'bundle' ? getActiveBundle(req.user!.uid, idsOf(req)) : getActiveAttempt(req.user!.uid, quizId === 'mistakes' ? null : quizId);
+      // ?drill=today: testning o'z urinishi emas, shu turdagi tugallanmagan mashq
+      const drill = toDrill(req.query.drill);
+      const active = quizId === 'bundle' ? getActiveBundle(req.user!.uid, idsOf(req), drill) : getActiveAttempt(req.user!.uid, quizId === 'mistakes' ? null : quizId, drill);
       if (!active) return res.json({ success: true, hasActive: false });
 
       const quiz = getAttemptQuiz(active);
@@ -380,13 +396,14 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       return res.status(400).json(prev ? { error: "Takrorlanadigan xato qolmadi.", code: 'NO_WRONG_QUESTIONS' } : { error: "Bu oraliqda savol yo'q.", code: 'NO_QUESTIONS' });
     }
 
-    if (body.restart || body.shuffle) abandonBundleAttempts(uid, quizIds);
+    if (setup.drill) dropEmptyDrills(uid);
+    else if (body.restart || body.shuffle) abandonBundleAttempts(uid, quizIds);
     const title = prev?.setup?.title ?? togetherTitle(quizzes);
     const ids = choose(uid, pool, setup, quizIds).map((q) => ({ id: q.id, perm: [] }));
     const all = getAttemptQuiz({ quiz_id: quizIds[0], user_id: uid, scope: 'bundle', question_order: ids })!.questions!;
     const byId = new Map(all.map((q) => [String(q.id), q]));
     const order = buildOrder(ids.map(({ id }) => byId.get(id)!), body.shuffle ?? isDrawn(setup));
-    const minutes = setup.minutes ?? togetherMinutes(quizzes);
+    const minutes = minutesOf(setup, togetherMinutes(quizzes), pool.length, order.length);
     const attempt = createAttempt({
       user_id: uid, quiz_id: quizIds[0], mode, scope: 'bundle', total: order.length, time_limit_minutes: minutes, question_order: order, setup: { ...setup, quizIds, title },
     });
@@ -447,11 +464,12 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       }
 
       // Aralashtirish serverda. Yangi tartib yoki rejim tanlansa, tugallanmagan urinish bekor bo'ladi.
-      if (body.shuffle || body.restart) abandonActiveAttempts(uid, quiz.id);
+      if (setup?.drill) dropEmptyDrills(uid);
+      else if (body.shuffle || body.restart) abandonActiveAttempts(uid, quiz.id);
       if (setup) selected = choose(uid, selected, setup, [quiz.id]);
       const order = buildOrder(selected, body.shuffle ?? isDrawn(setup));
       const limit = quiz.time_limit_minutes || 0;
-      const minutes = setup?.minutes ?? limit;
+      const minutes = minutesOf(setup, limit, all.length, order.length);
       // Reytingga faqat to'liq imtihon kiradi: hamma savol, testdagidan ko'p bo'lmagan vaqt
       const partial = Boolean(setup) && (order.length < all.length || (limit > 0 && (!minutes || minutes > limit)));
 
@@ -593,6 +611,9 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         success: true,
         attempt: { ...publicAttempt(attempt), answers_given: kept.map((x) => x.answer) },
         room: roomOfAttempt(attempt),
+        /** Shu urinishda to'lgan kataklar va olingan muhrlar */
+        filled: filledIn(attempt.user_id, attempt.id),
+        seals: sealsOf(attempt.id, attempt.user_id),
         quiz: {
           ...quiz,
           // Birovning testida uning chipta raqami sizniki bilan chalkashadi

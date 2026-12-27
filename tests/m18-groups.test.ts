@@ -554,9 +554,10 @@ describe('F8.2 — Sessiya taqvimi', () => {
 
   test('ketma-ket kunlar ham Toshkent kuni bilan sanaladi', () => {
     const streak = (n: number) => currentStreak({ streak_days: 5, streak_updated_on: addDays(tashkentDay(), -n) });
-    assert.deepEqual([streak(0), streak(1), streak(2)], [5, 5, 0]);
+    // Bitta o'tkazilgan kun dam olish kuni bo'ladi, kunga kamida 10 savol kerak (v6/F4.3, DEC-035)
+    assert.deepEqual([streak(0), streak(1), streak(2), streak(3)], [5, 5, 5, 0]);
     const uid = newUser();
-    solve(uid, makeQuiz(uid).id, [true, true, true, true]);
+    solve(uid, makeQuiz(uid, { n: 10 }).id, Array(10).fill(true));
     assert.equal(getUser(String(uid))!.streak_updated_on, tashkentDay());
   });
 });

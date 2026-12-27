@@ -18,6 +18,8 @@ export const tashkentDay = (ms = Date.now()) => new Date(ms + TASHKENT_MS).toISO
 export const tashkentTime = (ms = Date.now()) => new Date(ms + TASHKENT_MS).toISOString().slice(11, 16);
 /** "29-dekabr, 14:30" */
 export const momentText = (ms: number) => { const day = tashkentDay(ms); return `${Number(day.slice(8))}-${MONTHS[Number(day.slice(5, 7)) - 1]}, ${tashkentTime(ms)}`; };
+/** Shu Toshkent kuni boshlangan payt, ms */
+export const dayStart = (day: string) => utc(day) - TASHKENT_MS;
 export const addDays = (day: string, n: number) => new Date(utc(day) + n * DAY_MS).toISOString().slice(0, 10);
 /** Bugundan o'sha kungacha: ertaga 1, bugun 0, kecha -1 */
 export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / DAY_MS);

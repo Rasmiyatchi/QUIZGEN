@@ -8,10 +8,12 @@ import { runMigrations } from './migrations.ts';
 import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 import { track } from './events.ts';
 import { listExams, solvedDays } from './planner.ts';
-import { addDays, SQL_TASHKENT, tashkentDay } from '../../shared/tashkent.ts';
+import { getPlan, sealedDays } from './progress.ts';
+import { addDays, daysBetween, monday, SQL_TASHKENT, tashkentDay } from '../../shared/tashkent.ts';
 import { underOne } from '../../shared/percent.ts';
 import { countReasons, isMediaReason, type ReviewCounts, type ReviewReason } from '../../shared/draft.ts';
 import { withoutRange, type ExamSetup } from '../../shared/exam.ts';
+import type { Drill } from '../../shared/progress.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -28,6 +30,8 @@ export interface UserRecord {
   last_ai_date?: string;
   streak_days?: number;
   streak_updated_on?: string; // YYYY-MM-DD
+  /** Oxirgi dam olish kuni: shu kuni yechilmagan, lekin hisob uzilmagan */
+  rest_day?: string | null;
   xp?: number;
   is_banned?: number;
   ban_reason?: string | null;
@@ -894,7 +898,15 @@ export function deleteLibraryFolder(userId: string, folderId: string): boolean {
 
 /** Foydalanuvchining shu test bo'yicha tugallanmagan urinishlarini o'chiradi (qayta boshlash/aralashtirish). */
 export function abandonActiveAttempts(userId: string, quizId: string): number {
-  return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND quiz_id = ? AND status = 'in_progress' AND scope = 'quiz'").run(userId, quizId).changes);
+  return Number(dbInstance.prepare(`DELETE FROM attempts WHERE user_id = ? AND quiz_id = ? AND status = 'in_progress' AND scope = 'quiz' AND ${DRILL} IS NULL`).run(userId, quizId).changes);
+}
+/** Daftar va reja mashqi testning o'z urinishidan alohida yuradi: biri ikkinchisini davom ettirmaydi va o'chirmaydi (v6/F4) */
+const DRILL = "json_extract(setup, '$.drill')";
+/** Ochilib, bitta ham javob berilmagan mashqlar yangisi boshlanganda o'chadi */
+export function dropEmptyDrills(userId: string): number {
+  return Number(dbInstance.prepare(`
+    DELETE FROM attempts WHERE user_id = ? AND status = 'in_progress' AND ${DRILL} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(answers_given) WHERE value >= 0)
+  `).run(userId).changes);
 }
 
 /** Tugallanmagan aralash ("Xatolarim") urinishlar yangisi boshlanganda bekor bo'ladi. */
@@ -905,10 +917,10 @@ export function abandonMistakeAttempts(userId: string): number {
 /** Shu testlardan birga tuzilgan, tugallanmagan imtihon */
 const SAME_BUNDLE = "scope = 'bundle' AND status = 'in_progress' AND json_extract(setup, '$.quizIds') = ?";
 export function abandonBundleAttempts(userId: string, quizIds: string[]): number {
-  return Number(dbInstance.prepare(`DELETE FROM attempts WHERE user_id = ? AND ${SAME_BUNDLE}`).run(userId, JSON.stringify(quizIds)).changes);
+  return Number(dbInstance.prepare(`DELETE FROM attempts WHERE user_id = ? AND ${SAME_BUNDLE} AND ${DRILL} IS NULL`).run(userId, JSON.stringify(quizIds)).changes);
 }
-export function getActiveBundle(userId: string, quizIds: string[]): AttemptRecord | null {
-  const row = dbInstance.prepare(`SELECT id FROM attempts WHERE user_id = ? AND ${SAME_BUNDLE} ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(userId, JSON.stringify(quizIds)) as any;
+export function getActiveBundle(userId: string, quizIds: string[], drill: Drill | null = null): AttemptRecord | null {
+  const row = dbInstance.prepare(`SELECT id FROM attempts WHERE user_id = ? AND ${SAME_BUNDLE} AND ${DRILL} IS ? ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(userId, JSON.stringify(quizIds), drill) as any;
   return row ? getAttempt(row.id) : null;
 }
 
@@ -1040,12 +1052,12 @@ export function getAttempt(id: string): AttemptRecord | null {
   return row ? mapAttempt(row) : null;
 }
 
-/** Shu test bo'yicha tugallanmagan urinish. quizId = null — aralash "Xatolarim" urinishi. */
-export function getActiveAttempt(userId: string, quizId: string | null): AttemptRecord | null {
+/** Shu test bo'yicha tugallanmagan urinish. quizId = null — aralash "Xatolarim" urinishi. drill — testning o'z urinishi emas, shu turdagi mashq */
+export function getActiveAttempt(userId: string, quizId: string | null, drill: Drill | null = null): AttemptRecord | null {
   const row = dbInstance.prepare(`${ATTEMPT_SELECT}
-    WHERE a.user_id = ? AND a.status = 'in_progress' AND ${quizId === null ? "a.scope = 'mistakes'" : "a.scope = 'quiz' AND a.quiz_id = ?"}
+    WHERE a.user_id = ? AND a.status = 'in_progress' AND json_extract(a.setup, '$.drill') IS ? AND ${quizId === null ? "a.scope = 'mistakes'" : "a.scope = 'quiz' AND a.quiz_id = ?"}
     ORDER BY a.started_at DESC, a.rowid DESC LIMIT 1
-  `).get(...(quizId === null ? [userId] : [userId, quizId])) as any;
+  `).get(...(quizId === null ? [userId, drill] : [userId, drill, quizId])) as any;
   return row ? mapAttempt(row) : null;
 }
 
@@ -1123,11 +1135,22 @@ export function listAttempts(userId: string, limit = 20, offset = 0): { attempts
   return { attempts, total };
 }
 
-/** Ketma-ket kunlar. Kecha ham, bugun ham test yechilmagan bo'lsa zanjir uzilgan, bazadagi eski son ko'rsatilmaydi. */
-export function currentStreak(user: Pick<UserRecord, 'streak_days' | 'streak_updated_on'> | null): number {
+type Streak = Pick<UserRecord, 'streak_days' | 'streak_updated_on' | 'rest_day'>;
+/**
+ * Bugun ketma-ket kunga yetarli yechilsa, hisob uzilmay davom etadimi (v6/F4.3).
+ * Bitta o'tkazib yuborilgan kun dam olish kuni bo'ladi: haftada bir marta, o'zi ishlatiladi va hisobga qo'shilmaydi.
+ */
+function streakState(user: Streak | null, today = tashkentDay()): { alive: boolean; rest: string | null } {
   const last = user?.streak_updated_on;
-  return last === tashkentDay() || last === addDays(tashkentDay(), -1) ? user?.streak_days || 0 : 0;
+  if (!last) return { alive: false, rest: null };
+  const gap = daysBetween(last, today);
+  const missed = addDays(today, -1);
+  if (gap === 2 && !(user.rest_day && monday(user.rest_day) === monday(missed))) return { alive: true, rest: missed };
+  return { alive: gap < 2, rest: null };
 }
+
+/** Ketma-ket kunlar. Zanjir uzilgan bo'lsa, bazadagi eski son ko'rsatilmaydi. */
+export const currentStreak = (user: Streak | null): number => (streakState(user).alive ? user?.streak_days || 0 : 0);
 
 /** Kabinet: bitta javobda hammasi. Testlar soni oshsa ham so'rovlar soni o'zgarmaydi. */
 export function getDashboard(userId: string, limit = 20) {
@@ -1201,12 +1224,17 @@ export function getDashboard(userId: string, limit = 20) {
     today: tashkentDay(),
     solvedDays: solvedDays(userId),
     exams: listExams(userId),
+    /** v6/F4: imtihonga test bog'langan bo'lsa, kunlik reja. Bo'lmasa null, kabinet avvalgidek */
+    plan: getPlan(userId),
+    sealedDays: sealedDays(userId, monday(tashkentDay())),
+    level: levelOf(getUser(userId)?.xp || 0),
     mistakes: Object.values(byQuiz).reduce((s, n) => s + n, 0),
     cards: { due: cards.reduce((s, c) => s + Number(c.due), 0), quizId: (cards[0]?.id as string | undefined) ?? null },
   };
 }
 
-export function updateUserGamification(userId: string, xpEarned: number): {
+/** counts: bugun ketma-ket kunga yetarli yechilganmi (shared/progress.ts STREAK_MIN). Berilmasa, kun hisoblanadi */
+export function updateUserGamification(userId: string, xpEarned: number, { counts = true }: { counts?: boolean } = {}): {
   streak_days: number;
   xp: number;
   streak_extended: boolean;
@@ -1217,36 +1245,24 @@ export function updateUserGamification(userId: string, xpEarned: number): {
   }
 
   const today = tashkentDay();
-  const yesterday = addDays(today, -1);
-
-  let currentStreak = user.streak_days || 0;
-  let streakExtended = false;
-
-  if (user.streak_updated_on === today) {
-    // Bugun allaqachon streak yangilangan
-  } else if (user.streak_updated_on === yesterday) {
-    currentStreak += 1;
-    streakExtended = true;
-  } else {
-    currentStreak = 1;
-    streakExtended = true;
-  }
-
   const newXp = (user.xp || 0) + xpEarned;
-
-{
-    dbInstance.prepare(`
-      UPDATE users 
-      SET streak_days = ?, streak_updated_on = ?, xp = ?
-      WHERE id = ?
-    `).run(currentStreak, today, newXp, userId);
+  // Bugun allaqachon sanalgan bo'lsa ham, savol yetmagan bo'lsa ham kun o'zgarmaydi
+  const extended = counts && user.streak_updated_on !== today;
+  if (!extended) {
+    dbInstance.prepare('UPDATE users SET xp = ? WHERE id = ?').run(newXp, userId);
+    return { streak_days: currentStreak(user), xp: newXp, streak_extended: false };
   }
+  const { alive, rest } = streakState(user, today);
+  const days = alive ? (user.streak_days || 0) + 1 : 1;
+  dbInstance.prepare('UPDATE users SET streak_days = ?, streak_updated_on = ?, rest_day = COALESCE(?, rest_day), xp = ? WHERE id = ?').run(days, today, rest, newXp, userId);
+  return { streak_days: days, xp: newXp, streak_extended: true };
+}
 
-  return {
-    streak_days: currentStreak,
-    xp: newXp,
-    streak_extended: streakExtended
-  };
+/** Daraja: faqat ko'rsatish uchun, hech qanday funksiyani ochmaydi va yopmaydi */
+const LEVELS: [from: number, title: string][] = [[0, 'Yangi talaba'], [100, 'Izlanuvchi'], [300, 'Faol talaba'], [700, 'Bilimdon'], [1500, 'Usta (Master)'], [3000, 'Grand Master']];
+export function levelOf(xp: number): { xp: number; title: string; level: number; next: number } {
+  const i = Math.max(0, LEVELS.filter(([from]) => xp >= from).length - 1);
+  return { xp, title: LEVELS[i][1], level: i + 1, next: LEVELS[i + 1]?.[0] ?? 5000 };
 }
 
 export function getUserStats(userId: string) {
@@ -1257,34 +1273,7 @@ export function getUserStats(userId: string) {
     FROM attempts WHERE user_id = ? AND COALESCE(status, 'completed') <> 'in_progress'
   `).get(userId) as any;
 
-  const xp = user?.xp || 0;
-  const streakDays = currentStreak(user);
-
-  let rankTitle = 'Yangi talaba';
-  let rankLevel = 1;
-  let nextLevelXp = 100;
-
-  if (xp >= 3000) {
-    rankTitle = 'Grand Master';
-    rankLevel = 6;
-    nextLevelXp = 5000;
-  } else if (xp >= 1500) {
-    rankTitle = 'Usta (Master)';
-    rankLevel = 5;
-    nextLevelXp = 3000;
-  } else if (xp >= 700) {
-    rankTitle = 'Bilimdon';
-    rankLevel = 4;
-    nextLevelXp = 1500;
-  } else if (xp >= 300) {
-    rankTitle = 'Faol talaba';
-    rankLevel = 3;
-    nextLevelXp = 700;
-  } else if (xp >= 100) {
-    rankTitle = 'Izlanuvchi';
-    rankLevel = 2;
-    nextLevelXp = 300;
-  }
+  const level = levelOf(user?.xp || 0);
 
   return {
     total_attempts: done.n,
@@ -1292,11 +1281,11 @@ export function getUserStats(userId: string) {
     avg_percentage: done.avg,
     best_score: done.best,
     any_right: done.rights > 0,
-    streak_days: streakDays,
-    xp,
-    rank_title: rankTitle,
-    rank_level: rankLevel,
-    next_level_xp: nextLevelXp
+    streak_days: currentStreak(user),
+    xp: level.xp,
+    rank_title: level.title,
+    rank_level: level.level,
+    next_level_xp: level.next,
   };
 }
 

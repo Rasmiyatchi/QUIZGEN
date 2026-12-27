@@ -4,11 +4,13 @@ import { Layers, RotateCcw, Trophy } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { ReminderNote } from '../components/Reminder';
 import { RoomPlace, type Place } from '../components/RoomPlace';
+import { NewSeals } from '../components/Seals';
 import { Button } from '../components/ui/Button';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
 import { useMainButton, useSecondaryButton } from './hooks';
 import type { Section } from './sections';
 import { percentText } from '../../shared/percent';
+import type { SealId } from '../../shared/seals';
 
 interface ResultViewProps {
   title: string;
@@ -25,6 +27,9 @@ interface ResultViewProps {
   /** Hamma testdagi xatolar mashqi */
   mixed: boolean;
   again: string;
+  againText: string;
+  /** Shu urinishda olingan muhrlar */
+  seals: SealId[];
   starting: boolean;
   onRepeat: () => void;
   onAgain: () => void;
@@ -43,7 +48,7 @@ export default function ResultView(p: ResultViewProps) {
   const weak = p.sections.filter((s) => s.weak).length;
   const repeat = p.wrong > 0 && !p.mixed;
   useMainButton({
-    text: repeat ? `${p.wrong} xatoni takrorlash` : p.mixed && p.wrong > 0 ? 'Qolgan xatolarni yechish' : 'Qaytadan yechish',
+    text: repeat ? `${p.wrong} xatoni takrorlash` : p.mixed && !p.wrong ? 'Qaytadan yechish' : p.againText,
     loading: p.starting,
     onClick: repeat ? p.onRepeat : p.onAgain,
   });
@@ -79,11 +84,12 @@ export default function ResultView(p: ResultViewProps) {
         </section>
       )}
 
+      <NewSeals ids={p.seals} />
       {p.room && <RoomPlace room={p.room} percent={p.percent} />}
       <ReminderNote />
 
       <nav aria-label="Keyingi amallar" className="flex flex-wrap gap-x-6">
-        {!p.mixed && p.wrong > 0 && <button type="button" onClick={p.onAgain} className={quiet}><RotateCcw className="size-5" aria-hidden="true" />Qaytadan yechish</button>}
+        {!p.mixed && p.wrong > 0 && <button type="button" onClick={p.onAgain} className={quiet}><RotateCcw className="size-5" aria-hidden="true" />{p.againText}</button>}
         {p.links.flashcards && <Link to={p.links.flashcards} className={quiet}><Layers className="size-5" aria-hidden="true" />Kartochkalar</Link>}
         {p.links.ranking && <Link to={p.links.ranking} className={quiet}><Trophy className="size-5" aria-hidden="true" />Test reytingi</Link>}
       </nav>

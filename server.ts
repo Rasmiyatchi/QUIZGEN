@@ -46,6 +46,7 @@ import {
   updateAttemptAnswers,
   finishAttempt,
   getUserStats,
+  currentStreak,
   getQuizLeaderboard,
   updateUserGamification,
   getQuizQuestions,
@@ -161,6 +162,8 @@ import { createAttemptsRouter, publicAttempt } from './src/routes/attempts.ts';
 import { createShareRouter } from './src/routes/share.ts';
 import { createRoomsRouter } from './src/routes/rooms.ts';
 import { createPlannerRouter } from './src/routes/planner.ts';
+import { createProgressRouter } from './src/routes/progress.ts';
+import { startCatchUp } from './src/lib/progress.ts';
 import { track } from './src/lib/events.ts';
 import { starsPrices } from './src/services/payments/stars.ts';
 import { runReminders } from './src/services/reminders.ts';
@@ -460,7 +463,7 @@ async function startServer() {
           username: user.username,
           photoURL: user.photo_url,
           role: isAdmin ? 'admin' : (user.role || 'student'),
-          streak_days: user.streak_days || 0,
+          streak_days: currentStreak(user),
           xp: user.xp || 0,
           authType: 'tma'
         },
@@ -519,7 +522,7 @@ async function startServer() {
           username: user.username,
           photoURL: user.photo_url,
           role: isAdmin ? 'admin' : (user.role || 'student'),
-          streak_days: user.streak_days || 0,
+          streak_days: currentStreak(user),
           xp: user.xp || 0,
           authType: 'widget'
         },
@@ -678,7 +681,7 @@ async function startServer() {
         username: user.username,
         photoURL: user.photo_url,
         role,
-        streak_days: user.streak_days || 0,
+        streak_days: currentStreak(user),
         xp: user.xp || 0,
         authType: 'telegram'
       },
@@ -1633,6 +1636,7 @@ async function startServer() {
   // v5/F8: guruh xonasi, sessiya taqvimi, kunlik eslatma
   app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken }));
   app.use('/api', createPlannerRouter({ botToken: telegramBotToken }));
+  app.use('/api', createProgressRouter());
 
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {
@@ -1955,6 +1959,7 @@ async function startServer() {
 
   // M1: Obuna cron — tugash va 3/1 kun oldin Telegram eslatma (har 30 daqiqa; test rejimida o'chiq)
   const timers: NodeJS.Timeout[] = [];
+  let stopCatchUp = () => {};
   if (env.NODE_ENV !== 'test') {
     const tick = () => {
       runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
@@ -1967,6 +1972,8 @@ async function startServer() {
     // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov
     timers.push(setInterval(() => runReminders(telegramBotToken).catch((e) => console.warn('[Eslatma]', e.message)), 60_000));
     resumeRooms(telegramBotToken);
+    // v6/F4: yangilanishdan oldingi urinishlar daftarga bo'laklab yoziladi, tugagach o'zi to'xtaydi
+    stopCatchUp = startCatchUp();
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
@@ -1979,7 +1986,7 @@ async function startServer() {
     server,
     timeoutMs: 10_000,
     before: [
-      { name: 'cron', run: () => { timers.forEach((t) => clearTimeout(t)); stopRooms(); } },
+      { name: 'cron', run: () => { timers.forEach((t) => clearTimeout(t)); stopCatchUp(); stopRooms(); } },
       { name: 'broadcast', run: () => stopBroadcast() },
       { name: 'bot', run: () => stopBot() },
     ],

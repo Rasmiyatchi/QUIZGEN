@@ -175,7 +175,8 @@ describe('F5 — chipta raqami va xatolar daftari (baza)', () => {
     const day = (n: number) => addDays(tashkentDay(), -n); // kun Toshkent bo'yicha (v5/F8.2)
     assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(0) }), 5);
     assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(1) }), 5);
-    assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(2) }), 0);
+    assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(2) }), 5); // bitta o'tkazilgan kun dam olish kuni bo'ladi (v6/F4.3, DEC-035)
+    assert.equal(currentStreak({ streak_days: 5, streak_updated_on: day(3) }), 0);
     assert.equal(currentStreak(null), 0);
   });
 

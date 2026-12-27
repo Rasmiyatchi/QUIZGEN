@@ -1,5 +1,7 @@
 /** v6/F1 — Imtihon sozlamasi: nechta savol tushadi, qancha vaqt beriladi. Server, bot va sahifalar uchun umumiy. */
 
+import type { Drill } from './progress.ts';
+
 /** Boshlash oynasidagi tayyor tugmalar. Bundan boshqasini odam o'zi yozadi */
 export const COUNT_CHOICES = [20, 30, 50];
 /** Shundan ko'p savoli bor testda tanlaydigan narsa bor: boshlashdan oldin oyna chiqadi. Kichik test avvalgidek darhol boshlanadi */
@@ -20,6 +22,8 @@ export interface ExamSetup {
   pick?: PickOrder;
   /** Bir nechta testdan tuzilgan imtihon */
   quizIds?: string[];
+  /** Daftar yoki kunlik rejadan ochilgan mashq. Testning o'z urinishiga tegmaydi */
+  drill?: Drill;
 }
 
 /** Qisqa imtihon vaqti testnikiga mutanosib: 300 savolga 240 daqiqa bo'lsa, 30 tasiga 24. Testda vaqt chegarasi bo'lmasa, 0 */

@@ -9,10 +9,12 @@ import { cn } from '../lib/utils';
 import { isTma } from '../tma/sdk';
 import { PLAN_NAMES } from '../components/Navbar';
 import PageLoading from '../components/PageLoading';
-import { ReminderDialog, useReminder } from '../components/Reminder';
+import { ReminderDialog, reminderText, useReminder } from '../components/Reminder';
+import { SealGrid } from '../components/Seals';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { percentText } from '../../shared/percent';
+import { STREAK_MIN } from '../../shared/progress';
 
 interface Stats { total_attempts: number; total_quizzes_created: number; avg_percentage: number; best_score: number; any_right?: boolean; streak_days: number; xp: number; rank_title: string; next_level_xp: number }
 interface Order { id: string; plan: string; amount: number; payment_method?: string; stars_amount?: number | null; status: string; created_at: string }
@@ -97,16 +99,18 @@ export default function Profile() {
                 </div>
               ))}
             </dl>
+            <p className="mt-3 text-[15px] text-ink-3">Kamida {STREAK_MIN} ta savol yechilgan kun ketma-ket kunlarga qo'shiladi. Haftada bitta o'tkazib yuborilgan kun dam olish kuni hisoblanadi.</p>
           </section>
         )}
+        <SealGrid className="mt-10" />
         {reminder && (
           <section aria-labelledby="eslatma" className="mt-10 border-b border-line pb-4">
             <h2 id="eslatma" className="text-2xl font-extrabold tracking-[-0.015em]">Kunlik eslatma</h2>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t-[1.5px] border-ink pt-4">
               <p className="flex-[1_1_300px] text-ink-2">
                 {reminder.enabled
-                  ? <>Bot har kuni <b className="font-mono text-ink">{reminder.time}</b> da takrorlanadigan xatolaringizni yuboradi. Xato qolmasa, xabar kelmaydi.</>
-                  : "O'chiq. Yoqsangiz, bot har kuni tanlagan vaqtingizda takrorlanadigan xatolaringizni yuboradi."}
+                  ? <>Bot har kuni <b className="font-mono text-ink">{reminder.time}</b> da {reminderText(reminder.plan)}</>
+                  : `O'chiq. Yoqsangiz, bot har kuni tanlagan vaqtingizda ${reminderText(reminder.plan)}`}
               </p>
               <Button variant="outline" size="sm" onClick={() => setTiming(true)}>{reminder.enabled ? "O'zgartirish" : 'Yoqish'}</Button>
             </div>

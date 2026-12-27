@@ -1,26 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Layers, Printer, Send, Trophy } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
+import { parseTime } from '../lib/format';
+import { shareText } from '../lib/share';
 import ResultView from '../tma/ResultView';
 import { READY, sectionsOf } from '../tma/sections';
 import { isTma } from '../tma/sdk';
 import { shareInTelegram } from '../tma/share';
 import BackLink from '../components/BackLink';
+import Notebook from '../components/Notebook';
 import PageLoading from '../components/PageLoading';
 import { ReminderNote } from '../components/Reminder';
 import { RoomPlace, type Place } from '../components/RoomPlace';
+import { NewSeals } from '../components/Seals';
 import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
+import type { ExamSetup } from '../../shared/exam';
 import { percentText } from '../../shared/percent';
+import { drillPath } from '../../shared/progress';
+import type { SealId } from '../../shared/seals';
+import { tashkentDay } from '../../shared/tashkent';
 
 /** GET /api/attempts/:id javobi (server bazadagi nomlarni beradi) */
 interface Attempt {
   id: string;
+  user_id: string;
   quiz_id: string;
+  completed_at?: string;
   /** bundle — bir nechta test birga */
   scope: 'quiz' | 'mistakes' | 'bundle';
   mode: 'exam' | 'study' | 'retry_wrong';
@@ -31,7 +42,7 @@ interface Attempt {
   answers_given: number[];
   /** Hamma savol emas yoki vaqti ko'proq: test reytingiga kirmaydi */
   partial?: true;
-  setup?: { quizIds?: string[] };
+  setup?: ExamSetup & { quizIds?: string[] };
   room_id?: string;
 }
 interface Question { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
@@ -48,7 +59,8 @@ export default function Result() {
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
-  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz; /** Shu testning guruh xonasidagi o'rin */ room?: (Place & { id: string }) | null } | null>(null);
+  const { user } = useAuth();
+  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz; /** Shu testning guruh xonasidagi o'rin */ room?: (Place & { id: string }) | null; /** Shu urinishda to'lgan kataklar */ filled: number; seals: SealId[] } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -78,18 +90,24 @@ export default function Result() {
   }
   if (!data) return <PageLoading />;
 
-  const { attempt, quiz, room } = data;
+  const { attempt, quiz, room, filled, seals } = data;
   const mixed = attempt.scope === 'mistakes';
   const together = attempt.scope === 'bundle';
   const rows = quiz.questions.map((q, i) => ({ q, n: i + 1, mine: attempt.answers_given[i] ?? -1 }));
   const wrong = rows.filter((r) => r.mine !== r.q.correctAnswer);
   const visible = showAll ? rows : wrong;
   // Sozlama bilan yechilgan imtihon boshlash oynasidan qaytadan tuziladi: oxirgi tanlov u yerda turadi
+  const { drill, from, to, quizIds = [] } = attempt.setup || {};
   const again = mixed ? '/mistakes'
+    : drill && attempt.mode !== 'retry_wrong' ? drillPath(attempt.quiz_id, together && quizIds.slice(1), drill, from && to ? { from, to } : undefined)
     : attempt.room_id && attempt.partial ? `/quiz/${attempt.quiz_id}?mode=exam&room=${attempt.room_id}`
-    : together ? `/quiz/${attempt.quiz_id}?with=${(attempt.setup?.quizIds || []).slice(1).join(',')}`
+    : together ? `/quiz/${attempt.quiz_id}?with=${quizIds.slice(1).join(',')}`
     : attempt.partial ? `/quiz/${attempt.quiz_id}`
     : `/quiz/${attempt.quiz_id}?mode=${attempt.mode === 'study' ? 'study' : 'exam'}`;
+  // Mashq bir necha savoldan iborat: imtihonga baho berilmaydi (v6/F4.1)
+  const praise = drill && attempt.mode !== 'retry_wrong' ? (drill === 'exam' ? 'Qisqa imtihon yakunlandi' : 'Mashq yakunlandi') : verdict(attempt.percentage);
+  // Rejadagi mashq har safar navbatdagi savollarni beradi
+  const againText = mixed ? 'Qolgan xatolarni yechish' : drill === 'today' ? 'Mashqni davom ettirish' : 'Qaytadan yechish';
   const shared = !mixed && !together && quiz.slug && quiz.visibility && quiz.visibility !== 'private';
 
   // Shu urinishdagi xato va javobsiz savollardan yangi urinish
@@ -107,18 +125,17 @@ export default function Result() {
     const url = shared ? `${window.location.origin}/q/${quiz.slug}` : window.location.origin;
     const text = `«${quiz.title}» testidan ${attempt.total} tadan ${attempt.score} ta topdim.`;
     if (isTma()) return shareInTelegram(api, { kind: 'attempt', id: attempt.id }, { url, text });
-    if (navigator.share) { navigator.share({ text, url }).catch(() => {}); return; }
-    try {
-      await navigator.clipboard.writeText(`${text}\n${url}`);
-      toast.success('Natija matni nusxalandi.');
-    } catch {
-      toast.error("Nusxalab bo'lmadi.");
-    }
+    await shareText({ text, url }, toast, 'Natija matni nusxalandi.');
   };
   const quiet = 'flex min-h-11 items-center gap-2 font-bold text-link hover:underline';
 
+  // Varaq shu odamniki. Admin birovning natijasini ochsa, o'z daftarini ko'rmasin
+  const when = attempt.completed_at && tashkentDay(parseTime(attempt.completed_at).getTime()) === tashkentDay() ? 'Bugun' : "O'sha kuni";
+  const notebook = !mixed && attempt.user_id === user?.uid && (
+    <Notebook ids={together ? quizIds : [attempt.quiz_id]} attemptId={attempt.id} title={filled ? `${when} ${filled} katak to'ldi` : undefined} className="rounded-[22px] border border-line bg-paper p-5 sm:p-7" />
+  );
   const list = (
-    <section aria-label="Savollar" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6.5 pb-3.5 sm:px-7.5 lg:w-auto lg:flex-[2_1_460px]">
+    <section aria-label="Savollar" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6.5 pb-3.5 sm:px-7.5">
       <h2 className="mb-3 text-[22px] leading-snug font-extrabold">{showAll ? `Hamma savollar: ${rows.length}` : wrong.length ? `Qaytariladigan savollar: ${wrong.length}` : "Xato yo'q"}</h2>
       <ol>
         {visible.map(({ q, n, mine }) => {
@@ -151,13 +168,14 @@ export default function Result() {
     return (
       <ResultView
         title={quiz.title} ticket={quiz.ticket} score={attempt.score} total={attempt.total} percent={attempt.percentage} seconds={attempt.time_spent_seconds || 0}
-        verdict={verdict(attempt.percentage)} wrong={wrong.length} mixed={mixed} starting={starting}
+        verdict={praise} wrong={wrong.length} mixed={mixed} starting={starting}
         sections={mixed || together || attempt.partial || attempt.mode === 'retry_wrong' ? [] : sectionsOf(rows.map((r) => ({ position: r.q.position, right: r.mine === r.q.correctAnswer })))}
-        again={again} onAgain={() => navigate(again)} onRepeat={retryWrong} onShare={share}
+        again={again} againText={againText} seals={seals} onAgain={() => navigate(again)} onRepeat={retryWrong} onShare={share}
         room={room}
         links={{ flashcards: mixed || together ? undefined : `/flashcards/${attempt.quiz_id}`, ranking: shared ? `/q/${quiz.slug}` : undefined }}
       >
         {quiz.expires_at && <TemporaryNote expiresAt={quiz.expires_at} />}
+        {notebook}
         {list}
       </ResultView>
     );
@@ -172,11 +190,12 @@ export default function Result() {
             value={<span className={SCORE_SIZE[`${attempt.score}/${attempt.total}`.length]}>{attempt.score}/{attempt.total}</span>}
             label={`Natija: ${attempt.total} tadan ${attempt.score} ta to'g'ri`}
           />
-          <h1 className="mt-3.5 text-[34px] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance">{verdict(attempt.percentage)}</h1>
+          <h1 className="mt-3.5 text-[34px] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance">{praise}</h1>
           <p className="mt-2 text-ink-2">{percentText(attempt.percentage, attempt.score)} foiz, {duration(attempt.time_spent_seconds || 0)}</p>
+          <NewSeals ids={seals} className="mt-5 print:hidden" />
           {room && <div className="mt-5"><RoomPlace room={room} percent={attempt.percentage} /></div>}
           <div className="mt-6.5 flex flex-wrap gap-3 print:hidden">
-            <Button to={again}>{mixed ? 'Qolgan xatolarni yechish' : 'Qaytadan yechish'}</Button>
+            <Button to={again}>{againText}</Button>
             {!mixed && wrong.length > 0 && <Button variant="outline" loading={starting} onClick={retryWrong}>Xatolarni yechish</Button>}
             <Button variant="outline" to="/">Daftarga qaytish</Button>
           </div>
@@ -190,7 +209,10 @@ export default function Result() {
           <ReminderNote className="mt-5" />
         </section>
 
-        {list}
+        <div className="flex w-full min-w-0 flex-col gap-6 lg:w-auto lg:flex-[2_1_460px]">
+          {notebook}
+          {list}
+        </div>
       </div>
     </div>
   );

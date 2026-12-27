@@ -7,6 +7,7 @@ import { dayText } from '../lib/format';
 import { cn } from '../lib/utils';
 import { ShareDialog } from '../components/library/shared';
 import BackLink from '../components/BackLink';
+import Notebook from '../components/Notebook';
 import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
 import { Button } from '../components/ui/Button';
@@ -102,6 +103,7 @@ export default function PublicQuiz() {
             )}
           </section>
         </div>
+        {user && count > 0 && <Notebook ids={[quiz.id]} hideEmpty className="mt-9 rounded-[22px] border border-line bg-paper p-5 sm:p-7" />}
         {isOwn && count > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setQuiz((q) => q && { ...q, visibility })} /></div>}
       </div>
       {share && <ShareDialog quiz={quiz} onClose={() => setShare(false)} />}

@@ -1,3 +1,5 @@
+import type { Plan } from '../../shared/progress';
+
 /** Kabinet ma'lumoti: saytdagi (pages/Home) va Mini App'dagi (tma/AppHome) bosh sahifa uchun umumiy */
 export interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; /** 0 ga yaxlitlangan, lekin to'g'ri javob bor */ underOne?: true; mistakes: number; /** Guruh xonasi ochilgan */ hasRoom?: boolean; /** Vaqtincha saqlangan: shu paytda o'chadi, ms */ expiresAt?: number }
 /** Sessiya taqvimidagi imtihon. days: Toshkent bo'yicha necha kun qoldi, 0 — bugun */
@@ -14,6 +16,11 @@ export interface Dashboard {
   solvedDays: string[];
   /** Yaqinidan boshlab */
   exams: Exam[];
+  /** Eng yaqin imtihonning rejasi. null: imtihon yo'q yoki unga test bog'lanmagan */
+  plan: Plan | null;
+  /** Shu haftadan boshlab hamma vazifasi bajarilgan kunlar */
+  sealedDays: string[];
+  level: { xp: number; title: string; level: number; next: number };
   mistakes: number;
   /** Takrorlash vaqti kelgan kartochkalar va ular eng ko'p to'plangan test */
   cards: { due: number; quizId: string | null };
@@ -21,6 +28,9 @@ export interface Dashboard {
 
 /** Sarlavhadagi so'z: "Imtihongacha 12 kun", "Imtihon ertaga" */
 export const untilExam = (days: number): [string, string] => (days > 1 ? ['imtihongacha', `${days} kun`] : ['imtihon', days ? 'ertaga' : 'bugun']);
+
+/** "3-daraja, Faol talaba: 340 / 700 XP" */
+export const levelText = ({ level, title, xp, next }: Dashboard['level']) => `${level}-daraja, ${title}: ${xp} / ${next} XP`;
 
 export const ticketNo = (n: number | null) => (n ? String(n).padStart(2, '0') : '—');
 /** Natija rangi: 70 foizdan boshlab "yaxshi" */

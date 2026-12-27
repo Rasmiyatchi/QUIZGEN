@@ -14,6 +14,8 @@ const MODE_NAME: Record<Mode, string> = { exam: 'Imtihon rejimi', study: "O'rgan
 interface QuizViewProps {
   title: string;
   mode: Mode;
+  /** Reja yoki daftardan ochilgan mashq nomi: rejim o'rnida yoziladi */
+  drill?: string;
   question: { question: string; options: string[] };
   at: number;
   total: number;
@@ -71,7 +73,7 @@ export default function QuizView(p: QuizViewProps) {
     <div className="flex flex-col gap-3.5 px-4 pt-1.5 pb-[calc(24px+var(--safe-bottom))] sm:mx-auto sm:w-full sm:max-w-[640px]">
       <div>
         <button type="button" onClick={() => setMap(true)} aria-label={`${at + 1}-savol, jami ${total} ta. Savollar xaritasini ochish`} className="flex min-h-11 w-full items-center justify-between gap-3 text-[15px] font-semibold text-ink-3">
-          <span className="truncate">{MODE_NAME[mode]}</span>
+          <span className="truncate">{p.drill ?? MODE_NAME[mode]}</span>
           <span className="flex shrink-0 items-center gap-3 font-mono text-ink">
             {p.time && <span role="timer" className={cn('font-bold', p.time.low && 'text-red')}>{p.time.text}</span>}
             <span>{at + 1} / {total}</span>

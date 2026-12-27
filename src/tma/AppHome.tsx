@@ -6,10 +6,11 @@ import { ApiError, useApi } from '../lib/api';
 import { GOOD, rowAction, ticketNo, untilExam, type Dashboard, type Exam, type Row } from '../lib/dashboard';
 import { cn } from '../lib/utils';
 import { addDays, examDayText, monday } from '../../shared/tashkent';
-import { ExamList } from '../components/ExamCalendar';
+import { DaySeal, ExamList } from '../components/ExamCalendar';
 import FileDrop from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
 import PageLoading from '../components/PageLoading';
+import PlanCard from '../components/PlanCard';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -56,7 +57,7 @@ export default function AppHome() {
 
       {data && !fresh && (
         <>
-          <Countdown data={data} onChange={(exams) => setData((d) => d && { ...d, exams })} />
+          <Countdown data={data} onChange={(exams) => { setData((d) => d && { ...d, exams }); load(); }} />
           {data.active && (
             <TicketStub
               compact
@@ -68,6 +69,7 @@ export default function AppHome() {
               to={`${data.active.quizId ? `/quiz/${data.active.quizId}` : '/mistakes'}?attemptId=${data.active.attemptId}`}
             />
           )}
+          {data.plan && <PlanCard plan={data.plan} compact />}
           <div className="grid grid-cols-2 gap-2.5">
             <Card to={data.mistakes ? '/mistakes' : '/library'} icon={<PencilLine className="size-5.5 text-red" aria-hidden="true" />} title="Xatolarim">
               {data.mistakes ? <><b className="font-mono text-red">{data.mistakes}</b> ta savol kutyapti</> : "takrorlanadigani yo'q"}
@@ -95,7 +97,7 @@ const WEEK = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
 /** Imtihongacha necha kun, shu haftada qaysi kunlari yechilgani. Pastdagi qator taqvimni ochadi. */
 function Countdown({ data, onChange }: { data: Dashboard; onChange: (exams: Exam[]) => void }) {
   const [open, setOpen] = useState(false);
-  const { today, solvedDays, streak, exams } = data;
+  const { today, solvedDays, sealedDays, streak, exams } = data;
   const exam = exams[0] as Exam | undefined;
   const [label, value] = exam ? untilExam(exam.days) : [];
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday(today), i));
@@ -107,12 +109,12 @@ function Countdown({ data, onChange }: { data: Dashboard; onChange: (exams: Exam
           {streak > 1 && <p className="shrink-0 text-right leading-tight"><b className="block font-mono text-xl">{streak}</b><span className="text-sm text-ink-3">kun ketma-ket</span></p>}
         </div>
       )}
-      <div role="img" aria-label={`Shu haftada ${solvedDays.length} kun test yechgansiz`} className="grid grid-cols-7 gap-1.5 text-center text-[13px]">
+      <div role="img" aria-label={`Shu haftada ${solvedDays.length} kun test yechgansiz${sealedDays.length ? `, ${sealedDays.length} kun muhrlangan` : ''}`} className="grid grid-cols-7 gap-1.5 text-center text-[13px]">
         {week.map((day, i) => {
           const now = day === today;
           return (
             <span key={day} className={cn(now ? 'font-bold' : 'text-ink-3')}>
-              <span className={cn('mb-1 block h-7.5 rounded-lg', solvedDays.includes(day) ? 'bg-pen' : now ? 'border-2 border-dashed border-pen' : 'bg-line/55')} />
+              <span className={cn('relative mb-1 block h-7.5 rounded-lg', solvedDays.includes(day) ? 'bg-pen' : now ? 'border-2 border-dashed border-pen' : 'bg-line/55')}>{sealedDays.includes(day) && <DaySeal />}</span>
               {WEEK[i]}
             </span>
           );

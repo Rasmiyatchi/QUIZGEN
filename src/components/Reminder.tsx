@@ -16,9 +16,14 @@ export interface ReminderState {
   time: string;
   /** Keyingi xabarda nechta xato bo'ladi. 0 — ochiq xato yo'q, xabar kelmaydi */
   count: number;
+  /** Imtihon rejasi bor: xabar xatolar emas, bugungi reja haqida */
+  plan: boolean;
   /** Keyingi xabar: 0 — bugun, 1 — ertaga */
   next: 0 | 1;
 }
+
+/** "Bot har kuni 09:00 da ..." davomi */
+export const reminderText = (plan: boolean) => (plan ? "bugungi rejangizni yozadi. Reja bajarilgan bo'lsa, xabar kelmaydi." : 'takrorlanadigan xatolaringizni yuboradi. Xato qolmasa, xabar kelmaydi.');
 
 /** 06:00 dan 23:30 gacha, yarim soatdan */
 const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
@@ -80,7 +85,7 @@ export function ReminderDialog({ reminder, save, onClose }: { reminder: Reminder
         <Button size="sm" loading={busy === 'on'} disabled={busy !== null} onClick={() => send(true)}>{reminder.enabled ? 'Saqlash' : 'Yoqish'}</Button>
       </>}
     >
-      <p>Bot har kuni tanlagan vaqtingizda takrorlanadigan xatolaringizni yuboradi. Xato qolmasa, xabar kelmaydi.</p>
+      <p>Bot har kuni tanlagan vaqtingizda {reminderText(reminder.plan)}</p>
       <label className="mt-4 block font-semibold text-ink">Vaqti, Toshkent bo'yicha
         <select value={time} onChange={(e) => setTime(e.target.value)} className={cn(field, 'mt-1.5 min-h-12 font-mono')}>
           {times.map((t) => <option key={t}>{t}</option>)}
@@ -94,18 +99,18 @@ export function ReminderDialog({ reminder, save, onClose }: { reminder: Reminder
   );
 }
 
-/** Natija ekranidagi qator (docs/design, 06). Takrorlanadigan xato bo'lmasa, hech narsa ko'rinmaydi. */
+/** Natija ekranidagi qator (docs/design, 06). Takrorlanadigan xato ham, reja ham bo'lmasa, hech narsa ko'rinmaydi. */
 export function ReminderNote({ className }: { className?: string }) {
   const { reminder, save } = useReminder();
   const [open, setOpen] = useState(false);
-  if (!reminder?.count) return null;
+  if (!reminder?.count && !reminder?.plan) return null;
   return (
     <div className={cn('flex items-start gap-3 rounded-[18px] border-[1.5px] border-dashed border-pen/50 px-4 py-3 print:hidden', !isTma() && 'bg-paper', className)}>
       <BellRing className="mt-0.5 size-5 shrink-0 text-link" aria-hidden="true" />
       <p className="min-w-0 leading-snug">
         {reminder.enabled
-          ? `${reminder.next ? 'Ertaga' : 'Bugun'} ${reminder.time} da bot ${reminder.count} ta xatoingizni yuboradi.`
-          : `Bot har kuni xatolaringizni yuborib tursinmi?`}{' '}
+          ? `${reminder.next ? 'Ertaga' : 'Bugun'} ${reminder.time} da bot ${reminder.plan ? 'bugungi rejangizni yozadi' : `${reminder.count} ta xatoingizni yuboradi`}.`
+          : `Bot har kuni ${reminder.plan ? 'bugungi rejani yozib' : 'xatolaringizni yuborib'} tursinmi?`}{' '}
         <button type="button" onClick={() => setOpen(true)} className="-my-2.5 inline-flex min-h-11 items-center font-bold text-link hover:underline">{reminder.enabled ? "Vaqtni o'zgartirish" : 'Eslatmani yoqish'}</button>
       </p>
       {open && <ReminderDialog reminder={reminder} save={save} onClose={() => setOpen(false)} />}

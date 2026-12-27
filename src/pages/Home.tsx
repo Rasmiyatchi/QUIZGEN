@@ -9,12 +9,14 @@ import { CalendarCard } from '../components/ExamCalendar';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
 import PageLoading from '../components/PageLoading';
+import PlanCard from '../components/PlanCard';
 import Sidebar from '../components/Sidebar';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
 import { TicketStub } from '../components/ui/TicketStub';
 import { percentText } from '../../shared/percent';
+import { examDayText } from '../../shared/tashkent';
 import { temporaryShort } from '../../shared/temporary';
 
 /** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
@@ -48,10 +50,10 @@ export default function Home() {
                 {fresh ? <>Birinchi testingizni <Marked>yuklang</Marked></> : exam ? <Until days={exam.days} first={data!.exams.length > 1} /> : <>Bugun nimani <Marked>yechamiz?</Marked></>}
               </h1>
               <p className="mt-3 text-lg text-ink-2">
-                {fresh ? "Fayl o'zi testga aylanadi. Javobi noaniq savollarni alohida ko'rsatamiz." : <Plan mistakes={data?.mistakes ?? 0} exam={exam} />}
+                {fresh ? "Fayl o'zi testga aylanadi. Javobi noaniq savollarni alohida ko'rsatamiz." : data?.plan && exam ? <span className="break-words">{exam.title}, {examDayText(exam.date)}.</span> : <Today mistakes={data?.mistakes ?? 0} exam={exam} />}
               </p>
             </div>
-            {data && !fresh && <Button onClick={() => drop.current?.pick()}><Upload className="size-5" strokeWidth={2.4} aria-hidden="true" />Fayl yuklash</Button>}
+            {data && !fresh && <Button variant={data.plan ? 'outline' : 'primary'} onClick={() => drop.current?.pick()}><Upload className="size-5" strokeWidth={2.4} aria-hidden="true" />Fayl yuklash</Button>}
           </div>
 
           {error && (
@@ -84,6 +86,7 @@ export default function Home() {
                     to={`${data.active.quizId ? `/quiz/${data.active.quizId}` : '/mistakes'}?attemptId=${data.active.attemptId}`}
                   />
                 )}
+                {data.plan && <PlanCard plan={data.plan} />}
                 <Quizzes rows={data.quizzes} count={data.quizCount} />
                 <div className="flex flex-col gap-3">
                   <FileDrop ref={drop} />
@@ -91,7 +94,7 @@ export default function Home() {
                 </div>
               </div>
               <div className="flex w-full min-w-0 flex-col gap-6 xl:w-auto xl:flex-[1_1_320px]">
-                <CalendarCard exams={data.exams} today={data.today} solved={data.solvedDays} streak={data.streak} quizzes={data.quizzes} onChange={(exams) => setData((d) => d && { ...d, exams })} />
+                <CalendarCard exams={data.exams} today={data.today} solved={data.solvedDays} streak={data.streak} sealed={data.sealedDays} level={data.plan ? data.level : undefined} quizzes={data.quizzes} onChange={(exams) => { setData((d) => d && { ...d, exams }); load(); }} />
                 <Mistakes total={data.mistakes} rows={data.quizzes} exam={exam} locked={!subscription?.is_active && user?.role === 'student'} />
               </div>
             </div>
@@ -108,7 +111,7 @@ function Until({ days, first }: { days: number; first: boolean }) {
 }
 
 /** Bugunga reja: ochiq xatolar va eng yaqin imtihonga bog'langan test */
-function Plan({ mistakes, exam }: { mistakes: number; exam?: Exam }) {
+function Today({ mistakes, exam }: { mistakes: number; exam?: Exam }) {
   const full = exam?.quizId && <Link to={`/quiz/${exam.quizId}?mode=exam`} className="font-semibold text-link underline underline-offset-3">bitta to'liq imtihon</Link>;
   if (full) return <span className="break-words">Bugunga reja: {mistakes > 0 && `${mistakes} ta xato va `}«{exam.title}» fanidan {full}.</span>;
   return <>{mistakes > 0 ? `${mistakes} ta xato takrorlashni kutyapti.` : 'Testingizni tanlang yoki yangi fayl yuklang.'}</>;

@@ -17,6 +17,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { QuestionMap, type MapCell } from '../components/ui/QuestionMap';
 import { Ticket } from '../components/ui/Ticket';
 import { ASK_FROM, type ExamSetup as Setup } from '../../shared/exam';
+import { DRILL_NAMES, toDrill } from '../../shared/progress';
 
 type Mode = 'study' | 'exam' | 'retry_wrong';
 interface Question { question: string; options: string[] }
@@ -58,6 +59,7 @@ const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isCo
 /**
  * /quiz/:quizId — bitta test. /mistakes — barcha testlardagi yopilmagan xatolar birga (quizId yo'q).
  * ?with=<id>,<id> — shu testlar birga, ?with=file — test chiqqan butun fayl. ?room=<id> — savol soni va vaqtini xona belgilaydi.
+ * ?drill=today|cells|exam — kunlik reja yoki daftardan mashq (?from, ?to — kataklar oralig'i). Testning o'z urinishiga tegmaydi.
  */
 export default function Quiz() {
   const { quizId } = useParams();
@@ -68,6 +70,9 @@ export default function Quiz() {
   const limit = Number(params.get('n')) || undefined;
   const urlWith = params.get('with') || '';
   const urlRoom = params.get('room') || undefined;
+  const urlDrill = quizId ? toDrill(params.get('drill')) : null;
+  const urlFrom = Number(params.get('from')) || undefined;
+  const urlTo = Number(params.get('to')) || undefined;
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
@@ -119,7 +124,7 @@ export default function Quiz() {
       mistaken,
       endsAt: typeof attempt.time_left_seconds === 'number' ? Date.now() + attempt.time_left_seconds * 1000 : null,
       startedAt: Date.now() - (attempt.time_spent_seconds || 0) * 1000,
-      setup: attempt.setup && Object.fromEntries(['count', 'minutes', 'from', 'to', 'pick'].map((k) => [k, attempt.setup[k]])),
+      setup: attempt.setup && Object.fromEntries(['count', 'minutes', 'from', 'to', 'pick', 'drill'].map((k) => [k, attempt.setup[k]])),
       ids: attempt.setup?.quizIds,
       roomId: attempt.room_id,
     });
@@ -163,6 +168,16 @@ export default function Quiz() {
       const whole = Boolean(quizId) && urlWith === 'file' ? await prepare([quizId!], true) : null;
       const ids = whole?.source.ids ?? (quizId ? [...new Set([quizId, ...urlWith.split(',').filter((x) => x && x !== 'file')])] : []);
       const source: Source = { ids, roomId: urlRoom };
+      // Mashq: shu turdagi tugallanmagani davom etadi. Daftardan boshqa savollar tanlangan bo'lsa, yangisi ochiladi
+      if (urlDrill) {
+        const d = await api('GET', `${ids.length > 1 ? `/api/attempts/active/bundle?ids=${ids.join(',')}&` : `/api/attempts/active/${quizId}?`}drill=${urlDrill}`);
+        if (!alive()) return;
+        if (d.expiredAttempt) return navigate(`/result/${d.expiredAttempt.id}`, { replace: true });
+        if (d.hasActive && (urlDrill !== 'cells' || (d.attempt.setup?.from === urlFrom && d.attempt.setup?.to === urlTo))) return show(d);
+        const made = await create({ mode: urlDrill === 'exam' ? 'exam' : 'study' }, { ids, setup: { drill: urlDrill, ...(urlDrill === 'cells' && { from: urlFrom, to: urlTo }) } });
+        if (alive()) show(made);
+        return;
+      }
       const active = await api('GET', ids.length > 1 ? `/api/attempts/active/bundle?ids=${ids.join(',')}` : `/api/attempts/active/${quizId || 'mistakes'}`);
       if (!alive()) return;
       if (active.expiredAttempt) return navigate(`/result/${active.expiredAttempt.id}`, { replace: true });
@@ -194,7 +209,7 @@ export default function Quiz() {
     } catch (e) {
       if (alive()) setError(e as ApiError);
     }
-  }, [api, create, navigate, prepare, quizId, show, urlAttempt, urlMode, urlRoom, urlWith]);
+  }, [api, create, navigate, prepare, quizId, show, urlAttempt, urlDrill, urlFrom, urlMode, urlRoom, urlTo, urlWith]);
   /** Manzil almashdi, lekin urinish ekranda: qayta yuklash kerak emas */
   const shownAlready = useRef(false);
   useEffect(() => {
@@ -202,7 +217,7 @@ export default function Quiz() {
     let on = true;
     load(() => on);
     return () => { on = false; };
-  }, [quizId, urlAttempt]);
+  }, [quizId, urlAttempt, urlDrill, urlFrom, urlTo]);
 
   useClosingConfirmation(run !== null);
 
@@ -329,7 +344,9 @@ export default function Quiz() {
   const { mode, questions } = run;
   // Qisqa imtihonda savollar aralashmaydi, qaytadan tanlanadi
   const redraw = run.setup?.count !== undefined;
-  const canSetup = Boolean(quizId) && mode !== 'retry_wrong' && !run.roomId && (Boolean(run.setup) || total > ASK_FROM);
+  // Mashqda rejim va savollar oldindan belgilangan: almashtirish tugmalari yo'q
+  const drill = run.setup?.drill;
+  const canSetup = Boolean(quizId) && !drill && mode !== 'retry_wrong' && !run.roomId && (Boolean(run.setup) || total > ASK_FROM);
   const study = mode === 'study';
   const current = questions[at];
   const mine = answers[at];
@@ -350,11 +367,11 @@ export default function Quiz() {
 
   const page = isTma() ? (
     <QuizView
-      title={run.title} mode={mode} question={current} at={at} total={total} done={done} cells={cells} mine={mine}
+      title={run.title} mode={mode} drill={drill && DRILL_NAMES[drill]} question={current} at={at} total={total} done={done} cells={cells} mine={mine}
       stateOf={stateOf} revealed={Boolean(shown)} checking={checking} hint={hint} note={note} flagged={flags[at]}
       mistaken={run.mistaken.includes(at)} offline={progress.state === 'offline'}
       time={study ? null : { text: clock(left ?? spent), low: left !== null && left <= 60 }}
-      onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId ? askStart : undefined} onSetup={canSetup ? openSetup : undefined} redraw={redraw}
+      onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId && !drill ? askStart : undefined} onSetup={canSetup ? openSetup : undefined} redraw={redraw}
     />
   ) : (
     <div className="flex min-h-app flex-col bg-desk bg-grid-paper pb-safe">
@@ -365,6 +382,7 @@ export default function Quiz() {
           </Link>
           {mode === 'retry_wrong'
             ? <span className="rounded-btn bg-red-soft px-4 py-2.5 font-bold text-red">Xatolar ustida ishlash</span>
+            : drill ? <span className="rounded-btn bg-pen-soft px-4 py-2.5 font-bold text-link">{DRILL_NAMES[drill]}</span>
             : (
               <div role="group" aria-label="Rejim" className="flex gap-1 rounded-btn bg-pen-soft p-1">
                 {(['exam', 'study'] as const).map((m) => (
@@ -403,7 +421,7 @@ export default function Quiz() {
               <div>Keyingi yoki oldingi: <kbd className="font-mono font-bold">→ ←</kbd></div>
               <div>Belgilab qo'yish: <kbd className="font-mono font-bold">F</kbd></div>
             </div>
-            {quizId && mode !== 'retry_wrong' && (
+            {quizId && !drill && mode !== 'retry_wrong' && (
               <button type="button" onClick={() => askStart({ mode, shuffle: true })} className="mt-1 flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />{redraw ? 'Savollarni yangilash' : 'Savollarni aralashtirish'}</button>
             )}
             {canSetup && <button type="button" onClick={openSetup} className="flex min-h-11 items-center gap-2 font-bold text-link"><SlidersHorizontal className="size-4.5" aria-hidden="true" />Boshqa sozlama</button>}

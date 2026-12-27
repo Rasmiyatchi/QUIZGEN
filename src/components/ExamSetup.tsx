@@ -6,6 +6,7 @@ import { cn } from '../lib/utils';
 import { useBackButton, useMainButton, useSecondaryButton } from '../tma/hooks';
 import { isTma } from '../tma/sdk';
 import BackLink from './BackLink';
+import Notebook from './Notebook';
 import { useToast } from './Toast';
 import { Button } from './ui/Button';
 import { field } from './ui/field';
@@ -197,6 +198,7 @@ export default function ExamSetup({ source: first, file, back, onStart }: ExamSe
             )}
           </div>
         </Ticket>
+        <Notebook ids={ids} hideEmpty className="mt-6 rounded-[22px] border border-line bg-paper p-5 sm:p-7" />
       </div>
     </div>
   );

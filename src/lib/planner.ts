@@ -4,6 +4,7 @@
 import { generateId, getDatabase, getQuizCard } from './db.ts';
 import { canViewQuiz } from './access.ts';
 import { countOpenMistakes } from './mistakes.ts';
+import { getPlan } from './progress.ts';
 import { SQL_TASHKENT, addDays, daysBetween, monday, tashkentDay, tashkentTime } from '../../shared/tashkent.ts';
 
 /** Bir odamda turadigan eng ko'p imtihon. Tarif limiti emas: bazani to'ldirib yuborishdan himoya. */
@@ -76,13 +77,13 @@ export function solvedDays(userId: string, now = Date.now()): string[] {
 export const REMINDER_QUESTIONS = 10;
 const DEFAULT_TIME = '09:00';
 
-export interface Reminder { enabled: boolean; time: string; count: number; /** Keyingisi qachon: 0 — bugun, 1 — ertaga */ next: 0 | 1 }
+export interface Reminder { enabled: boolean; time: string; count: number; /** Imtihon rejasi bor: xabar xatolar emas, reja haqida bo'ladi */ plan: boolean; /** Keyingisi qachon: 0 — bugun, 1 — ertaga */ next: 0 | 1 }
 
 export function getReminder(userId: string, now = Date.now()): Reminder {
   const row = getDatabase().prepare('SELECT enabled, send_at, last_sent_on FROM reminders WHERE user_id = ?').get(userId) as any;
   const time = row?.send_at ?? DEFAULT_TIME;
   const today = tashkentDay(now);
-  return { enabled: Boolean(row?.enabled), time, count: Math.min(REMINDER_QUESTIONS, countOpenMistakes(getDatabase(), userId)), next: row?.last_sent_on === today || time <= tashkentTime(now) ? 1 : 0 };
+  return { enabled: Boolean(row?.enabled), time, count: Math.min(REMINDER_QUESTIONS, countOpenMistakes(getDatabase(), userId)), plan: getPlan(userId, now) !== null, next: row?.last_sent_on === today || time <= tashkentTime(now) ? 1 : 0 };
 }
 
 /** Bugungi vaqti o'tib ketgan bo'lsa, birinchi xabar ertaga boradi: yoqish bilan darhol xabar tushmaydi. */

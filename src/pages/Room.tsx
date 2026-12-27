@@ -31,6 +31,8 @@ interface Room {
   top: { place: number; name: string; percentage: number; underOne?: true; isMe: boolean }[];
   me: Place | null;
   hardest: number | null;
+  /** Xonadagilar shu testda birga to'ldirgan kataklar. null: hali hech kim yechmagan */
+  goal: { goal: number; filled: number; mine: number } | null;
   /** Xonaga kirmagan odamning avvalgi birinchi natijasi */
   earlier: number | null;
   earlierUnderOne?: true;
@@ -108,30 +110,50 @@ export default function Room() {
             {action && !native && <Button size="lg" variant={me ? 'outline' : 'primary'} loading={busy} onClick={action.onClick} className="mt-7">{action.text}</Button>}
           </Ticket>
 
-          <section aria-labelledby="reyting" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6 pb-3 sm:px-7 lg:w-auto lg:flex-[1_1_360px]">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
-              <h2 id="reyting" className="text-[22px] font-extrabold">Reyting</h2>
-              {room.people > 0 && <span className="text-ink-2">{room.people} kishi yechdi</span>}
-            </div>
-            {!room.people ? <p className="border-t border-line py-4 text-ink-2">Hali hech kim yechmadi.</p> : (
-              <ol>
-                {room.top.map((p) => (
-                  <li key={p.place} className={cn('flex items-center gap-3.5 border-t border-line py-3', p.isMe && '-mx-3 rounded-xl border-transparent bg-marker-soft px-3')}>
-                    <span className="w-6 shrink-0 text-right font-mono font-bold text-ink-3">{p.place}</span>
-                    <span className="min-w-0 flex-1 truncate font-semibold">{p.name}{p.isMe && ' (siz)'}</span>
-                    <span className="font-mono font-bold">{percentText(p.percentage, p.underOne)}%</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {(hidden > 0 || room.hardest) && (
-              <p className="border-t border-line py-3.5 text-ink-2">
-                {[hidden > 0 && `Yana ${hidden} kishi.`, room.hardest && `Eng ko'p xato: ${room.hardest}-savol.`].filter(Boolean).join(' ')}
-              </p>
-            )}
-          </section>
+          <div className="flex w-full min-w-0 flex-col gap-6 lg:w-auto lg:flex-[1_1_360px]">
+            {room.goal && <GroupGoal {...room.goal} member={Boolean(me)} />}
+            <section aria-labelledby="reyting" className="rounded-[22px] border border-line bg-paper px-5 pt-6 pb-3 sm:px-7">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+                <h2 id="reyting" className="text-[22px] font-extrabold">Reyting</h2>
+                {room.people > 0 && <span className="text-ink-2">{room.people} kishi yechdi</span>}
+              </div>
+              {!room.people ? <p className="border-t border-line py-4 text-ink-2">Hali hech kim yechmadi.</p> : (
+                <ol>
+                  {room.top.map((p) => (
+                    <li key={p.place} className={cn('flex items-center gap-3.5 border-t border-line py-3', p.isMe && '-mx-3 rounded-xl border-transparent bg-marker-soft px-3')}>
+                      <span className="w-6 shrink-0 text-right font-mono font-bold text-ink-3">{p.place}</span>
+                      <span className="min-w-0 flex-1 truncate font-semibold">{p.name}{p.isMe && ' (siz)'}</span>
+                      <span className="font-mono font-bold">{percentText(p.percentage, p.underOne)}%</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {(hidden > 0 || room.hardest) && (
+                <p className="border-t border-line py-3.5 text-ink-2">
+                  {[hidden > 0 && `Yana ${hidden} kishi.`, room.hardest && `Eng ko'p xato: ${room.hardest}-savol.`].filter(Boolean).join(' ')}
+                </p>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Umumiy maqsad (v6/F4.6): o'rinlarga bog'liq emas, har kimning to'ldirgan katagi qo'shiladi */
+function GroupGoal({ goal, filled, mine, member }: NonNullable<Room['goal']> & { member: boolean }) {
+  const reached = filled >= goal;
+  return (
+    <section aria-labelledby="maqsad" className="rounded-[22px] border border-line bg-paper px-5 py-6 sm:px-7">
+      <h2 id="maqsad" className="text-[22px] leading-snug font-extrabold">{reached ? `Guruh ${goal} katakni to'ldirdi` : `Guruh ${goal} katak to'ldirsin`}</h2>
+      <div className="mt-3 flex items-center gap-4">
+        <div role="progressbar" aria-labelledby="maqsad" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(filled, goal)} className="flex h-3 min-w-0 flex-1 overflow-hidden rounded-sm bg-line/60">
+          <span className="rounded-sm bg-pen" style={{ width: `${Math.min(100, (filled / goal) * 100)}%` }} />
+        </div>
+        <span className="font-mono font-bold">{filled} / {goal}</span>
+      </div>
+      <p className="mt-3 text-ink-2">{member && `Sizning hissangiz: ${mine} katak. `}Katak savolga ikki xil kunda ketma-ket to'g'ri javob berilganda to'ladi.</p>
+    </section>
   );
 }

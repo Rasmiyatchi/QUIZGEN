@@ -8,6 +8,7 @@ import { canViewQuiz } from '../lib/access.ts';
 import { getQuizCard } from '../lib/db.ts';
 import { track } from '../lib/events.ts';
 import { firstExam, getRoom, hardestQuestion, joinRoom, listRooms, roomPlace, roomSetup, roomTop, type RoomRecord } from '../lib/rooms.ts';
+import { getGroupGoal } from '../lib/progress.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { underOne } from '../../shared/percent.ts';
 
@@ -38,6 +39,8 @@ export function createRoomsRouter({ botToken }: { botToken: string }): Router {
       top: top.map(({ userId, ...p }) => ({ ...p, isMe: userId === uid })),
       me: roomPlace(room.id, uid),
       hardest: hardestQuestion(room),
+      /** Umumiy maqsad: xonadagi hamma to'ldirgan kataklar */
+      goal: getGroupGoal(room.id, uid),
       /** Xonaga kirmagan odamning avvalgi birinchi natijasi: kirsa shu yoziladi */
       earlier: earlier?.percentage ?? null,
       ...(earlier && underOne(earlier.percentage, earlier.score).underOne && { earlierUnderOne: true }),

@@ -15,6 +15,7 @@ import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
+import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
 import { temporaryText } from '../../shared/temporary.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
@@ -155,7 +156,7 @@ export const ROOM_CLOSED = "Bu testdan xona ochib bo'lmaydi: u yopiq, o'chirilga
 const reminderOff = cb("Eslatmani o'chirish", 'r:off');
 
 export function reminderOnScreen(time: string): Screen {
-  return screen(`<b>Eslatma yoqildi</b>\nHar kuni ${time} da ochiq xatolaringizdan bir nechtasini yuboraman. Xato qolmasa, yozmayman.`, [[reminderOff]]);
+  return screen(`<b>Eslatma yoqildi</b>\nHar kuni ${time} da yozaman. Taqvimda imtihoningiz va unga bog'langan test bo'lsa, bugungi rejani, bo'lmasa ochiq xatolaringizni yuboraman. Qiladigan ish qolmasa, yozmayman.`, [[reminderOff]]);
 }
 export function reminderOffScreen(): Screen {
   return screen("<b>Eslatma o'chirildi.</b>\nQayta yoqish: ilovada Profil, Kunlik eslatma.");
@@ -171,6 +172,15 @@ export function reminderScreen(r: { questions: string[]; total: number; path: st
       r.questions.map((q, i) => `${i + 1}. ${escapeHtml(short(q))}`).join('\n') +
       (mistakes ? '' : `\n\nEng ko'pi «${escapeHtml(short(r.quizTitle, 80))}» testidan.`),
     [[app(v, r.path, mistakes ? 'Shu xatolarni yechish' : 'Testni qayta yechish')], [reminderOff]],
+  );
+}
+
+/** Imtihongacha reja (v6/F4.1): nima qilingani va bugun nima qilish kerakligi. Natija va'da qilinmaydi */
+export function planScreen(p: Plan, v: View): Screen {
+  const left = p.tasks.filter((t) => t.done < t.goal);
+  return screen(
+    `<b>${escapeHtml(short(p.title, 80))}</b>\n${planLine(p)}\n\nBugungi vazifalar:\n${left.map((t) => `• ${TASK_TEXT[t.kind](t.goal - t.done)}`).join('\n')}`,
+    [[app(v, drillPath(p.quizId, p.whole, left[0].kind === 'exam' ? 'exam' : 'today'), left[0].kind === 'exam' ? 'Qisqa imtihon' : 'Bugungi mashq')], [reminderOff]],
   );
 }
 

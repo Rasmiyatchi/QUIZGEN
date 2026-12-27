@@ -383,6 +383,38 @@ test('sessiya taqvimi: imtihon qo\'shiladi, "Imtihongacha 12 kun", keyin o\'chir
   await expect(page.getByRole('dialog').getByRole('button', { name: /^Fiziologiya/ })).toHaveCount(0);
 });
 
+test('imtihon rejasi: bosh sahifadagi karta, bugungi mashq Telegram tugmalari bilan, katak daftar', async ({ page }) => {
+  const id = newId(), t = tg(page), quiz = seedBig(id, 40);
+  const day = new Date(Date.now() + (5 + 24 * 10) * 3_600_000).toISOString().slice(0, 10); // Toshkent bo'yicha 10 kundan keyin
+  db((d) => d.prepare("INSERT INTO exams (id, user_id, title, exam_date, quiz_id) VALUES (?, ?, 'Fiziologiya', ?, ?)").run(randomUUID(), String(id), day, quiz));
+  await open(page, id);
+  const plan = page.getByRole('region', { name: 'Fiziologiya: bugungi reja' });
+  await expect(plan.getByText('10 kun qoldi. 40 savol, hali boshlanmagan. Bugun 4 ta.')).toBeVisible();
+  await noSideScroll(page);
+  await plan.getByRole('link', { name: 'Bugungi mashq' }).click();
+  await expect(page.getByText('Bugungi mashq')).toBeVisible();
+  for (let i = 1; i <= 4; i++) {
+    await expect(page.getByText(`SAVOL № ${i}`)).toBeVisible();
+    await expect(t.main).toHaveText('Javobni tanlang');
+    await page.getByRole('main').getByRole('button').nth(1).click(); // 0 — savollar xaritasi, 1 — birinchi variant
+    await expect(t.main).toHaveText(i < 4 ? 'Keyingi savol' : 'Yakunlash');
+    await t.main.click();
+  }
+  await expect(page).toHaveURL(/\/result\//);
+  await expect(page.getByRole('region', { name: 'Katak daftar' })).toContainText('0 / 40');
+  await noSideScroll(page);
+  await page.goto('/');
+  await expect(plan.getByRole('listitem').filter({ hasText: '4 ta yangi savol' })).toContainText('bajarildi');
+
+  // Katak barmoq bilan tanlanadi, qatoridan mashq ochiladi
+  await plan.getByRole('slider', { name: 'Savolni tanlash' }).click({ position: { x: 5, y: 5 } });
+  await expect(plan.getByText('1-savol', { exact: true })).toBeVisible();
+  await expect(plan.getByText(QUESTIONS[0][0])).toBeVisible();
+  await plan.getByRole('link', { name: /^1–\d+ oralig'idan mashq$/ }).click();
+  await expect(page.getByText('Daftardan mashq')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(QUESTIONS[0][0]);
+});
+
 test('startapp: noto\'g\'ri havola bosh sahifani ochadi, /login hech qachon ko\'rinmaydi', async ({ page }) => {
   const id = newId();
   for (const start of ['room_', '../admin', 'quiz_']) {
