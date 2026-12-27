@@ -167,16 +167,41 @@ nginx_apply() {
   systemctl reload nginx
 }
 install -d -m 755 /var/www/certbot
+if [ -n "$EMAIL" ]; then contact=(-m "$EMAIL"); else contact=(--register-unsafely-without-email); fi
+get_cert() {
+  # shellcheck disable=SC2086 # CERTBOT_ARGS ataylab bo'linadi (masalan "--staging")
+  certbot certonly --webroot -w /var/www/certbot "$@" -n --agree-tos "${contact[@]}" \
+    --deploy-hook "systemctl reload nginx" ${CERTBOT_ARGS:-}
+}
+# Nom shu serverga qaraganmi: tasodifiy fayl qo'yib, uni shu nom orqali so'raydi (certbot ham shunday tekshiradi)
+reaches_here() {
+  local dir=/var/www/certbot/.well-known/acme-challenge key answer
+  key="quizgen-$(openssl rand -hex 16)"
+  install -d -m 755 "$dir"
+  echo "$key" > "$dir/$key"
+  answer="$(curl -fs --max-time 10 "http://$1/.well-known/acme-challenge/$key" || true)"
+  rm -f "$dir/$key"
+  [ "$answer" = "$key" ]
+}
 if [ ! -f "$CERT" ]; then
   nginx_apply nginx-http.conf
-  if [ -n "$EMAIL" ]; then contact=(-m "$EMAIL"); else contact=(--register-unsafely-without-email); fi
-  # shellcheck disable=SC2086 # CERTBOT_ARGS ataylab bo'linadi (masalan "--staging")
-  certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" -n --agree-tos "${contact[@]}" \
-    --deploy-hook "systemctl reload nginx" ${CERTBOT_ARGS:-} ||
+  get_cert -d "$DOMAIN" ||
     die "sertifikat olinmadi, sababi yuqorida. Ko'pincha $DOMAIN DNS yozuvi hali shu serverga qaramagan bo'ladi. Tuzatib, skriptni qayta ishga tushiring: qolgan hamma narsa tayyor."
 fi
 nginx_apply nginx.conf
 systemctl enable -q --now certbot.timer
+# www qo'shilmasa ham sayt ishlayveradi: certbot xatosida bor sertifikat o'zgarmaydi
+WWW="www.$DOMAIN"
+if [[ "$(openssl x509 -in "$CERT" -noout -ext subjectAltName)" == *"DNS:$WWW"* ]]; then
+  reaches_here "$WWW" || note "DIQQAT: $WWW sertifikatda bor, lekin endi shu serverga qaramaydi. DNS yozuvini qaytaring, aks holda sertifikat yangilanmaydi."
+elif ! reaches_here "$WWW"; then
+  note "$WWW shu serverga qaramagan, o'tkazib yuborildi"
+elif get_cert --cert-name "$DOMAIN" --expand -d "$DOMAIN" -d "$WWW"; then
+  systemctl reload nginx
+  note "$WWW sertifikatga qo'shildi"
+else
+  note "DIQQAT: $WWW sertifikatga qo'shilmadi, sababi yuqorida. https://$DOMAIN ishlayveradi."
+fi
 
 step "Tayyor: https://$DOMAIN"
 for name in TELEGRAM_BOT_TOKEN TELEGRAM_BOT_USERNAME ADMIN_TELEGRAM_IDS BACKUP_CHAT_ID GEMINI_API_KEY; do
