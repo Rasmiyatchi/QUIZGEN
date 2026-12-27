@@ -46,6 +46,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 |---|---|---|---|
 | **F0** Jimgina yo'qoladigan narsalar | daraja, indeks va formula matnga o'tadi, rasm va o'qilmagan formula egasiga ko'rsatiladi, matnli ramka savolni buzmaydi, `www`, AI kuni Toshkent bo'yicha, muddatsiz promokod, yo'q odamni bloklash, `<1` foiz, `check-ai`, PDF oqimi serverni yiqitmaydi (DEC-033) | `v6/f0-parser` | ✅ 566/566 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy AI kaliti va haqiqiy `www` sertifikati bilan sinov serverda, egasida |
 | **F1** Haqiqiy imtihondek | boshlash oynasi: savol soni, vaqt, oraliq, hali tushmaganlari va xato qilinganlari; butun fayldan yoki tanlangan testlardan bitta imtihon; xona sozlamasi; reytingga faqat to'liq imtihon; limit fayl bo'yicha, joy bo'lmasa test 24 soat turadi (DEC-034) | `v6/f1-imtihon` | ✅ 594/594 test, Playwright 33/33. Landing JS 107,7 KB. Bepul limitni 20 dan 3 ga egasi panelda tushiradi. Haqiqiy guruhda sinov egasida |
+| **F4** Kunlik reja va o'yin elementlari | imtihongacha reja va bugungi vazifalar, katak daftar (kabinet, test, natija), katak yoki qatordan mashq, XP yangi to'lgan katak uchun, dam olish kuni, 12 ta muhr, guruh maqsadi, eslatma reja haqida (DEC-035) | `v6/f4-oyin` | ✅ 617/617 test, Playwright 37/37. Landing JS 107,8 KB. Haqiqiy botdagi kunlik eslatma va haqiqiy guruhda sinov egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.

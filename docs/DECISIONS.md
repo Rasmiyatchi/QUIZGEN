@@ -371,3 +371,24 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'zgargan test** (talab ataylab o'zgargan). `m20-katta-hemis`: 4 ta testga ruxsat bo'lganda 130 savolli faylning 30 tasi tashlab yuborilardi, endi butun fayl saqlanadi va bitta hisoblanadi.
 - **Tezlik.** Tushgan savollarni sanash 200 ta qisqa imtihonda 10 ms, ustiga 100 ta 1190 savolli imtihon qo'shilganda 173 ms.
 - **Sinaldi.** `m22-imtihon` (28 ta): 1197 savoldan 30 tasi, yangilash, takrorsizlik, xona, limit. Playwright: sozlama, yechish, natija 390, 768 va 1440 px da, Mini App'da Telegram tugmalari bilan. Yangi ekranlar ikkala mavzuda ko'rildi. Haqiqiy Telegram guruhida sinalmadi.
+
+## [DEC-035] Kunlik reja, katak daftar va o'yin elementlari (v6/F4)
+- **Hisob bazada, AI yo'q.** `question_progress` har odamning har savolini saqlaydi: necha marta tushgan, to'g'ri va xato soni, `streak`. Yakunlangan har urinish unga bitta tranzaksiyada yoziladi. Sahifa va bot shu jadvaldan o'qiydi.
+- **Katak.** `streak` 0 bo'lsa qizil, 1 bo'lsa yarim, 2 bo'lsa to'la. U boshqa Toshkent kunida to'g'ri topilgandagina oshadi, xato javob nolga tushiradi. Bir kunda o'n marta yechish katakni to'ldirmaydi. Javobsiz savol "ko'rilgan" hisoblanmaydi.
+- **Reja faqat testi bog'langan imtihonda chiqadi.** Imtihon yo'q bo'lsa, kabinet, Mini App va eslatma avvalgidek. Test katta faylning qismi bo'lsa, reja butun faylni oladi.
+- **Kunlik son** = (ko'rilmagan + oxirgi javobi xato) / qolgan kun, yuqoriga yaxlitlanadi. TZ misolidagi 130 shuning uchun 131 chiqadi: aks holda oxirgi kunga savol qolib ketardi. "Oxirgi kun" imtihon kunining o'zi, unda faqat xatolar. Hammasi ko'rilgan va xato qolmagan bo'lsa, yarim kataklar takrorlanadi.
+- **Vazifalar** kunning birinchi yakunlangan urinishida yozib qo'yiladi va kun davomida o'zgarmaydi. Imtihon almashtirilsa, qayta tuziladi. Xatosi yo'q odamga "xatoni yopish" vazifasi berilmaydi, shuning uchun ular uchta emas, ikkita bo'lishi mumkin.
+- **Tarif chegarasi o'zgarmadi.** Xatolarni alohida yechish (`wrong_only`) yopiq tarifda xatolar "takrorlash" ichida boshqa savollar bilan aralash tushadi. Reja va daftar hammaga ochiq.
+- **Mashq (`drill`)** ixtiyoriy parametr: `today` rejadagi savollar (bir o'tirishga 50 tagacha), `cells` daftardan tanlangan savol yoki qator, `exam` 20 savolli qisqa imtihon. U testning o'z tugallanmagan urinishini davom ettirmaydi va o'chirmaydi. Parametrsiz so'rov avvalgidek ishlaydi.
+- **Mashq natijasida imtihonga baho berilmaydi:** "Mashq yakunlandi". Oddiy imtihondagi "Imtihonga tayyorsiz" yozuvi eski, unga tegilmadi. TZ bunday va'dani taqiqlaydi, uni o'zgartirish egasining qarorida.
+- **XP.** Birinchi marta to'lgan katakka 5, yangi testning birinchi urinishiga 15. Ball va foiz uchun XP yo'q. Katak bo'shab qayta to'lsa, XP ikkinchi marta berilmaydi. Yig'ilgan eski XP va daraja nomlari qoldi. Daraja profilda va reja bor kabinetda ko'rinadi, hech narsani ochmaydi.
+- **Ketma-ket kun** kamida 10 ta savolga javob berilgan kun. Kalendar haftada bir marta o'tkazib yuborilgan kun dam olish kuni bo'ladi: hisob uzilmaydi, lekin oshmaydi ham.
+- **Kunlik eslatma.** Reja bor odamga o'sha xabar o'rniga reja boradi, kuniga bitta. Bugungi vazifalar bajarilgan bo'lsa, xabar kelmaydi.
+- **Muhrlar** 12 ta, rasmi 7×7 katakka kodda chizilgan. Olingani qaytarib olinmaydi. Fayl, xona va kataklar bo'yicha eskilari ham beriladi. Ulashish oddiy matn va havola.
+- **Guruh maqsadi** xonadagilar shu testda bir marta bo'lsa ham to'ldirgan kataklar yig'indisi, shuning uchun kamaymaydi. Maqsad pog'onali: 100, 250, 500, 1000 va hokazo, lekin mumkin bo'lgan kataklar sonidan oshmaydi.
+- **Qilinmadi** (F4.7): jon, energiya, kutish, tasodifiy sovg'a, XP sotish, "do'stingiz o'zdi" xabari, umumiy reyting.
+- **Migratsiya 017** faqat ustun, jadval va indeks qo'shadi. Eski urinishlar fonda ko'chiriladi, bir qadamda 5 tadan. Odam sahifani ochsa, uniki navbatsiz yoziladi. Savol raqami yozilmagan juda eski urinishlar o'tkazib yuboriladi. Bitta bazada eski, yangi, eski, yangi versiya navbat bilan yuritildi: natijalar yo'qolmadi, eski versiyada yechilgani ham keyin daftarga tushdi.
+- **O'zgargan testlar** (talab ataylab o'zgargan). `m15-screens`: ikki kun oldingi zanjir endi uzilmaydi, uch kun oldingisi uziladi. `m18-groups`: shu qoida, va kun sanalishi uchun 4 emas, 10 ta savol yechiladi.
+- **Tezlik.** 1197 savolli daftar 8 ms, kabinet 10 ms. Varaq bitta SVG, ichida 11 ta element. Protsessor 6 marta sekinlashtirilganda katak tanlash 15–25 ms. Ko'chirish: 500 savolli 5 ta urinishga 30 ms, 50 tasiga 288 ms.
+- **Sinaldi.** `m23-oyin` (23 ta): bir testni 10 marta yechish, Toshkent kuni, imtihonsiz odam, reja, vazifa, muhr, guruh. Playwright: reja, mashq, qisqa imtihon, muhr va katakdan mashq 390, 768 va 1440 px da, Mini App'da Telegram tugmalari bilan. Ekranlar ikkala mavzuda ko'rildi. Haqiqiy Telegram'da sinalmadi.
+

@@ -53,11 +53,12 @@ Web, Telegram bot va Mini App **bitta hisob va bitta ma'lumotlar bazasi** bilan 
 Bitta ish — bitta xabar: tugma bosilsa o'sha xabar yangilanadi. Fayl yuborilsa, u o'qiladi va darhol havola orqali ochiladigan testga aylanadi, xabarda `Imtihonni boshlash`, `Botda 10 ta savol` (`sendPoll`), `Guruhga yuborish` va javobi belgilanmagan savollarni tuzatish tugmasi turadi.
 Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create` matndan, mavzudan (AI), savolma-savol yoki uzatilgan so'rovnomalardan test tuzadi, `/cancel` to'xtatadi. Holat bazada. Web va bot bitta `QuizCreationService`dan foydalanadi. Matn va tugmalar `src/bot/cards.ts` da. To'lov bo'yicha murojaat: `/paysupport`.
 
-**Guruh xonasi.** "Guruh xonasi ochish" botni guruhga qo'shadi va u yerga xona xabarini yuboradi: birinchi 5 o'rin, qatnashchilar soni, eng ko'p xato qilingan savol raqami. Natija kelganda xabar yangilanadi. Reytingga birinchi imtihon kiradi. **Sessiya taqvimi** va **kunlik eslatma** (10 ta ochiq xato, odam o'zi yoqadi) kabinetda va Mini App'da.
+**Guruh xonasi.** "Guruh xonasi ochish" botni guruhga qo'shadi va u yerga xona xabarini yuboradi: birinchi 5 o'rin, qatnashchilar soni, eng ko'p xato qilingan savol raqami. Natija kelganda xabar yangilanadi. Reytingga birinchi imtihon kiradi. **Sessiya taqvimi** va **kunlik eslatma** (bugungi reja, reja bo'lmasa 10 ta ochiq xato, odam o'zi yoqadi) kabinetda va Mini App'da.
 
 ### 6. 📚 Kutubxona va yechish (M6)
 * Mening testlarim / saqlanganlar / ommaviy (qidiruv, kategoriya, saralash), papkalar, fork, shikoyat, ulashish (`/q/slug`, `t.me/<bot>?startapp=slug`). **Yopiq test faqat egasiga.**
 * Yechish serverda: urinish, javoblarni oraliq saqlash (boshqa qurilmada davom ettirish), ball serverda, **yechish paytida to'g'ri javob klientga yuborilmaydi**, taymer tugaganda javoblar yo'qolmaydi. Rejimlar: o'rganish, imtihon, xatolar.
+* **Katak daftar** (`question_progress`, `src/lib/progress.ts`): har savol bitta katak, ikki xil kunda ketma-ket to'g'ri topilsa to'ladi. Imtihoniga test bog'langan odamda kabinetda kunlik reja va vazifalar chiqadi. Hisobning hammasi bazada, AI ishlatilmaydi.
 
 ### 7. 🌐 Web / Mini App (M7)
 Landing, `/create` ustasi, profil, 404, ErrorBoundary, toast (alert yo'q), **uz/ru**. Mini App: BackButton, MainButton, haptic, themeParams, yopishni tasdiqlash. **Flashcards — oraliq takrorlash**, **Editor — avtosaqlash**, **eksport txt/docx/xlsx**.
@@ -160,9 +161,10 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m16-tma` | startapp havolalari, Telegram mavzusi, tugmalar va hook'larning tozalanishi, natija bo'limlari, ulashish, `?tma=mock` productionga kirmasligi |
 | `m17-bot-look` | botda bitta ish — bitta xabar, fayl holatlari, 10 ta savol, guruhga yuborish, matnda emoji va va'da yo'qligi |
 | `m18-groups` | guruh xonasi va reyting, 30 soniyalik yangilanish, taqvim, kunlik eslatma, Stars, `/paysupport`, 3 ta shikoyat, voronka |
+| `m23-oyin` | katak daftar, imtihongacha reja, kunlik vazifalar, XP faqat yangi katak uchun, dam olish kuni, muhrlar, guruh maqsadi, eski urinishlarni ko'chirish |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
-| `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar (390, 768, 1440 px) |
+| `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |
 | `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, eslatma, eskirgan `initData`, mavzu, eski Telegram |
 
 ### Qabul mezonlari → qaysi test
