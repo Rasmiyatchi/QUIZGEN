@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Ticket } from '../components/ui/Ticket';
+import { examSize } from '../../shared/exam';
 import { percentText } from '../../shared/percent';
 
 /** GET /api/rooms/:id */
@@ -17,7 +18,12 @@ interface Room {
   id: string;
   quizId: string;
   title: string;
+  /** Har kimga tushadigan savollar */
   total: number;
+  /** Testdagi hamma savol. Faqat xonada kamroq savol tanlangan bo'lsa keladi */
+  outOf?: number;
+  /** Savol soni yoki vaqti xona uchun alohida tanlangan */
+  own: boolean;
   minutes: number;
   /** false: test yopilgan yoki o'chirilgan */
   open: boolean;
@@ -47,17 +53,18 @@ export default function Room() {
   useEffect(() => { setRoom(null); load(); }, [load]);
 
   /** Kirish: oldin yechgan odamning natijasi darhol yoziladi, yechmagani imtihonga o'tadi */
+  const exam = room && `/quiz/${room.quizId}?mode=exam${room.own ? `&room=${room.id}` : ''}`;
   const enter = async () => {
     if (!room) return;
     setBusy(true);
     try {
       const joined = (await api('POST', `/api/rooms/${room.id}/join`)).room as Room;
-      if (!joined.me) return navigate(`/quiz/${room.quizId}?mode=exam`);
+      if (!joined.me) return navigate(exam!);
       setRoom(joined);
     } catch (e: any) { toast.error(e.message); }
     setBusy(false);
   };
-  const again = () => navigate(`/quiz/${room!.quizId}?mode=exam`);
+  const again = () => navigate(exam!);
   const action = !room?.open ? null
     : room.me ? { text: 'Yana yechish', onClick: again }
     : { text: room.earlier === null ? 'Imtihonni boshlash' : "Natijamni qo'shish", onClick: enter };
@@ -96,7 +103,8 @@ export default function Room() {
                 : 'Reytingga birinchi imtihoningiz kiradi.'}
               {room.open && !me && ' Ismingiz va natijangiz guruhda ko\'rinadi.'}
             </p>
-            {room.open && room.minutes > 0 && !me && <p className="mt-1 text-ink-2">Imtihon vaqti {room.minutes} daqiqa.</p>}
+            {room.outOf ? <p className="mt-1 text-ink-2">{examSize(room.outOf, room.total, room.minutes)}. Savollar soni hammada bir xil, o'zi esa har kimda har xil tushadi.</p>
+              : room.open && room.minutes > 0 && !me && <p className="mt-1 text-ink-2">Imtihon vaqti {room.minutes} daqiqa.</p>}
             {action && !native && <Button size="lg" variant={me ? 'outline' : 'primary'} loading={busy} onClick={action.onClick} className="mt-7">{action.text}</Button>}
           </Ticket>
 

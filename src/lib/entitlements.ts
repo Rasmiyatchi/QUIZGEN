@@ -7,7 +7,7 @@
  *  - AI kvotasi atomik (bitta SQL), xatoda qaytariladi.
  */
 import type { Request, Response, NextFunction } from 'express';
-import { getDatabase, getUser, upsertUser, generateId, addAuditLog } from './db.ts';
+import { getDatabase, getUser, upsertUser, generateId, addAuditLog, keepTemporary } from './db.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from './settings.ts';
 import { tashkentDay } from '../../shared/tashkent.ts';
 import {
@@ -288,6 +288,8 @@ export function activateSubscription(userId: string, planId: PaidPlanId, options
 
   if (result.success) {
     syncUserPlan(userId);
+    // Tarif oshdi: joy yetmagani uchun vaqtincha turgan testlar endi saqlanadi
+    keepTemporary(userId);
     // Admin amallarini chaqiruvchi (route/bot) o'zi audit ga yozadi; qolgan manbalar shu yerda yoziladi
     if (options.source !== 'admin_grant') try {
       addAuditLog(options.grantedBy || 'system', 'subscription_activated', 'user', userId, {

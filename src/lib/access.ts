@@ -37,10 +37,10 @@ export function canSeeAnswers(quiz: Pick<QuizRecord, 'user_id'>, user?: Actor | 
 
 /** Klientga yuboriladigan savollar: to'g'ri javob faqat ruxsat berilsa qo'shiladi. Begonaga muallifning ID si (Telegram ID) chiqmaydi. */
 export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean): QuizRecord {
-  const { review_count, user_id, ...rest } = quiz;
+  const { review_count, user_id, bundle_id, expires_at, ...rest } = quiz;
   return {
     ...rest,
-    ...(includeAnswers ? { user_id } : {}),
+    ...(includeAnswers ? { user_id, bundle_id, expires_at } : {}),
     ...(includeAnswers && review_count ? { review_count } : {}),
     questions: quiz.questions?.map((q) => ({
       id: q.id,

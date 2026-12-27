@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Flag, Shuffle } from 'lucide-react';
+import { ChevronLeft, Flag, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
 import { readProgress, useAttemptProgress } from '../lib/attempt-progress';
 import { cn } from '../lib/utils';
 import { useClosingConfirmation, useHaptic } from '../tma/hooks';
 import QuizView from '../tma/QuizView';
 import { isTma } from '../tma/sdk';
+import ExamSetup, { setupUrl, type SetupInfo, type SetupSource } from '../components/ExamSetup';
 import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
 import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
@@ -15,6 +16,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { QuestionMap, type MapCell } from '../components/ui/QuestionMap';
 import { Ticket } from '../components/ui/Ticket';
+import { ASK_FROM, type ExamSetup as Setup } from '../../shared/exam';
 
 type Mode = 'study' | 'exam' | 'retry_wrong';
 interface Question { question: string; options: string[] }
@@ -30,8 +32,17 @@ interface Run {
   endsAt: number | null;
   /** Vaqt hisobi shu paytdan (avval sarflangani ayirilgan) */
   startedAt: number;
+  /** Boshlash oynasidagi tanlov: rejim almashsa yoki savollar yangilansa ham saqlanadi */
+  setup?: Setup;
+  /** Birga yechilayotgan testlar */
+  ids?: string[];
+  roomId?: string;
 }
 interface StartOptions { mode: Mode; shuffle?: boolean; restart?: boolean }
+/** Urinish nimadan tuziladi: bitta test yoki bir nechtasi birga, sozlamasi va xonasi bilan */
+interface Source { ids: string[]; setup?: Setup; roomId?: string }
+/** Ochilgan boshlash oynasi */
+interface Asking { source: SetupSource; file?: { part: string[]; whole: string[] } }
 
 const MODES = ['exam', 'study', 'retry_wrong'];
 // Server har javobga umumiy gap qo'shadi, izoh sifatida faqat muallif yozgani ko'rsatiladi
@@ -44,7 +55,10 @@ const clock = (s: number) => {
 };
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-/** /quiz/:quizId — bitta test. /mistakes — barcha testlardagi yopilmagan xatolar birga (quizId yo'q). */
+/**
+ * /quiz/:quizId — bitta test. /mistakes — barcha testlardagi yopilmagan xatolar birga (quizId yo'q).
+ * ?with=<id>,<id> — shu testlar birga, ?with=file — test chiqqan butun fayl. ?room=<id> — savol soni va vaqtini xona belgilaydi.
+ */
 export default function Quiz() {
   const { quizId } = useParams();
   const [params] = useSearchParams();
@@ -52,12 +66,15 @@ export default function Quiz() {
   const urlAttempt = params.get('attemptId');
   /** Kunlik eslatma havolasi: /mistakes?n=10 */
   const limit = Number(params.get('n')) || undefined;
+  const urlWith = params.get('with') || '';
+  const urlRoom = params.get('room') || undefined;
   const navigate = useNavigate();
   const api = useApi();
   const toast = useToast();
   const haptic = useHaptic();
 
   const [run, setRun] = useState<Run | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [at, setAt] = useState(0);
   const [answers, setAnswers] = useState<number[]>([]);
@@ -102,7 +119,11 @@ export default function Quiz() {
       mistaken,
       endsAt: typeof attempt.time_left_seconds === 'number' ? Date.now() + attempt.time_left_seconds * 1000 : null,
       startedAt: Date.now() - (attempt.time_spent_seconds || 0) * 1000,
+      setup: attempt.setup && Object.fromEntries(['count', 'minutes', 'from', 'to', 'pick'].map((k) => [k, attempt.setup[k]])),
+      ids: attempt.setup?.quizIds,
+      roomId: attempt.room_id,
     });
+    setAsking(null);
     setResumeFinish(Boolean(local?.finishing));
     if (local?.dirty && !local.finishing) touchAfterLoad.current = true;
   }, []);
@@ -113,11 +134,22 @@ export default function Quiz() {
   }, [run, touch]);
   useEffect(() => { if (resumeFinish) { setResumeFinish(false); finishNow(); } }, [resumeFinish]);
 
-  const create = useCallback((options: StartOptions) => api('POST', '/api/attempts', quizId ? { quizId, ...options } : { scope: 'mistakes', mode: 'retry_wrong', limit }), [api, quizId, limit]);
+  const create = useCallback((options: StartOptions, { ids, setup, roomId }: Source) => api('POST', '/api/attempts',
+    !quizId ? { scope: 'mistakes', mode: 'retry_wrong', limit }
+      : ids.length > 1 ? { scope: 'bundle', quizIds: ids, ...setup, ...options }
+      : { quizId: ids[0], roomId, ...setup, ...options }), [api, quizId, limit]);
+
+  /** Boshlash oynasini tayyorlaydi. whole: butun fayl tanlangan holda */
+  const prepare = useCallback(async (ids: string[], whole = false): Promise<Asking> => {
+    const info: SetupInfo = await api('GET', setupUrl(ids));
+    const file = info.file ? { part: ids, whole: info.file.ids } : undefined;
+    return whole && file ? { source: { ids: file.whole, info: await api('GET', setupUrl(file.whole)) }, file } : { source: { ids, info }, file };
+  }, [api]);
 
   const load = useCallback(async (alive: () => boolean) => {
     setError(null);
     setRun(null);
+    setAsking(null);
     try {
       // 1. Aniq urinish (masalan, natija sahifasidan "Xatolarni yechish")
       if (urlAttempt) {
@@ -128,27 +160,45 @@ export default function Quiz() {
       }
       // 2. Tugallanmagan urinish davom etadi. Havoladagi rejim boshqa bo'lsa ham, javoblar bor urinish yo'qotilmaydi.
       const requested = MODES.includes(urlMode || '') ? (urlMode as Mode) : null;
-      const active = await api('GET', `/api/attempts/active/${quizId || 'mistakes'}`);
+      const whole = Boolean(quizId) && urlWith === 'file' ? await prepare([quizId!], true) : null;
+      const ids = whole?.source.ids ?? (quizId ? [...new Set([quizId, ...urlWith.split(',').filter((x) => x && x !== 'file')])] : []);
+      const source: Source = { ids, roomId: urlRoom };
+      const active = await api('GET', ids.length > 1 ? `/api/attempts/active/bundle?ids=${ids.join(',')}` : `/api/attempts/active/${quizId || 'mistakes'}`);
       if (!alive()) return;
       if (active.expiredAttempt) return navigate(`/result/${active.expiredAttempt.id}`, { replace: true });
       if (active.hasActive) {
         const started = (active.attempt.answers_given || []).some((a: number | null) => typeof a === 'number' && a >= 0) || readProgress(active.attempt.id, active.questions.length)?.dirty;
         // Imtihon yarmida turibdi, foydalanuvchi esa xatolarni so'radi: ikkalasi ham saqlanadi
         if (quizId && requested === 'retry_wrong' && active.attempt.mode !== 'retry_wrong') {
-          const made = await create({ mode: 'retry_wrong' });
+          const made = await create({ mode: 'retry_wrong' }, source);
+          if (alive()) show(made);
+          return;
+        }
+        // Xona yoki to'liq imtihon so'ralgan, yarmida esa boshqa sozlamadagi qisqa imtihon turibdi: u ham saqlanadi
+        if (requested === 'exam' && (urlRoom ? active.attempt.room_id !== urlRoom : active.attempt.partial)) {
+          const made = await create({ mode: 'exam' }, source);
           if (alive()) show(made);
           return;
         }
         if (started || (quizId && (!requested || requested === active.attempt.mode))) return show(active);
       }
-      // 3. Yangi urinish
-      const made = await create({ mode: requested || 'exam', restart: true });
+      // 3. Tanlaydigan narsa bor bo'lsa, boshlash oynasi. Rejimi havolada yozilgani darhol boshlanadi
+      if (quizId && !requested && !urlRoom) {
+        const next = whole ?? await prepare(ids);
+        if (!alive()) return;
+        if (ids.length > 1 || next.file || next.source.info.total > ASK_FROM) return setAsking(next);
+      }
+      // 4. Yangi urinish
+      const made = await create({ mode: requested || 'exam', restart: true }, source);
       if (alive()) show(made);
     } catch (e) {
       if (alive()) setError(e as ApiError);
     }
-  }, [api, create, navigate, quizId, show, urlAttempt, urlMode]);
+  }, [api, create, navigate, prepare, quizId, show, urlAttempt, urlMode, urlRoom, urlWith]);
+  /** Manzil almashdi, lekin urinish ekranda: qayta yuklash kerak emas */
+  const shownAlready = useRef(false);
   useEffect(() => {
+    if (shownAlready.current) { shownAlready.current = false; return; }
     let on = true;
     load(() => on);
     return () => { on = false; };
@@ -213,10 +263,30 @@ export default function Quiz() {
   const begin = async (options: StartOptions) => {
     setPending(null);
     try {
-      show(await create({ ...options, restart: true }));
+      show(await create({ ...options, restart: true }, { ids: run?.ids ?? [quizId!], setup: run?.setup, roomId: run?.roomId ?? urlRoom }));
     } catch (e: any) {
       toast.error(e.message);
     }
+  };
+  /** Boshlash oynasidan. Manzil tanlangan manbani ko'rsatib turadi: sahifa yangilansa, shu urinish davom etadi */
+  const beginWith = async (ids: string[], mode: 'exam' | 'study', setup?: Setup) => {
+    try {
+      const made = await create({ mode, restart: true }, { ids, setup });
+      const whole = ids === asking?.file?.whole;
+      const home = whole ? quizId! : ids[0];
+      const together = ids.length > 1 ? `?with=${whole ? 'file' : ids.slice(1).join(',')}` : '';
+      if (together || urlWith || urlMode || urlAttempt) {
+        shownAlready.current = Boolean(urlAttempt) || home !== quizId;
+        navigate(`/quiz/${home}${together}`, { replace: true });
+      }
+      show(made);
+      window.scrollTo(0, 0);
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  };
+  const openSetup = async () => {
+    try { setAsking(urlWith === 'file' ? await prepare([quizId!], true) : await prepare(run?.ids ?? [quizId!])); window.scrollTo(0, 0); } catch (e: any) { toast.error(e.message); }
   };
   const done = useMemo(() => answers.filter((a) => a !== -1).length, [answers]);
   const askStart = (options: StartOptions) => (done ? setPending(options) : begin(options));
@@ -225,7 +295,7 @@ export default function Quiz() {
   // Klaviatura. Tugma joylashuvi bo'yicha (e.code): kirill harfli klaviaturada ham ishlaydi.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (!run || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || document.querySelector('dialog[open]')) return;
+    if (!run || asking || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || document.querySelector('dialog[open]')) return;
     const letter = /^Key([A-E])$/.exec(e.code)?.[1];
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
     if (letter) pick(letter.charCodeAt(0) - 65);
@@ -253,9 +323,13 @@ export default function Quiz() {
   }, [at, run]);
 
   if (error) return <Problem error={error} mixed={!quizId} onRetry={() => load(() => true)} />;
+  if (asking) return <ExamSetup key={asking.source.ids.join()} source={asking.source} file={asking.file} back={run ? { onBack: () => setAsking(null), done } : undefined} onStart={beginWith} />;
   if (!run) return <PageLoading />;
 
   const { mode, questions } = run;
+  // Qisqa imtihonda savollar aralashmaydi, qaytadan tanlanadi
+  const redraw = run.setup?.count !== undefined;
+  const canSetup = Boolean(quizId) && mode !== 'retry_wrong' && !run.roomId && (Boolean(run.setup) || total > ASK_FROM);
   const study = mode === 'study';
   const current = questions[at];
   const mine = answers[at];
@@ -280,7 +354,7 @@ export default function Quiz() {
       stateOf={stateOf} revealed={Boolean(shown)} checking={checking} hint={hint} note={note} flagged={flags[at]}
       mistaken={run.mistaken.includes(at)} offline={progress.state === 'offline'}
       time={study ? null : { text: clock(left ?? spent), low: left !== null && left <= 60 }}
-      onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId ? askStart : undefined}
+      onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId ? askStart : undefined} onSetup={canSetup ? openSetup : undefined} redraw={redraw}
     />
   ) : (
     <div className="flex min-h-app flex-col bg-desk bg-grid-paper pb-safe">
@@ -330,8 +404,9 @@ export default function Quiz() {
               <div>Belgilab qo'yish: <kbd className="font-mono font-bold">F</kbd></div>
             </div>
             {quizId && mode !== 'retry_wrong' && (
-              <button type="button" onClick={() => askStart({ mode, shuffle: true })} className="mt-1 flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />Savollarni aralashtirish</button>
+              <button type="button" onClick={() => askStart({ mode, shuffle: true })} className="mt-1 flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />{redraw ? 'Savollarni yangilash' : 'Savollarni aralashtirish'}</button>
             )}
+            {canSetup && <button type="button" onClick={openSetup} className="flex min-h-11 items-center gap-2 font-bold text-link"><SlidersHorizontal className="size-4.5" aria-hidden="true" />Boshqa sozlama</button>}
           </div>
         </aside>
 
@@ -382,7 +457,7 @@ export default function Quiz() {
           onClose={() => setPending(null)}
           actions={<><Button variant="outline" size="sm" onClick={() => setPending(null)}>Bekor qilish</Button><Button size="sm" onClick={() => begin(pending)}>Boshidan boshlash</Button></>}
         >
-          {pending.shuffle ? 'Savol va variantlar aralashadi.' : `${pending.mode === 'study' ? "O'rganish" : 'Imtihon'} rejimiga o'tasiz.`} Bu urinishdagi {done} ta javob o'chadi.
+          {pending.shuffle ? redraw ? 'Savollar qaytadan tanlanadi.' : 'Savol va variantlar aralashadi.' : `${pending.mode === 'study' ? "O'rganish" : 'Imtihon'} rejimiga o'tasiz.`} Bu urinishdagi {done} ta javob o'chadi.
         </Dialog>
       )}
       {progress.closing && (

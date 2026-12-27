@@ -40,6 +40,16 @@ function seed(id: number): string {
   return quiz;
 }
 
+/** Boshlash oynasi chiqadigan test: savoli ko'p */
+function seedBig(id: number, n = 40): string {
+  const quiz = seed(id);
+  db((d) => {
+    for (let i = QUESTIONS.length; i < n; i++) d.prepare('INSERT INTO questions (id, quiz_id, question_text, options, correct_answer, order_num) VALUES (?, ?, ?, ?, 0, ?)').run(`${quiz}-${i}`, quiz, `${i + 1}-tushuncha nima?`, JSON.stringify([`Ma'no ${i + 1}`, `Boshqa ${i + 1}`]), i);
+    d.prepare('UPDATE quizzes SET total_questions = ? WHERE id = ?').run(n, quiz);
+  });
+  return quiz;
+}
+
 /** Mini App'ni ochadi: bot tugmasi yoki havola bosilgandagidek */
 async function open(page: Page, id: number, o: { start?: string; theme?: string; version?: string; age?: number; path?: string } = {}) {
   const q = new URLSearchParams({ tma: 'mock', tmaAuth: signed(id, o.age), ...(o.start && { tmaStart: o.start }), ...(o.theme && { tmaTheme: o.theme }), ...(o.version && { tmaVersion: o.version }) });
@@ -159,6 +169,49 @@ test("xatolar va o'rganish rejimi: javob darhol, keyin \"avval adashgansiz\" bel
   await t.back.dispatchEvent('click');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(t.main).toHaveText('Yakunlash');
+});
+
+test('boshlash oynasi: Telegram tugmalari, savol soni, yarmida boshqa sozlama', async ({ page }) => {
+  const id = newId(), quiz = seedBig(id), t = tg(page);
+  await open(page, id, { start: `quiz_${quiz}` });
+  await expect(page.getByRole('heading', { name: 'Nechta savol tushsin?' })).toBeVisible();
+  await expect(t.main).toHaveText('Imtihonni boshlash');
+  await expect(t.second).toHaveText("O'rganish");
+  await expect(page.getByRole('button', { name: 'Imtihonni boshlash' })).toHaveCount(await t.main.count());
+  await noSideScroll(page);
+  await page.getByRole('button', { name: '20', exact: true }).click();
+  await expect(page.getByText('40 savoldan 20 tasi.')).toBeVisible();
+  await t.main.click();
+  await expect(page.getByRole('region', { name: '1-savol, jami 20 ta' })).toBeVisible();
+
+  // Yarmida oynaga qaytib, hech narsani o'zgartirmasdan imtihonga qaytadi
+  const first = await page.getByRole('heading', { level: 1 }).innerText();
+  await page.getByRole('button', { name: /Savollar xaritasini ochish/ }).click();
+  await page.getByRole('button', { name: 'Boshqa sozlama' }).click();
+  await expect(t.main).toHaveText('Imtihonni boshlash');
+  await t.back.dispatchEvent('click');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(first);
+
+  // O'rganish shu yerdan: savol soni saqlanib qolgan
+  await page.getByRole('button', { name: /Savollar xaritasini ochish/ }).click();
+  await page.getByRole('button', { name: 'Boshqa sozlama' }).click();
+  await expect(t.second).toHaveText("O'rganish");
+  await t.second.click();
+  await expect(t.main).toHaveText('Javobni tanlang');
+  await expect(page.getByRole('region', { name: '1-savol, jami 20 ta' })).toBeVisible();
+});
+
+test("xona o'z sozlamasi bilan: hammaga bir xil son", async ({ page }) => {
+  const id = newId(), t = tg(page), quiz = seedBig(newId()), room = seedRoom(quiz);
+  db((d) => d.prepare('UPDATE rooms SET count = 20, minutes = 15 WHERE id = ?').run(room));
+  await open(page, id, { start: `room_${room}` });
+  await expect(page.getByText("40 savoldan 20 tasi, 15 daqiqa. Savollar soni hammada bir xil, o'zi esa har kimda har xil tushadi.")).toBeVisible();
+  await t.main.click();
+  await expect(page.getByRole('region', { name: '1-savol, jami 20 ta' })).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveText(/^1[45]:/);
+  // Xonada sozlamani odam o'zi o'zgartirmaydi
+  await page.getByRole('button', { name: /Savollar xaritasini ochish/ }).click();
+  await expect(page.getByRole('button', { name: 'Boshqa sozlama' })).toHaveCount(0);
 });
 
 test('kartochka: "Bilaman" va "Yana ko\'rsat"', async ({ page }) => {

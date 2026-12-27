@@ -101,7 +101,7 @@ export default function CreateQuiz() {
     if (!list.questions.length) return toast.info('Kamida bitta savol kerak.');
     if (list.problem) { setStrict(true); return goToQuestion(list.problem.key); }
     return attempt(async () => {
-      const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source });
+      const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source, temporary: true });
       haptic.notify('success');
       const split = splitOf(d);
       if (d.notice && !split) toast.info(d.notice);

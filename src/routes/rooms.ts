@@ -7,7 +7,7 @@ import { requireAuth } from '../middleware/auth.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import { getQuizCard } from '../lib/db.ts';
 import { track } from '../lib/events.ts';
-import { firstExam, getRoom, hardestQuestion, joinRoom, listRooms, roomPlace, roomTop, type RoomRecord } from '../lib/rooms.ts';
+import { firstExam, getRoom, hardestQuestion, joinRoom, listRooms, roomPlace, roomSetup, roomTop, type RoomRecord } from '../lib/rooms.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { underOne } from '../../shared/percent.ts';
 
@@ -21,13 +21,18 @@ export function createRoomsRouter({ botToken }: { botToken: string }): Router {
   const view = (room: RoomRecord, uid: string) => {
     const quiz = getQuizCard(room.quiz_id);
     const { top, people } = roomTop(room.id, PAGE_TOP);
-    const earlier = firstExam(uid, room.quiz_id);
+    const earlier = firstExam(uid, room);
+    const all = quiz?.total_questions ?? 0;
     return {
       id: room.id,
       quizId: room.quiz_id,
       title: quiz?.title ?? "O'chirilgan test",
-      total: quiz?.total_questions ?? 0,
-      minutes: quiz?.time_limit_minutes ?? 0,
+      total: Math.min(room.count ?? all, all),
+      /** Faqat o'z sozlamasi bilan ochilgan xonada: savollar shuncha savoldan tasodifiy tushadi */
+      ...(room.count && room.count < all && { outOf: all }),
+      /** Reytingga faqat shu xonada boshlangan imtihon kiradi */
+      own: Boolean(roomSetup(room)),
+      minutes: room.minutes ?? quiz?.time_limit_minutes ?? 0,
       open: Boolean(quiz && canViewQuiz(quiz, { uid }) && quiz.total_questions),
       people,
       top: top.map(({ userId, ...p }) => ({ ...p, isMe: userId === uid })),

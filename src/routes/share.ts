@@ -31,7 +31,7 @@ export function createShareRouter({ botToken, appUrl = env.APP_URL }: { botToken
     const quiz = attempt ? getAttemptQuiz(attempt) : getQuiz(id);
     if (!quiz) return res.status(404).json({ error: 'Test topilmadi.' });
     // Yopiq testning natijasini ulashsa bo'ladi, o'zini esa boshqalar ocha olmaydi
-    const open = attempt?.scope !== 'mistakes' && canViewQuiz(quiz, null);
+    const open = attempt?.scope !== 'mistakes' && attempt?.scope !== 'bundle' && canViewQuiz(quiz, null);
     if (!attempt && !open) return res.status(403).json({ error: 'Bu test yopiq.', code: 'FORBIDDEN' });
     // Demo foydalanuvchining Telegram'da chati yo'q
     if (!botToken || !/^\d+$/.test(uid)) return res.status(503).json({ error: 'Bot sozlanmagan.', code: 'BOT_OFF' });

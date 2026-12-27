@@ -74,7 +74,10 @@ import {
   getFeaturedQuizzes,
   getQuizBySlug,
   forkQuiz,
-  countUserQuizzes,
+  countUserFiles,
+  deleteQuizFile,
+  keepTemporary,
+  dropTemporary,
   getDatabase,
   reportQuiz,
   createLibraryFolder,
@@ -1045,6 +1048,8 @@ async function startServer() {
     sourceType: z.enum(['hemis', 'gemini', 'manual']).optional(),
     // Son chegarasi yo'q: ortig'ini publish() tarifga qarab kesadi va buni javobda aytadi. So'rov hajmini express.json cheklaydi.
     questions: z.array(draftQuestionSchema).min(1),
+    /** Testlar limiti to'lgan bo'lsa, 402 o'rniga vaqtincha saqlansin (quiz.expires_at gacha) */
+    temporary: z.boolean().optional(),
   });
   const quizLimitResponse = (res: express.Response, message?: string) =>
     res.status(402).json({ error: message || "Testlar limiti to'lgan.", code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
@@ -1153,7 +1158,8 @@ async function startServer() {
         timeLimitMinutes: b.timeLimitMinutes,
         visibility: b.visibility,
         questions: b.questions as any,
-        sourceType: b.sourceType || 'manual'
+        sourceType: b.sourceType || 'manual',
+        temporary: b.temporary
       });
       if (!pub.success) {
         if (pub.quizLimit) return quizLimitResponse(res, pub.message);
@@ -1210,7 +1216,7 @@ async function startServer() {
     });
     res.json({
       success: true,
-      quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions },
+      quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions, ...(quiz.expires_at && { expires_at: quiz.expires_at }) },
       totalInFile: read[0]?.total ?? quiz.total_questions ?? 0,
       questions: read.filter((q) => q.needsReview).map(card),
       // Egasi belgilab bo'lganlari: sahifa qayta ochilganda ham ko'rinadi va o'zgartirsa bo'ladi
@@ -1368,6 +1374,7 @@ async function startServer() {
   });
 
   // Testni o'chirish (S11: faqat egasi)
+  // ?file=1: shu test bilan bitta fayldan chiqqan hamma qismlar birga o'chadi
   app.delete('/api/quizzes/:id', requireAuth, (req, res) => {
     try {
       const quiz = getQuiz(req.params.id);
@@ -1377,11 +1384,14 @@ async function startServer() {
       if (!canEditQuiz(quiz, req.user)) {
         return res.status(403).json({ error: "Siz bu testni o'chirish huquqiga ega emassiz." });
       }
-      const ok = deleteQuiz(req.params.id, req.user!.uid);
-      if (!ok) {
+      const uid = req.user!.uid;
+      const removed = req.query.file ? deleteQuizFile(quiz, uid) : deleteQuiz(req.params.id, uid) ? [quiz.id] : [];
+      if (!removed.length) {
         return res.status(400).json({ error: "Test o'chirilmadi." });
       }
-      res.json({ success: true, message: "Test muvaffaqiyatli o'chirildi." });
+      // Joy bo'shadi: vaqtincha turgan test saqlanib qoladi
+      const kept = keepTemporary(uid);
+      res.json({ success: true, message: "Test muvaffaqiyatli o'chirildi.", removed, ...(kept.length && { kept }) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1393,7 +1403,7 @@ async function startServer() {
 
   /** Ro'yxatdagi begona test. Muallifning ID si (Telegram ID) va ichki ustunlar chiqarilmaydi. */
   const libraryCard = (quiz: any, uid?: string, saved?: Set<string>) => {
-    const { user_id, ticket_no: _t, forked_from: _f, is_public: _p, author_username: _u, ...rest } = quiz;
+    const { user_id, ticket_no: _t, forked_from: _f, is_public: _p, author_username: _u, bundle_id: _b, expires_at: _e, ...rest } = quiz;
     return { ...rest, isOwn: Boolean(uid) && user_id === uid, isSaved: saved?.has(quiz.id) || false };
   };
 
@@ -1567,7 +1577,7 @@ async function startServer() {
       }
 
       const maxQuizzes = getEffectiveEntitlements(req.user!.uid).entitlements.max_quizzes;
-      if (countUserQuizzes(req.user!.uid) >= maxQuizzes) {
+      if (countUserFiles(req.user!.uid) >= maxQuizzes) {
         return res.status(402).json({ error: `Testlar limitingiz (${maxQuizzes} ta) to'lgan.`, code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
       }
       const forked = forkQuiz(req.user!.uid, original.id);
@@ -1946,7 +1956,13 @@ async function startServer() {
   // M1: Obuna cron — tugash va 3/1 kun oldin Telegram eslatma (har 30 daqiqa; test rejimida o'chiq)
   const timers: NodeJS.Timeout[] = [];
   if (env.NODE_ENV !== 'test') {
-    const tick = () => runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
+    const tick = () => {
+      runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
+      try {
+        const gone = dropTemporary();
+        if (gone) console.log(`[Vaqtincha testlar] muddati o'tgan ${gone} tasi o'chirildi`);
+      } catch (e: any) { console.warn('[Vaqtincha testlar]', e.message); }
+    };
     timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
     // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov
     timers.push(setInterval(() => runReminders(telegramBotToken).catch((e) => console.warn('[Eslatma]', e.message)), 60_000));

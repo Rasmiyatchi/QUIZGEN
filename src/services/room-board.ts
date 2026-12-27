@@ -17,7 +17,7 @@ const waiting = new Map<string, NodeJS.Timeout>();
 /** Xona xabari. null — test o'chirilgan. */
 export function buildRoom(room: RoomRecord, opts: { appUrl?: string; botUsername?: string } = {}): Screen | null {
   const quiz = getQuizCard(room.quiz_id);
-  return quiz && roomScreen(quiz, { id: room.id, ...roomTop(room.id, ROOM_TOP), hardest: hardestQuestion(room) }, { appUrl: env.APP_URL, ...opts });
+  return quiz && roomScreen(quiz, { id: room.id, ...roomTop(room.id, ROOM_TOP), hardest: hardestQuestion(room), count: room.count, minutes: room.minutes }, { appUrl: env.APP_URL, ...opts });
 }
 
 export function refreshRooms(botToken: string, ids: string[]): void {

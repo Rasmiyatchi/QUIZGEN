@@ -5,6 +5,7 @@
  * Guruhda va inline natijada uning o'rniga t.me havolasi beriladi.
  */
 import { env } from '../lib/env.ts';
+import { roomParam, type RoomSetup } from '../../shared/exam.ts';
 import { pathToStartParam } from '../../shared/start-param.ts';
 
 export type ChatType = 'private' | 'group' | 'supergroup' | 'channel' | 'inline' | (string & {});
@@ -68,9 +69,10 @@ export function groupButton(quiz: { id: string; slug?: string; title: string }, 
 
 /**
  * "Guruh xonasi ochish": Telegram guruhni tanlatadi, botni qo'shadi va u yerga `/start@bot quiz_<id>` yuboradi.
+ * Sozlama tanlangan bo'lsa, u ham shu qiymatda ketadi (shared/exam.ts, roomParam).
  * https://core.telegram.org/bots/features#deep-linking
  */
-export const roomInviteUrl = (quizId: string, botUsername = env.TELEGRAM_BOT_USERNAME) => `https://t.me/${botUsername}?startgroup=quiz_${quizId}`;
+export const roomInviteUrl = (quizId: string, botUsername = env.TELEGRAM_BOT_USERNAME, setup?: RoomSetup) => `https://t.me/${botUsername}?startgroup=${roomParam(quizId, setup)}`;
 
 /** Tugmalar qatorlari: `null` tugmalar va bo'sh qatorlar tushib qoladi. */
 export function keyboardRows<T>(rows: (T | null | false | undefined)[][]): T[][] {

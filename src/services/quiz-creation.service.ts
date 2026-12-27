@@ -9,7 +9,8 @@ import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
 import { 
   createQuiz, 
-  countUserQuizzes,
+  countUserFiles,
+  TEMPORARY_MS,
   QuizRecord, 
   QuestionRecord, 
   generateId 
@@ -191,7 +192,8 @@ export class QuizCreationService {
   /**
    * Qoralamani NASHR qiladi: nom, kategoriya, vaqt, ko'rinish. Web (/create) va bot shu funksiyadan foydalanadi.
    * Tarifdagi "bitta testda savol" soniga sig'masa, savollar tartib bilan bir nechta testga bo'linadi (`parts`, `quiz` birinchisi).
-   * Testlar soni limiti ham yetmasa, sig'gani saqlanadi (`truncated`). Bo'lingani yoki qolgani `notice` da odam tilida.
+   * Qismlarda `bundle_id` bir xil: ular testlar limitida bitta fayl hisoblanadi va birga yechiladi (v6/F1).
+   * Bitta fayldan olinadigan eng ko'p savoldan ortig'i saqlanmaydi (`truncated`). Bo'lingani yoki qolgani `notice` da odam tilida.
    */
   static publish(options: {
     userId: string;
@@ -202,10 +204,13 @@ export class QuizCreationService {
     visibility?: Visibility;
     questions: DraftQuestion[];
     sourceType?: 'hemis' | 'gemini' | 'manual';
+    /** Limit to'lgan bo'lsa ham test tuzilsin: `expires_at` gacha turadi, keyin o'chadi. Berilmasa, saqlanmaydi (`quizLimit`) */
+    temporary?: boolean;
   }): { success: boolean; quiz?: QuizRecord; parts?: QuizPart[]; notice?: string; message?: string; truncated?: boolean; max?: number; quizLimit?: boolean } {
     const ent = getEffectiveEntitlements(options.userId).entitlements;
-    const room = ent.max_quizzes - countUserQuizzes(options.userId);
-    if (room <= 0) {
+    const full = countUserFiles(options.userId) >= ent.max_quizzes;
+    // Vaqtincha testlar ham saqlanadigani bilan bir xil songacha: disk to'lib ketmasin
+    if (full && (!options.temporary || countUserFiles(options.userId, true) >= ent.max_quizzes)) {
       return { success: false, message: `Testlar limitingiz (${ent.max_quizzes} ta) to'lgan. Eskilarini o'chiring yoki tarifni oshiring.`, quizLimit: true };
     }
     const max = ent.max_questions;
@@ -214,7 +219,7 @@ export class QuizCreationService {
         (q.needsReview || (Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length))
     );
     if (qs.length === 0) return { success: false, message: "Yaroqli savol yo'q." };
-    const fits = Math.min(room * max, MAX_QUESTIONS_CEILING);
+    const fits = MAX_QUESTIONS_CEILING;
     const left = Math.max(0, qs.length - fits);
     if (left) {
       // Joy yetmasa, avval javobi noaniq savollar tushib qoladi
@@ -227,6 +232,8 @@ export class QuizCreationService {
     const split = sizes.length > 1 || left > 0;
     const title = (options.title || '').trim() || (split ? 'Test' : `Test (${qs.length} ta savol)`);
     const visibility: Visibility = options.visibility || DEFAULT_VISIBILITY;
+    const bundle_id = sizes.length > 1 ? generateId() : null;
+    const expires_at = full ? Date.now() + TEMPORARY_MS : null;
     let from = 0;
     const plan = sizes.map((size) => ({ label: `${from + 1}–${from + size}`, questions: qs.slice(from, (from += size)) }));
     // Oxirgisidan boshlab yoziladi: ro'yxatda yangi test tepada turadi, shunda birinchi qism birinchi ko'rinadi
@@ -250,12 +257,14 @@ export class QuizCreationService {
         is_public: visibility === 'public' ? 1 : 0,
         visibility,
         status: 'published',
+        bundle_id,
+        expires_at,
       }, records);
       return { ...quiz, label };
     })).reverse();
     const notice = [
       split && (parts.length > 1 ? `${qs.length} savol ${parts.length} ta testga bo'lindi: tarifingizda bitta testga ${max} ta savol sig'adi.` : `Tarifingizda bitta testga ${max} ta savol sig'adi.`),
-      left > 0 && `${left} ta savol saqlanmadi: ${fits === MAX_QUESTIONS_CEILING ? `bitta fayldan ko'pi bilan ${fits} ta savol olinadi` : "testlar soni limiti to'ldi"}.`,
+      left > 0 && `${left} ta savol saqlanmadi: bitta fayldan ko'pi bilan ${fits} ta savol olinadi.`,
     ].filter(Boolean).join(' ') || undefined;
     return { success: true, quiz: parts[0], parts, notice, truncated: left > 0, max };
   }

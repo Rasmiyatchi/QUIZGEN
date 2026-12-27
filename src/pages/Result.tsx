@@ -10,6 +10,7 @@ import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import { ReminderNote } from '../components/Reminder';
 import { RoomPlace, type Place } from '../components/RoomPlace';
+import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -20,16 +21,21 @@ import { percentText } from '../../shared/percent';
 interface Attempt {
   id: string;
   quiz_id: string;
-  scope: 'quiz' | 'mistakes';
+  /** bundle — bir nechta test birga */
+  scope: 'quiz' | 'mistakes' | 'bundle';
   mode: 'exam' | 'study' | 'retry_wrong';
   score: number;
   total: number;
   percentage: number;
   time_spent_seconds: number;
   answers_given: number[];
+  /** Hamma savol emas yoki vaqti ko'proq: test reytingiga kirmaydi */
+  partial?: true;
+  setup?: { quizIds?: string[] };
+  room_id?: string;
 }
 interface Question { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
-interface Quiz { id: string; title: string; slug?: string; visibility?: string; ticket?: number | null; questions: Question[] }
+interface Quiz { id: string; title: string; slug?: string; visibility?: string; ticket?: number | null; /** Vaqtincha saqlangan test shu paytda o'chadi, ms */ expires_at?: number; questions: Question[] }
 
 /** Baho so'zi: 12 tadan 10 ta va 7 ta chegarasi foizda */
 const verdict = (percent: number) => (percent >= READY ? 'Imtihonga tayyorsiz' : percent >= 58 ? 'Yaxshi, ozgina qoldi' : 'Yana bir aylanib chiqing');
@@ -74,17 +80,23 @@ export default function Result() {
 
   const { attempt, quiz, room } = data;
   const mixed = attempt.scope === 'mistakes';
+  const together = attempt.scope === 'bundle';
   const rows = quiz.questions.map((q, i) => ({ q, n: i + 1, mine: attempt.answers_given[i] ?? -1 }));
   const wrong = rows.filter((r) => r.mine !== r.q.correctAnswer);
   const visible = showAll ? rows : wrong;
-  const again = mixed ? '/mistakes' : `/quiz/${attempt.quiz_id}?mode=${attempt.mode === 'study' ? 'study' : 'exam'}`;
-  const shared = !mixed && quiz.slug && quiz.visibility && quiz.visibility !== 'private';
+  // Sozlama bilan yechilgan imtihon boshlash oynasidan qaytadan tuziladi: oxirgi tanlov u yerda turadi
+  const again = mixed ? '/mistakes'
+    : attempt.room_id && attempt.partial ? `/quiz/${attempt.quiz_id}?mode=exam&room=${attempt.room_id}`
+    : together ? `/quiz/${attempt.quiz_id}?with=${(attempt.setup?.quizIds || []).slice(1).join(',')}`
+    : attempt.partial ? `/quiz/${attempt.quiz_id}`
+    : `/quiz/${attempt.quiz_id}?mode=${attempt.mode === 'study' ? 'study' : 'exam'}`;
+  const shared = !mixed && !together && quiz.slug && quiz.visibility && quiz.visibility !== 'private';
 
   // Shu urinishdagi xato va javobsiz savollardan yangi urinish
   const retryWrong = async () => {
     setStarting(true);
     try {
-      const d = await api('POST', '/api/attempts', { quizId: attempt.quiz_id, mode: 'retry_wrong', retryWrongFromAttemptId: attempt.id, restart: true });
+      const d = await api('POST', '/api/attempts', { ...(together ? { scope: 'bundle' } : { quizId: attempt.quiz_id }), mode: 'retry_wrong', retryWrongFromAttemptId: attempt.id, restart: true });
       navigate(`/quiz/${attempt.quiz_id}?mode=retry_wrong&attemptId=${d.attempt.id}`);
     } catch (e: any) {
       setStarting(false);
@@ -140,11 +152,12 @@ export default function Result() {
       <ResultView
         title={quiz.title} ticket={quiz.ticket} score={attempt.score} total={attempt.total} percent={attempt.percentage} seconds={attempt.time_spent_seconds || 0}
         verdict={verdict(attempt.percentage)} wrong={wrong.length} mixed={mixed} starting={starting}
-        sections={mixed || attempt.mode === 'retry_wrong' ? [] : sectionsOf(rows.map((r) => ({ position: r.q.position, right: r.mine === r.q.correctAnswer })))}
+        sections={mixed || together || attempt.partial || attempt.mode === 'retry_wrong' ? [] : sectionsOf(rows.map((r) => ({ position: r.q.position, right: r.mine === r.q.correctAnswer })))}
         again={again} onAgain={() => navigate(again)} onRepeat={retryWrong} onShare={share}
         room={room}
-        links={{ flashcards: mixed ? undefined : `/flashcards/${attempt.quiz_id}`, ranking: shared ? `/q/${quiz.slug}` : undefined }}
+        links={{ flashcards: mixed || together ? undefined : `/flashcards/${attempt.quiz_id}`, ranking: shared ? `/q/${quiz.slug}` : undefined }}
       >
+        {quiz.expires_at && <TemporaryNote expiresAt={quiz.expires_at} />}
         {list}
       </ResultView>
     );
@@ -168,11 +181,12 @@ export default function Result() {
             <Button variant="outline" to="/">Daftarga qaytish</Button>
           </div>
           <div className="mt-5 flex flex-wrap gap-x-6 gap-y-1 print:hidden">
-            {!mixed && <Link to={`/flashcards/${attempt.quiz_id}`} className={quiet}><Layers className="size-5" aria-hidden="true" />Kartochkalar</Link>}
+            {!mixed && !together && <Link to={`/flashcards/${attempt.quiz_id}`} className={quiet}><Layers className="size-5" aria-hidden="true" />Kartochkalar</Link>}
             {shared && <Link to={`/q/${quiz.slug}`} className={quiet}><Trophy className="size-5" aria-hidden="true" />Test reytingi</Link>}
             <button type="button" onClick={share} className={quiet}><Send className="size-5" aria-hidden="true" />Ulashish</button>
             <button type="button" onClick={() => window.print()} className={quiet}><Printer className="size-5" aria-hidden="true" />Chop etish</button>
           </div>
+          {quiz.expires_at && <TemporaryNote expiresAt={quiz.expires_at} className="mt-5" />}
           <ReminderNote className="mt-5" />
         </section>
 

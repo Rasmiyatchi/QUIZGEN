@@ -13,7 +13,7 @@ import { percentText } from '../../shared/percent';
 interface Row {
   id: string;
   quiz_id: string;
-  scope: 'quiz' | 'mistakes' | 'bot';
+  scope: 'quiz' | 'mistakes' | 'bot' | 'bundle';
   mode: 'exam' | 'study' | 'retry_wrong';
   status: 'in_progress' | 'completed' | 'expired';
   score: number;

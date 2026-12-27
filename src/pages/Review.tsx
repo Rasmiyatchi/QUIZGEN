@@ -9,6 +9,7 @@ import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
+import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
 import { AnswerOption } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
@@ -33,7 +34,7 @@ interface Item {
 }
 const waits = (q: Item) => q.answer === null && !q.removed;
 interface Data {
-  quiz: { id: string; title: string; slug: string; visibility: string };
+  quiz: { id: string; title: string; slug: string; visibility: string; /** Vaqtincha saqlangan test shu paytda o'chadi, ms */ expires_at?: number };
   total: number;
   items: Item[];
 }
@@ -154,6 +155,7 @@ export default function Review() {
           <Map total={total} items={items} />
         </div>
 
+        {quiz.expires_at && <TemporaryNote expiresAt={quiz.expires_at} className="mt-8" />}
         {split && (
           <nav aria-label="Faylning qismlari" className="mt-8 rounded-card border border-line bg-paper p-5">
             <p className="text-ink-2">{split.text}</p>

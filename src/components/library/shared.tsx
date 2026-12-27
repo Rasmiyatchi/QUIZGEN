@@ -25,6 +25,11 @@ export interface LibraryQuiz {
   /** Faqat o'z testlarida */
   ticket_no?: number | null;
   review_count?: number;
+  /** Bitta fayldan chiqqan qismlarda bir xil */
+  bundle_id?: string | null;
+  /** Vaqtincha saqlangan: shu paytda o'chadi, ms */
+  expires_at?: number | null;
+  time_limit_minutes?: number;
   /** Faqat saqlanganlarda */
   folder_id?: string | null;
 }

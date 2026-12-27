@@ -81,7 +81,7 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void, onDraft?: (d
       if (!questions.length) throw new Error();
       const title = next.name.replace(/\.[^/.]+$/, '').slice(0, 200);
       if (onDraft) return onDraft({ title, questions, source, notice });
-      const saved = await api('POST', '/api/quizzes', { title: title || undefined, sourceType: source, questions, timeLimitMinutes: 0 });
+      const saved = await api('POST', '/api/quizzes', { title: title || undefined, sourceType: source, questions, timeLimitMinutes: 0, temporary: true });
       parsed.current = null;
       const split = splitOf(saved);
       onDone({ ...saved.quiz, split, notice: [notice, !split && saved.notice].filter(Boolean).join(' ') || undefined });

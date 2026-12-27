@@ -636,6 +636,28 @@ function migrate015ProofHash(db: any) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_orders_proof_hash ON orders(proof_hash) WHERE proof_hash IS NOT NULL');
 }
 
+/**
+ * 016 — v6/F1: imtihon sozlamasi. Faqat ustun qo'shiladi, eski versiya bu bazada ishlayveradi.
+ *  - quizzes.bundle_id: bitta fayldan chiqqan qismlarda bir xil. Limit fayl bo'yicha sanaladi, qismlar birga yechiladi.
+ *  - quizzes.expires_at (ms): saqlashga joy yetmagan test, shu vaqtdan keyin o'chadi. NULL — saqlangan.
+ *  - attempts.partial: to'liq imtihon emas, reytingga kirmaydi. setup: tanlangan sozlama (JSON). room_id: xona imtihoni.
+ *  - rooms.count, rooms.minutes: xonada hammaga bir xil sozlama. NULL — testning o'ziniki.
+ */
+function migrate016ExamSetup(db: any) {
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN bundle_id TEXT');
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN expires_at INTEGER');
+  tryExec(db, 'ALTER TABLE attempts ADD COLUMN partial INTEGER NOT NULL DEFAULT 0');
+  tryExec(db, 'ALTER TABLE attempts ADD COLUMN setup TEXT');
+  tryExec(db, 'ALTER TABLE attempts ADD COLUMN room_id TEXT');
+  tryExec(db, 'ALTER TABLE rooms ADD COLUMN count INTEGER');
+  tryExec(db, 'ALTER TABLE rooms ADD COLUMN minutes INTEGER');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_quizzes_bundle ON quizzes(bundle_id) WHERE bundle_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_quizzes_expires ON quizzes(expires_at) WHERE expires_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_attempts_bundle ON attempts(scope) WHERE scope = 'bundle';
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -652,6 +674,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 13, name: 'tickets_mistakes', up: migrate013Screens },
   { version: 14, name: 'groups_exams_reminders_events', up: migrate014Groups },
   { version: 15, name: 'order_proof_hash', up: migrate015ProofHash },
+  { version: 16, name: 'exam_setup', up: migrate016ExamSetup },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

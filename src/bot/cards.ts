@@ -11,9 +11,11 @@ import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { formatSom, PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
 import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts';
-import type { Place } from '../lib/rooms.ts';
+import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
+import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
+import { temporaryText } from '../../shared/temporary.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
 
@@ -95,16 +97,43 @@ export function groupScreen(botUsername: string): Screen {
 
 // ---------- Guruh xonasi ----------
 
+type RoomSize = Partial<Pick<RoomRecord, 'count' | 'minutes'>>;
+/** Savollar har kimda har xil tushadigan xona: buni guruhdagilar oldindan bilsin */
+const mixedLine = (total: number, { count }: RoomSize) => (count && count < total ? "\nSavollar har kimda har xil tushadi, soni bir xil." : '');
+
+/** Kichik testda tanlaydigan narsa yo'q: tugma darhol guruhni so'raydi. Kattasida avval savol soni tanlanadi. */
+const roomButton = (quiz: QuizRecord, v: View) => ((quiz.total_questions || 0) > ASK_FROM
+  ? cb('Guruh xonasi ochish', `q:room:${quiz.id}`)
+  : { text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) });
+
+/** Xona sozlamasi: har tugma guruhni so'raydi va tanlangan son shu xonadagi hammaga bir xil bo'ladi */
+export function roomSetupScreen(quiz: QuizRecord, v: View): Screen {
+  const total = quiz.total_questions || 0;
+  const choice = (text: string, setup?: { count: number; minutes?: number }) => [{ text, url: roomInviteUrl(quiz.id, v.botUsername, setup) }];
+  return screen(
+    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${sizeLine(total, quiz.time_limit_minutes)}\n\n` +
+      "Har kimga nechta savol tushsin? Hammasini tanlamasangiz, savollar tasodifiy olinadi: soni bir xil, o'zi har kimda har xil.",
+    [
+      ...COUNT_CHOICES.filter((n) => n < total).map((count) => {
+        const minutes = minutesFor(quiz.time_limit_minutes || 0, total, count) || undefined;
+        return choice(sizeLine(count, minutes), { count, minutes });
+      }),
+      choice(`Hammasi: ${sizeLine(total, quiz.time_limit_minutes)}`),
+      [back(`b:q:${quiz.id}`)],
+    ],
+  );
+}
+
 /** Guruhdagi xona xabari (docs/design, 03). Ismlar odamlarning o'zi yozgani, shuning uchun escapeHtml. */
 export function roomScreen(
   quiz: Pick<QuizRecord, 'title' | 'total_questions'>,
-  room: { id: string; top: Place[]; people: number; hardest: number | null },
+  room: { id: string; top: Place[]; people: number; hardest: number | null } & RoomSize,
   v: Pick<View, 'appUrl' | 'botUsername'>,
 ): Screen {
   const rest = room.people - room.top.length;
   const last = [rest > 0 && `Yana ${rest} kishi`, room.hardest && `Eng ko'p xato: ${room.hardest}-savol`].filter(Boolean).join('. ');
   return screen(
-    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${quiz.total_questions || 0} savol, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}\n\n` +
+    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(quiz.total_questions || 0, room.count, room.minutes)}, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}${mixedLine(quiz.total_questions || 0, room)}\n\n` +
       (room.people
         ? `${room.top.map((p) => `${p.place}. ${escapeHtml(p.name)}: <b>${escapeHtml(percentText(p.percentage, p.underOne))}%</b>`).join('\n')}${last && `\n\n${last}`}`
         : 'Reytingga har kimning birinchi imtihoni kiradi.'),
@@ -113,8 +142,9 @@ export function roomScreen(
 }
 
 /** Mini App havolasi ishlamaydigan joyda guruhdagi tugma shu shaxsiy chatga olib keladi */
-export function roomDoorScreen(quiz: Pick<QuizRecord, 'title' | 'total_questions'>, roomId: string, v: View): Screen {
-  return screen(`<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${sizeLine(quiz.total_questions || 0)}\n\nReytingga birinchi imtihoningiz kiradi.`, [[app(v, `/room/${roomId}`, 'Xonaga kirish')]]);
+export function roomDoorScreen(quiz: Pick<QuizRecord, 'title' | 'total_questions'>, room: { id: string } & RoomSize, v: View): Screen {
+  const total = quiz.total_questions || 0;
+  return screen(`<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(total, room.count, room.minutes)}${mixedLine(total, room)}\n\nReytingga birinchi imtihoningiz kiradi.`, [[app(v, `/room/${room.id}`, 'Xonaga kirish')]]);
 }
 
 /** Guruhga ochib bo'lmaydigan test: nomi guruhga chiqmaydi */
@@ -183,14 +213,17 @@ function reviewLines(quizzes: QuizRecord[], hint = ''): string {
   const counts = getReviewCounts(quizzes.map((q) => q.id));
   return [counts.answer ? `${counts.answer} ta savolda to'g'ri javob belgilanmagan.${hint}` : '', ...mediaLines(counts)].filter(Boolean).map((l) => `\n${l}`).join('');
 }
+/** Limit to'lganda tuzilgan test: qachon o'chishi va uni saqlab qolish yo'li. Faqat egasiga ko'rsatiladigan ekranlarda. */
+const temporaryLine = (quiz: QuizRecord) => (quiz.expires_at ? `\n\n${temporaryText(quiz.expires_at)}` : '');
+const temporaryRow = (quiz: QuizRecord, v?: View) => (quiz.expires_at ? [v && app(v, '/library?tab=mine', "Eskisini o'chirish"), cb("Tarifni ko'rish", 'view_plans')] : []);
 const NO_GUESS = " Taxmin qilmadik, o'zingiz belgilaysiz.";
 
 /** Bitta testga sig'magan fayl: har qismga bitta tugma, u shu testning kartasini ochadi. Juda ko'p qismning qolgani "Mening testlarim" da. */
-export function partsScreen(parts: QuizPart[], title: string, notice: string): Screen {
+export function partsScreen(parts: QuizPart[], title: string, notice: string, v?: View): Screen {
   const buttons = parts.slice(0, 60).map((p) => cb(p.label, `b:q:${p.id}`));
   return screen(
-    `<b>${parts.length} ta test tayyor</b>\n${escapeHtml(title)}\n\n${escapeHtml(notice)}${reviewLines(parts, NO_GUESS)}`,
-    [...Array.from({ length: Math.ceil(buttons.length / 3) }, (_, i) => buttons.slice(i * 3, i * 3 + 3)), [cb('Mening testlarim', 'b:mine')]],
+    `<b>${parts.length} ta test tayyor</b>\n${escapeHtml(title)}\n\n${escapeHtml(notice)}${reviewLines(parts, NO_GUESS)}${temporaryLine(parts[0])}`,
+    [...Array.from({ length: Math.ceil(buttons.length / 3) }, (_, i) => buttons.slice(i * 3, i * 3 + 3)), temporaryRow(parts[0], v), [cb('Mening testlarim', 'b:mine')]],
   );
 }
 
@@ -199,17 +232,18 @@ export function readyScreen(quiz: QuizRecord, v: View, notice?: string): Screen 
   const unclear = quiz.review_count || 0;
   const all = (quiz.total_questions || 0) + unclear;
   const title = escapeHtml(quiz.title);
-  const limit = notice ? `\n${escapeHtml(notice)}` : '';
+  const limit = (notice ? `\n${escapeHtml(notice)}` : '') + temporaryLine(quiz);
+  const keep = temporaryRow(quiz, v);
   if (!quiz.total_questions && getReviewCounts([quiz.id]).answer < all) {
-    return screen(`<b>Savollarni tekshiring</b>\n${title}\n\n${all} ta savol topildi.${reviewLines([quiz], NO_GUESS)}${limit}`, [[fixButton(quiz, v)]]);
+    return screen(`<b>Savollarni tekshiring</b>\n${title}\n\n${all} ta savol topildi.${reviewLines([quiz], NO_GUESS)}${limit}`, [[fixButton(quiz, v)], keep]);
   }
   if (!quiz.total_questions) {
-    return screen(`<b>Javoblarni belgilang</b>\n${title}\n\n${all} ta savol topildi, birortasida ham to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.${limit}`, [[fixButton(quiz, v)]]);
+    return screen(`<b>Javoblarni belgilang</b>\n${title}\n\n${all} ta savol topildi, birortasida ham to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.${limit}`, [[fixButton(quiz, v)], keep]);
   }
   return screen(
     `<b>Test tayyor</b>\n${title}\n\n${sizeLine(all, quiz.time_limit_minutes)}` +
       reviewLines([quiz], NO_GUESS) + limit,
-    [...solveRows(quiz, v), [fixButton(quiz, v)]],
+    [...solveRows(quiz, v), [fixButton(quiz, v)], keep],
   );
 }
 
@@ -226,12 +260,13 @@ export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?:
     (o.note ? `${o.note}\n\n` : '') +
       `<b>${escapeHtml(quiz.title)}</b>\n${sizeLine((quiz.total_questions || 0) + unclear, quiz.time_limit_minutes)}` +
       (own ? `\n${VISIBILITY_TEXT[visibility]}` : '') +
-      (own ? reviewLines([quiz]) : '') +
+      (own ? reviewLines([quiz]) + temporaryLine(quiz) : '') +
       local,
     [
       ...solveRows(quiz, v),
-      [room && { text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) }],
+      [room && roomButton(quiz, v)],
       [own && fixButton(quiz, v)],
+      own ? temporaryRow(quiz, v) : [],
       [cb('Havola', `q:share:${quiz.id}`), own && Boolean(quiz.total_questions) && (visibility === 'public' ? cb('Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
       [own && app(v, `/editor/${quiz.id}`, 'Tahrirlash'), o.back && back(o.back)],
     ],
@@ -253,7 +288,7 @@ export function shareScreen(quiz: QuizRecord, v: View): Screen {
       (quiz.visibility === 'private' ? "Test yopiq: havola faqat sizda ochiladi. Boshqalar ham ochishi uchun uni kutubxonaga qo'shing yoki ilovada «Havola orqali» ni tanlang.\n\n" : '') +
       `Sayt: ${v.appUrl}/q/${slug}\nBot: https://t.me/${v.botUsername}?start=q_${slug}${mini ? `\nMini App: ${mini}` : ''}`,
     [
-      ...(quiz.visibility !== 'private' && quiz.total_questions ? [[groupButton(quiz, v.botUsername)], [{ text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) }]] : []),
+      ...(quiz.visibility !== 'private' && quiz.total_questions ? [[groupButton(quiz, v.botUsername)], [roomButton(quiz, v)]] : []),
       [back(`b:q:${quiz.id}`)],
     ],
   );

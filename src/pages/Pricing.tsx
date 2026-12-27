@@ -110,7 +110,7 @@ export default function Pricing() {
     ['Kartochkalar va muharrir', (_, l) => yes(l?.flashcards && l?.editor)],
     ['AI bilan test, kuniga', (_, l) => `${l?.aiPerDay ?? 0} ta`],
     ['Eksport', (_, l) => (l?.exportFormats || []).map((f) => FORMATS[f] || f).join(', ') || "yo'q"],
-    ["Testlaringiz, ko'pi bilan", (_, l) => `${l?.maxQuizzes ?? 0} ta`],
+    ["Saqlanadigan fayl va testlar, ko'pi bilan", (_, l) => `${l?.maxQuizzes ?? 0} ta`],
     ["Bitta testda savol, ko'pi bilan", (_, l) => `${l?.maxQuestions ?? 0} ta`],
   ];
 

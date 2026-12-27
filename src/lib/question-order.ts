@@ -26,7 +26,7 @@ export interface AskedQuestion {
 
 const identity = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-function shuffled<T>(arr: T[]): T[] {
+export function shuffled<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = crypto.randomInt(i + 1);

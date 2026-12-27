@@ -425,7 +425,7 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
   if (door) {
     const room = getRoom(door[1]);
     const quiz = room && getQuizCard(room.quiz_id);
-    return send(room && quiz && canViewQuiz(quiz, view) ? roomDoorScreen(quiz, room.id, view) : { text: 'Xona topilmadi yoki test yopilgan.' });
+    return send(room && quiz && canViewQuiz(quiz, view) ? roomDoorScreen(quiz, room, view) : { text: 'Xona topilmadi yoki test yopilgan.' });
   }
 
   // 3. Boshqa /start havolalari

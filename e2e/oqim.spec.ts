@@ -99,6 +99,97 @@ test('fayldan natijagacha va xatolar ustida ishlash', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("katta fayldan qisqa imtihon: sozlama, yechish, natija", async ({ page }) => {
+  const TOTAL = 60, COUNT = 20;
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await signIn(page);
+  await page.goto('/');
+  const file = Array.from({ length: TOTAL }, (_, i) => [`${i + 1}-raqamli atama nimani bildiradi?`, `#Ma'no ${i + 1}`, `Boshqa ${i + 1}a`, `Boshqa ${i + 1}b`].join('\n====\n')).join('\n++++\n');
+  await page.getByTestId('file').setInputFiles({ name: 'Atamalar.txt', mimeType: 'text/plain', buffer: Buffer.from(file) });
+  await expect(page).toHaveURL(/\/review\//);
+  await page.getByRole('link', { name: 'Testni boshlash' }).click();
+
+  // Boshlash oynasi: hech narsa tanlanmasa, butun test
+  await expect(page.getByRole('heading', { name: 'Nechta savol tushsin?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hammasi' })).toHaveAttribute('aria-pressed', 'true');
+  await noSideScroll(page);
+  await page.getByLabel('Oraliq oxiri').fill('99');
+  await expect(page.getByRole('alert')).toHaveText(`Oraliq 1 dan ${TOTAL} gacha bo'lsin.`);
+  await expect(page.getByRole('button', { name: 'Imtihonni boshlash' })).toBeDisabled();
+  await page.getByLabel('Oraliq oxiri').fill('');
+  await page.getByRole('button', { name: String(COUNT), exact: true }).click();
+  await page.getByRole('button', { name: 'Hali tushmaganlari' }).click();
+  await page.getByLabel('Vaqt, daqiqa').fill('15');
+  await expect(page.getByText(`${TOTAL} savoldan ${COUNT} tasi, 15 daqiqa.`)).toBeVisible();
+  await noSideScroll(page);
+  await page.getByRole('button', { name: 'Imtihonni boshlash' }).click();
+
+  const card = page.getByRole('region', { name: `1-savol, jami ${COUNT} ta` });
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveText(/^1[45]:/);
+  const seen = new Set<string>();
+  for (let i = 0; i < COUNT; i++) {
+    const at = page.getByRole('region', { name: `${i + 1}-savol, jami ${COUNT} ta` });
+    await expect(at).toBeVisible();
+    const text = await at.getByRole('heading', { level: 1 }).innerText();
+    seen.add(text);
+    // Birinchi savol ataylab xato
+    await at.getByRole('button', { name: i ? new RegExp(`Ma'no ${parseInt(text)}$`) : /Boshqa \d+a$/ }).click();
+    if (i === 2) {
+      // Sahifa yangilansa, o'sha savollar va javoblar qoladi, oyna qayta chiqmaydi
+      await page.reload();
+      await expect(at.getByRole('heading', { level: 1 })).toHaveText(text);
+    }
+    if (i < COUNT - 1) await page.keyboard.press('ArrowRight');
+  }
+  expect(seen.size).toBe(COUNT);
+  await page.getByRole('button', { name: 'Yakunlash' }).first().click();
+  await expect(page).toHaveURL(/\/result\//);
+  await expect(page.getByRole('img', { name: `Natija: ${COUNT} tadan ${COUNT - 1} ta to'g'ri` })).toBeVisible();
+  await noSideScroll(page);
+
+  // "Qaytadan" yana oynani ochadi, oxirgi tanlov joyida
+  await page.getByRole('link', { name: 'Qaytadan yechish' }).click();
+  await expect(page.getByRole('button', { name: String(COUNT), exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(`Hali tushmagani ${TOTAL - COUNT} ta.`)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("ikki test birga: kabinetda tanlash, butunidan qisqa imtihon", async ({ page }) => {
+  await signIn(page);
+  for (const name of ['Botanika', 'Zoologiya']) {
+    await page.goto('/');
+    const file = Array.from({ length: 14 }, (_, i) => [`${name}: ${i + 1}-tushuncha nima?`, `#Ma'no ${i + 1}`, `Boshqa ${i + 1}`].join('\n====\n')).join('\n++++\n');
+    await page.getByTestId('file').setInputFiles({ name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(file) });
+    await expect(page).toHaveURL(/\/review\//);
+  }
+  await page.goto('/library?tab=mine');
+  await page.getByRole('button', { name: 'Birga yechish' }).click();
+  await page.getByRole('checkbox', { name: 'Botanika' }).check();
+  await expect(page.getByRole('button', { name: 'Birga yechish' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Zoologiya' }).check();
+  await expect(page.getByRole('heading', { name: 'Tanlandi: 2 ta test, 28 savol' })).toBeVisible();
+  await noSideScroll(page);
+  await page.getByRole('button', { name: 'Birga yechish' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Botanika va yana 1 ta test' })).toBeVisible();
+  await page.getByRole('button', { name: '20', exact: true }).click();
+  await page.getByRole('button', { name: 'Imtihonni boshlash' }).click();
+  const card = page.getByRole('region', { name: '1-savol, jami 20 ta' });
+  await expect(card).toBeVisible();
+  const first = await card.getByRole('heading', { level: 1 }).innerText();
+  await page.reload();
+  await expect(card.getByRole('heading', { level: 1 })).toHaveText(first);
+  await page.getByRole('button', { name: 'Yakunlash' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yakunlash' }).click();
+  await expect(page.getByRole('img', { name: "Natija: 20 tadan 0 ta to'g'ri" })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Botanika va yana 1 ta test' })).toBeVisible();
+  await page.getByRole('button', { name: 'Xatolarni yechish' }).click();
+  await expect(page.getByText('Xatolar ustida ishlash')).toBeVisible();
+  await noSideScroll(page);
+});
+
 test("sessiya taqvimi: sana qo'shilsa, sarlavhada kunlar, taqvimda doira va ro'yxat chiqadi", async ({ page }) => {
   await signIn(page);
   await page.goto('/');

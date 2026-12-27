@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Flag, Info, LayoutGrid, Shuffle } from 'lucide-react';
+import { Flag, Info, LayoutGrid, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
@@ -39,6 +39,10 @@ interface QuizViewProps {
   onFinish: () => void;
   /** Rejim almashtirish va aralashtirish. Xatolar mashqida yo'q */
   onStart?: (options: { mode: 'study' | 'exam'; shuffle?: boolean }) => void;
+  /** Boshlash oynasiga qaytish. Kichik testda va xonada yo'q */
+  onSetup?: () => void;
+  /** Savollar soni tanlangan: aralashtirish o'rniga yangilari olinadi */
+  redraw?: boolean;
 }
 
 /** Mini App'da test yechish (docs/design, 05). "Keyingi savol" va "Belgilash" Telegram'ning pastki tugmalarida. */
@@ -113,7 +117,8 @@ export default function QuizView(p: QuizViewProps) {
           {p.onStart && mode !== 'retry_wrong' && (
             <div className="mt-3 flex flex-wrap items-center gap-x-5 border-t border-line pt-1.5">
               <button type="button" onClick={() => { setMap(false); p.onStart!({ mode: study ? 'exam' : 'study' }); }} className="min-h-11 font-bold text-link">{study ? "Imtihon rejimiga o'tish" : "O'rganish rejimiga o'tish"}</button>
-              <button type="button" onClick={() => { setMap(false); p.onStart!({ mode, shuffle: true }); }} className="flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />Savollarni aralashtirish</button>
+              <button type="button" onClick={() => { setMap(false); p.onStart!({ mode, shuffle: true }); }} className="flex min-h-11 items-center gap-2 font-bold text-link"><Shuffle className="size-4.5" aria-hidden="true" />{p.redraw ? 'Savollarni yangilash' : 'Savollarni aralashtirish'}</button>
+              {p.onSetup && <button type="button" onClick={() => { setMap(false); p.onSetup!(); }} className="flex min-h-11 items-center gap-2 font-bold text-link"><SlidersHorizontal className="size-4.5" aria-hidden="true" />Boshqa sozlama</button>}
             </div>
           )}
         </Dialog>

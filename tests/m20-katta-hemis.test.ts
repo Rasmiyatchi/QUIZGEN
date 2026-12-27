@@ -150,12 +150,13 @@ describe("Bitta testga sig'magan savollar", () => {
     assert.deepEqual(r.parts!.map((p) => [p.label, p.review_count || 0, p.time_limit_minutes]), [['1–50', 0, autoMinutes(50)], ['51–70', 1, autoMinutes(20)]]);
   });
 
-  test("testlar soni limiti yetmasa, sig'gani saqlanadi va nechta savol qolgani aytiladi", () => {
-    publish(qs(1)); publish(qs(1));
+  // v6/F1.4: limit test emas, fayl bo'yicha (DEC-034). Oldin 4 ta testga ruxsat 130 savolli faylning 30 tasini tashlab yuborardi
+  test("testlar soni limiti fayl bo'yicha: oxirgi joyga ham butun fayl sig'adi, keyingisi saqlanmaydi", () => {
+    publish(qs(1)); publish(qs(1)); publish(qs(1));
     const r = publish(qs(130));
-    assert.deepEqual(sizes(r), [50, 50]);
-    assert.equal(r.truncated, true);
-    assert.match(r.notice!, /30 ta savol saqlanmadi: testlar soni limiti to'ldi/);
+    assert.deepEqual(sizes(r), [50, 50, 30]);
+    assert.equal(r.truncated, false);
+    assert.doesNotMatch(r.notice!, /saqlanmadi/);
     assert.equal(publish(qs(5)).quizLimit, true);
   });
 

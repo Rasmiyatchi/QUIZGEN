@@ -25,12 +25,13 @@ import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
 import { PRICING_PLANS } from '../lib/plan-defaults.ts';
 import { countReasons, mediaLines, mergeDraft, PDF_IMAGES_NOTE } from '../../shared/draft.ts';
+import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
@@ -205,22 +206,26 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if (ctx.message?.migrate_to_chat_id) return refreshRooms(token, moveRooms(ctx.chat.id, ctx.message.migrate_to_chat_id));
     const command = /^\/([a-z]+)(?:@(\w+))?(?:\s+(\S+))?/i.exec(ctx.message?.text || '');
     if (!command || (command[2] && command[2].toLowerCase() !== botUsername().toLowerCase())) return;
-    const invited = command[1].toLowerCase() === 'start' && /^quiz_([\w-]+)$/.exec(command[3] || '');
-    if (invited) return openRoomHere(ctx, invited[1]);
+    const invited = command[1].toLowerCase() === 'start' && parseRoomParam(command[3] || '');
+    if (invited) return openRoomHere(ctx, invited.quizId, invited);
     if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(command[1].toLowerCase())) await say(ctx, groupScreen(botUsername()));
   });
 
   /**
-   * "Guruh xonasi ochish" tugmasi guruhni tanlatib, shu yerga /start@bot quiz_<id> yuboradi. Xona shu guruhga bitta:
+   * "Guruh xonasi ochish" tugmasi guruhni tanlatib, shu yerga /start@bot quiz_<id>[__<savol>_<daqiqa>] yuboradi. Xona shu guruhga bitta:
    * qayta ochilsa, reyting saqlanadi, xabar esa pastga yangidan tushadi va eskisi o'chadi.
    */
-  async function openRoomHere(ctx: Context, quizId: string) {
+  async function openRoomHere(ctx: Context, quizId: string, { count, minutes }: RoomSetup) {
     const quiz = getQuizCard(quizId);
     // Guruhning yashirin admini GroupAnonymousBot nomidan yozadi: unda foydalanuvchi yozuvi yo'q
     const uid = ctx.from && !ctx.from.is_bot ? uidOf(ctx) : null;
     if (!quiz || quiz.visibility === 'private' || !quiz.total_questions || !canViewQuiz(quiz, { uid: uid ?? '' })) return void (await say(ctx, { text: ROOM_CLOSED }));
-    const room = openRoom(quiz.id, ctx.chat!.id, uid);
+    const wanted = { count: count && count < quiz.total_questions ? count : undefined, minutes };
+    const room = openRoom(quiz.id, ctx.chat!.id, uid, wanted);
     try {
+      if (room.count !== (wanted.count ?? null) || room.minutes !== (wanted.minutes ?? null)) {
+        await say(ctx, { text: "Bu testning xonasi shu guruhda oldin ochilgan va unga odam kirgan. Reyting buzilmasligi uchun sozlamasi o'zgarmadi." });
+      }
       setRoomMessage(room.id, await say(ctx, buildRoom(room, { appUrl, botUsername: botUsername() })!));
       if (room.message_id) ctx.api.deleteMessage(ctx.chat!.id, room.message_id).catch(() => {});
     } catch (e) {
@@ -402,10 +407,10 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   }
   /** Testni saqlaydi. "Test tayyor" yoki saqlanmagani sababi. */
   function publish(ctx: Context, { time, ...quiz }: NewQuiz): { saved: boolean; screen: Screen } {
-    const res = QuizCreationService.publish({ userId: uidOf(ctx), timeLimitMinutes: time, ...quiz });
+    const res = QuizCreationService.publish({ userId: uidOf(ctx), timeLimitMinutes: time, temporary: true, ...quiz });
     if (!res.success || !res.quiz) return { saved: false, screen: { text: escapeHtml(res.message || 'Test saqlanmadi.'), ...(res.quizLimit ? { reply_markup: plansButton() } : {}) } };
     const parts = res.parts || [];
-    return { saved: true, screen: parts.length > 1 ? partsScreen(parts, quiz.title || 'Test', res.notice || '') : readyScreen(res.quiz, viewOf(ctx), res.notice) };
+    return { saved: true, screen: parts.length > 1 ? partsScreen(parts, quiz.title || 'Test', res.notice || '', viewOf(ctx)) : readyScreen(res.quiz, viewOf(ctx), res.notice) };
   }
 
   // ====================== USTA (/create) ======================
@@ -545,7 +550,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   // ====================== TEST KARTASI ======================
   const card = (ctx: Context, quiz: QuizRecord, note?: string) => quizScreen(quiz, viewOf(ctx), { note, back: ctx.chat?.type === 'private' ? 'b:mine' : undefined });
 
-  bot.callbackQuery(/^q:(chat|share|pub|hide):/, async (ctx) => {
+  bot.callbackQuery(/^q:(chat|share|room|pub|hide):/, async (ctx) => {
     const uid = uidOf(ctx);
     const [, kind, id] = ctx.callbackQuery.data.split(':');
     const quiz = getQuiz(id);
@@ -558,6 +563,11 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if (kind === 'share') {
       await ack(ctx);
       return void (await show(ctx, shareScreen(quiz, viewOf(ctx))));
+    }
+    if (kind === 'room') {
+      await ack(ctx);
+      const closed = quiz.visibility === 'private' || !quiz.total_questions;
+      return void (await show(ctx, closed ? { text: ROOM_CLOSED } : roomSetupScreen(quiz, viewOf(ctx))));
     }
     if (!canEditQuiz(quiz, { uid })) return void (await ack(ctx, "Buni faqat test egasi o'zgartira oladi."));
     if (kind === 'pub' && !quiz.total_questions) return void (await ack(ctx, 'Avval kamida bitta savolning javobini belgilang.'));

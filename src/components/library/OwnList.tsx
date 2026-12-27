@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BookOpen, Copy, FolderPlus, Layers, Pencil, Send, Trash2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { BookOpen, Copy, Files, FolderPlus, Layers, ListChecks, Pencil, Send, Trash2 } from 'lucide-react';
 import { ApiError, useApi } from '../../lib/api';
 import { FOLDER_COLORS } from '../../lib/folder-colors';
 import { cn } from '../../lib/utils';
+import { useBackButton, useMainButton } from '../../tma/hooks';
 import PageLoading from '../PageLoading';
 import { useToast } from '../Toast';
 import { Button } from '../ui/Button';
@@ -13,6 +14,8 @@ import { field } from '../ui/field';
 import { IndexCard } from '../ui/IndexCard';
 import { Menu } from '../ui/Menu';
 import { about, cardGrid, plain, quizUrl, ShareDialog, useFork, type LibraryQuiz } from './shared';
+import { MAX_TOGETHER } from '../../../shared/exam';
+import { temporaryShort } from '../../../shared/temporary';
 
 interface Folder { id: string; name: string; color?: string }
 const WHO: Record<string, string> = { public: 'kutubxonada', unlisted: 'faqat havola bilan ochiladi', private: "faqat siz ko'rasiz" };
@@ -30,6 +33,9 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
   const [remove, setRemove] = useState<LibraryQuiz | null>(null);
   const [dialog, setDialog] = useState<'new-folder' | 'drop-folder' | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Birga yechish uchun tanlanayotgan testlar, tanlangan tartibda. null: oddiy ro'yxat */
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     setError(null);
@@ -55,8 +61,15 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
     patch(quiz.id, { visibility });
     toast.success(visibility === 'public' ? "Test kutubxonaga qo'shildi." : 'Test kutubxonadan olindi, havolasi ishlaydi.');
   };
-  const erase = async (quiz: LibraryQuiz) => {
-    if (await run('DELETE', `/api/quizzes/${quiz.id}`)) { drop(quiz.id); setRemove(null); toast.success("Test o'chirildi."); }
+  const erase = async (quiz: LibraryQuiz, file = false) => {
+    const d = await run('DELETE', `/api/quizzes/${quiz.id}${file ? '?file=1' : ''}`);
+    if (!d) return;
+    setRemove(null);
+    const gone = new Set<string>(d.removed || [quiz.id]);
+    setList((l) => l && l.filter((x) => !gone.has(x.id)));
+    toast.success([file ? "Fayl o'chirildi." : "Test o'chirildi.", d.kept?.length && `Joy bo'shadi, saqlab qolindi: ${d.kept.join(', ')}.`].filter(Boolean).join(' '));
+    // Saqlanib qolgan testda "vaqtincha" belgisi yo'qoladi
+    if (d.kept?.length) load();
   };
   const unsave = async (quiz: LibraryQuiz) => {
     if (await run('DELETE', `/api/library/saved/${quiz.id}`)) { drop(quiz.id); toast.info('Saqlanganlardan olindi.'); }
@@ -72,6 +85,10 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
     setDialog(null);
   };
 
+  const together = () => navigate(`/quiz/${picked![0]}?with=${picked!.slice(1).join(',')}`);
+  const native = useMainButton(picked ? { text: 'Birga yechish', disabled: picked.length < 2, onClick: together } : null);
+  useBackButton(picked && (() => setPicked(null)));
+
   if (error) return <EmptyState title={error.offline ? "Internet uzildi. Ro'yxat yuklanmadi." : error.message} action={<Button variant="outline" onClick={load}>Qayta urinish</Button>} />;
   if (!list) return <PageLoading />;
   if (!list.length) {
@@ -81,6 +98,7 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
   }
 
   const shown = list.filter((x) => (!folder || x.folder_id === folder) && plain(`${x.title} ${x.category || x.subject || ''}`).includes(plain(q.trim())));
+  const parts = (quiz: LibraryQuiz) => (quiz.bundle_id ? list.filter((x) => x.bundle_id === quiz.bundle_id).length : 1);
   const chip = (on: boolean) => cn('flex min-h-11 items-center gap-2 rounded-xl border-[1.5px] px-4 font-bold', on ? 'border-block bg-block text-on-block' : 'border-line bg-paper hover:border-ink');
 
   const card = (quiz: LibraryQuiz) => {
@@ -93,6 +111,7 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
         aside={`${quiz.total_questions || 0} savol`}
         note={<>
           <p>{mine ? `${quiz.ticket_no ? `${String(quiz.ticket_no).padStart(2, '0')}-chipta, ` : ''}${WHO[quiz.visibility] || WHO.private}` : about(quiz)}</p>
+          {mine && quiz.expires_at && <p className="mt-1 font-semibold text-ink">{temporaryShort(quiz.expires_at)}</p>}
           {mine && Boolean(quiz.review_count) && solvable && <Link to={`/review/${quiz.id}`} className="flex min-h-11 items-center font-semibold text-ink underline underline-offset-3">{quiz.review_count} ta savolni tekshiring</Link>}
           {!mine && folders.length > 0 && (
             <label className="mt-2 flex items-center gap-2.5">Papka
@@ -103,12 +122,22 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
             </label>
           )}
         </>}
-        actions={<>
+        actions={picked ? (
+          <label className={cn('flex min-h-11.5 flex-auto items-center gap-3 rounded-xl border-[1.5px] px-4 font-bold', picked.includes(quiz.id) ? 'border-pen bg-pen-soft' : 'border-line', solvable ? 'cursor-pointer' : 'text-ink-3')}>
+            <input
+              type="checkbox" className="size-5 accent-pen" checked={picked.includes(quiz.id)} aria-label={quiz.title}
+              disabled={!solvable || (picked.length >= MAX_TOGETHER && !picked.includes(quiz.id))}
+              onChange={(e) => setPicked((l) => l && (e.target.checked ? [...l, quiz.id] : l.filter((x) => x !== quiz.id)))}
+            />
+            {!solvable ? "Tayyor savoli yo'q" : picked.includes(quiz.id) ? 'Tanlandi' : 'Tanlash'}
+          </label>
+        ) : <>
           <Button to={solvable ? `/quiz/${quiz.id}` : `/review/${quiz.id}`} size="sm" className="min-h-11.5 flex-auto rounded-xl">{solvable ? 'Yechish' : 'Javoblarni belgilash'}</Button>
           <Menu
             label={`${quiz.title}: yana`}
             items={[
               mine && { label: 'Tahrirlash', icon: Pencil, to: `/editor/${quiz.id}` },
+              mine && solvable && parts(quiz) > 1 && { label: 'Butun faylni yechish', icon: Files, to: `/quiz/${quiz.id}?with=file` },
               solvable && { label: 'Kartochkalar', icon: Layers, to: `/flashcards/${quiz.id}` },
               solvable && quiz.visibility !== 'private' && { label: 'Ulashish', icon: Send, onSelect: () => setShare(quiz) },
               mine && solvable && { label: quiz.visibility === 'public' ? 'Kutubxonadan olish' : "Kutubxonaga qo'shish", icon: BookOpen, onSelect: () => publish(quiz) },
@@ -135,7 +164,19 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
           {folder && <button type="button" onClick={() => setDialog('drop-folder')} className="flex min-h-11 items-center gap-2 px-2 font-bold text-red"><Trash2 className="size-5" aria-hidden="true" />Papkani o'chirish</button>}
         </div>
       )}
-      <h2 aria-live="polite" className="mb-4.5 text-[22px] font-extrabold tracking-[-0.01em]">{q.trim() || folder ? 'Topildi' : 'Jami'}: {shown.length} ta test</h2>
+      <div className={cn('mb-4.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5', picked && 'sticky top-[calc(var(--nav-h)+var(--safe-top)+8px)] z-20 rounded-card border border-line bg-paper px-5 py-3 tma:top-2')}>
+        <h2 aria-live="polite" className="text-[22px] font-extrabold tracking-[-0.01em]">
+          {picked ? `Tanlandi: ${picked.length} ta test, ${list.reduce((s, x) => s + (picked.includes(x.id) ? x.total_questions || 0 : 0), 0)} savol` : `${q.trim() || folder ? 'Topildi' : 'Jami'}: ${shown.length} ta test`}
+        </h2>
+        {picked ? (
+          <div className="flex flex-wrap gap-2.5">
+            <Button variant="outline" size="sm" onClick={() => setPicked(null)}>Bekor qilish</Button>
+            {!native && <Button size="sm" disabled={picked.length < 2} onClick={together}>Birga yechish</Button>}
+          </div>
+        ) : tab === 'mine' && list.filter((x) => x.total_questions).length > 1 && (
+          <button type="button" onClick={() => setPicked([])} className="flex min-h-11 items-center gap-2 font-bold text-link"><ListChecks className="size-5" aria-hidden="true" />Birga yechish</button>
+        )}
+      </div>
       {shown.length ? <div className={cardGrid}>{shown.map(card)}</div> : <EmptyState title={folder && !q.trim() ? "Bu papka bo'sh." : 'Bunday test topilmadi.'}>{folder && !q.trim() ? "Kartochkadagi «Papka» ro'yxatidan shu papkani tanlang." : "Boshqa so'z bilan qidirib ko'ring."}</EmptyState>}
 
       {share && <ShareDialog quiz={share} onClose={() => setShare(null)} />}
@@ -143,9 +184,14 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
         <Dialog
           title="Test o'chirilsinmi?"
           onClose={() => setRemove(null)}
-          actions={<><Button variant="outline" size="sm" onClick={() => setRemove(null)}>Bekor qilish</Button><Button size="sm" loading={busy} className="bg-red-solid hover:bg-red-solid/90" onClick={() => erase(remove)}>O'chirish</Button></>}
+          actions={<>
+            <Button variant="outline" size="sm" onClick={() => setRemove(null)}>Bekor qilish</Button>
+            {parts(remove) > 1 && <Button variant="outline" size="sm" loading={busy} className="border-red-line text-red" onClick={() => erase(remove, true)}>Butun faylni o'chirish</Button>}
+            <Button size="sm" loading={busy} className="bg-red-solid hover:bg-red-solid/90" onClick={() => erase(remove)}>{parts(remove) > 1 ? "Shu qismni o'chirish" : "O'chirish"}</Button>
+          </>}
         >
           «{remove.title}» ro'yxatdan va kutubxonadan yo'qoladi, havolasi ochilmaydi. Yechilgan natijalar tarixda qoladi.
+          {parts(remove) > 1 && ` Bu fayl ${parts(remove)} qismdan iborat. Limitda u bitta hisoblanadi, joy hamma qismi o'chganda bo'shaydi.`}
         </Dialog>
       )}
       {dialog === 'drop-folder' && (

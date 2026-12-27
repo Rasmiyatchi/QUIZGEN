@@ -15,6 +15,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
 import { TicketStub } from '../components/ui/TicketStub';
 import { percentText } from '../../shared/percent';
+import { temporaryShort } from '../../shared/temporary';
 
 /** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
 const SHOWN = 8;
@@ -148,6 +149,7 @@ function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
                   <th scope="row" className={cn(td, 'font-normal')}>
                     <span className="line-clamp-2 py-1.5 text-[17px] leading-snug font-bold break-words">{r.title}</span>
                     {r.reviewCount > 0 && r.total > 0 && <Link to={`/review/${r.id}`} className="flex min-h-11 items-center text-ink-2 underline underline-offset-3">{r.reviewCount} ta savol tekshirishingizni kutyapti</Link>}
+                    {r.expiresAt && <span className="block pb-1.5 text-ink-2">{temporaryShort(r.expiresAt)}</span>}
                     <span className="flex flex-wrap items-center gap-x-4 sm:hidden"><span className="text-ink-3">{r.total} savol</span>{link('inline-flex')}</span>
                   </th>
                   <td className={cn(td, 'text-right font-mono max-sm:hidden')}>{r.total}</td>
