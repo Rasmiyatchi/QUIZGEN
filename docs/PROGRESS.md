@@ -45,10 +45,9 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | Bosqich | Mazmun | Branch | Holat |
 |---|---|---|---|
 | **F0** Jimgina yo'qoladigan narsalar | daraja, indeks va formula matnga o'tadi, rasm va o'qilmagan formula egasiga ko'rsatiladi, matnli ramka savolni buzmaydi, `www`, AI kuni Toshkent bo'yicha, muddatsiz promokod, yo'q odamni bloklash, `<1` foiz, `check-ai`, PDF oqimi serverni yiqitmaydi (DEC-033) | `v6/f0-parser` | ✅ 566/566 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy AI kaliti va haqiqiy `www` sertifikati bilan sinov serverda, egasida |
+| **F1** Haqiqiy imtihondek | boshlash oynasi: savol soni, vaqt, oraliq, hali tushmaganlari va xato qilinganlari; butun fayldan yoki tanlangan testlardan bitta imtihon; xona sozlamasi; reytingga faqat to'liq imtihon; limit fayl bo'yicha, joy bo'lmasa test 24 soat turadi (DEC-034) | `v6/f1-imtihon` | ✅ 594/594 test, Playwright 33/33. Landing JS 107,7 KB. Bepul limitni 20 dan 3 ga egasi panelda tushiradi. Haqiqiy guruhda sinov egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
-* Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
-* `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
 * Muharrirdagi eksport faylni brauzer yuklab olishi bilan beradi, Telegram ichidagi oynada bu ishlamasligi mumkin. `downloadFile` (8.0+) uchun faylning vaqtinchalik ochiq havolasi kerak bo'ladi (F6 matnida yo'q, qilinmadi).
 * Mini App'da kulrang yozuvlar Telegram mavzusining o'z rangida (dizayn tokenlari shunday). iOS yorug' mavzusida ularning kontrasti 3,3:1, saytdagi 4,5:1 dan past.
