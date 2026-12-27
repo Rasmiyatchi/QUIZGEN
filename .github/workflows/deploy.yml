@@ -1,8 +1,10 @@
-# Qo'lda ishga tushiriladi: GitHub -> Actions -> "Serverga chiqarish" -> Run workflow (main).
+# main ga har push'da o'zi ishlaydi. Qo'lda: GitHub -> Actions -> "Serverga chiqarish" -> Run workflow (main).
 # Kerakli sirlar va qadamlar: docs/RUNBOOK.md
 name: Serverga chiqarish
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
