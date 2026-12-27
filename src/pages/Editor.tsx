@@ -161,8 +161,8 @@ export default function Editor() {
         <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em]">Testni tahrirlash</h1>
         {openCount > 0 && (
           <p className="mt-5 flex flex-wrap items-center gap-x-4 rounded-card bg-marker-soft px-5 py-2.5">
-            <span>{openCount} ta savolning javobi belgilanmagan, ular bu ro'yxatda ko'rinmaydi.</span>
-            <Link to={`/review/${quizId}`} className="flex min-h-11 items-center font-bold text-link underline">Javobini belgilash</Link>
+            <span>{openCount} ta savol tekshirilmagan, ular bu ro'yxatda ko'rinmaydi.</span>
+            <Link to={`/review/${quizId}`} className="flex min-h-11 items-center font-bold text-link underline">Tekshirish</Link>
           </p>
         )}
         <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">

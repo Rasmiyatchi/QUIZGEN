@@ -12,6 +12,7 @@ import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { miniAppButton } from '../bot/buttons.ts';
 import { savePreparedMessage } from '../services/telegram-bot.ts';
+import { percentText } from '../../shared/percent.ts';
 
 const schema = z.object({ kind: z.enum(['quiz', 'attempt']), id: z.string().min(1).max(100) });
 
@@ -36,7 +37,7 @@ export function createShareRouter({ botToken, appUrl = env.APP_URL }: { botToken
     if (!botToken || !/^\d+$/.test(uid)) return res.status(503).json({ error: 'Bot sozlanmagan.', code: 'BOT_OFF' });
 
     const title = `<b>${escapeHtml(quiz.title)}</b>`;
-    const text = attempt ? `${title}\n${attempt.total} tadan ${attempt.score} ta to'g'ri, ${attempt.percentage} foiz.` : `${title}\n${quiz.total_questions} ta savol.`;
+    const text = attempt ? `${title}\n${attempt.total} tadan ${attempt.score} ta to'g'ri, ${escapeHtml(percentText(attempt.percentage, attempt.score))} foiz.` : `${title}\n${quiz.total_questions} ta savol.`;
     const button = miniAppButton(open ? `/q/${quiz.slug || quiz.id}` : '/', 'inline', { text: open ? 'Testni yechish' : "QUIZGEN'ni ochish", appUrl });
     const messageId = await savePreparedMessage(botToken, uid, {
       type: 'article',

@@ -5,17 +5,18 @@
  *  - qalin / rangli (to'yingan rang) / belgilangan (highlight) / tagiga chizilgan variant  → to'g'ri javob (`*A) …`)
  *  - Word avtoraqamlashi (1. 2. 3. savollar, a) b) c) variantlar) — numbering.xml bo'yicha matnga aylantiriladi
  *  - jadval: [№ | Savol | A | B | C | D | Javob], yoki bitta katakda savol+variantlar
+ *  - daraja va indeks: 10⁵, H₂O (marks.ts); formula: bir qatorli matn (omml.ts), aylantirib bo'lmasa [formula]
+ *  - rasm va chizilgan shakl o'rnida [rasm] qoladi; matnli ramkaning matni o'zi turgan abzatsdan keyin keladi
  * Qoida: agar savolning BARCHA variantlari bir xil ta'kidlangan bo'lsa (masalan hammasi qalin) — bu belgi emas, e'tiborga olinmaydi.
  */
 import JSZip from 'jszip';
+import { FORMULA_MARK, IMAGE_MARK, imageLast, joinPieces, withoutMarks, type Piece } from './marks.ts';
+import { decodeXml, mathText } from './omml.ts';
 
 interface Para {
   text: string;
   emph: boolean;
 }
-
-const decode = (s: string) =>
-  s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 function isOn(tag: string | undefined): boolean {
   if (tag === undefined) return false;
@@ -75,24 +76,100 @@ function counterText(fmt: string, n: number): { text: string; kind: 'letter' | '
   return null;
 }
 
+// ---------------- rasm, shakl, matnli ramka ----------------
+const OBJECT_TAG = /<(\/?)(?:mc:AlternateContent|w:drawing|w:pict|w:object)(?:\s[^>]*)?>/g;
+const HAS_OBJECT = /<w:(?:drawing|pict|object)[\s>]/;
+
+/** Rasm o'rniga <q:rasm/>, MathType formulasi o'rniga <q:formula/>. Matnli ramkaning abzatslari `boxes` ga ko'chadi. */
+function objectMark(block: string, boxes: string[]): string {
+  if (!HAS_OBJECT.test(block)) return block;
+  // Word shaklni ikki marta yozadi: yangi ko'rinishda va eski dasturlar uchun (Fallback)
+  const fresh = block.split('<mc:Fallback')[0];
+  const own = HAS_OBJECT.test(fresh) ? fresh : block;
+  const box = /<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g;
+  const written = [...own.matchAll(box)].map((m) => m[1]).join('');
+  if (/<w:t[\s>]/.test(written)) {
+    boxes.push(markObjects(written));
+    const picture = /<pic:pic[\s>]|<v:imagedata[\s>]/.test(own.replace(box, ''));
+    return `${picture ? '<q:rasm/>' : ''}<q:box n="${boxes.length - 1}"/>`;
+  }
+  if (/\so:hr="t"/.test(own)) return ''; // ajratuvchi chiziq
+  return /ProgID="(?:Equation|MathType)/i.test(own) ? '<q:formula/>' : '<q:rasm/>';
+}
+
+function markObjects(xml: string): string {
+  if (!HAS_OBJECT.test(xml)) return xml;
+  const boxes: string[] = [];
+  let out = '';
+  let from = 0;
+  let start = 0;
+  let depth = 0;
+  for (const m of xml.matchAll(OBJECT_TAG)) {
+    if (m[0].endsWith('/>')) continue;
+    if (!m[1]) { if (depth++ === 0) start = m.index; continue; }
+    if (depth === 0 || --depth > 0) continue;
+    const end = m.index + m[0].length;
+    out += xml.slice(from, start) + objectMark(xml.slice(start, end), boxes);
+    from = end;
+  }
+  out += xml.slice(from);
+  // Ramka savol abzatsining ichida yoziladi. O'z joyida qolsa abzatsni bo'lib yuborardi va savol matni yo'qolardi
+  return boxes.length
+    ? out.replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, (para) => para + [...para.matchAll(/<q:box n="(\d+)"\/>/g)].map((m) => boxes[Number(m[1])]).join(''))
+    : out;
+}
+
 // ---------------- paragraflar ----------------
+/** "Symbol" shrifti: harflar F020–F0FE kodlarida, matnda ko'rinmaydi. 0x20 dan boshlab, bo'sh joy: belgisi yo'q */
+const SYMBOL = [...(
+  " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼" + ' '.repeat(33) +
+  " ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…|—↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑"
+)];
+const symbol = (code: number) => SYMBOL[(code & 0xff) - 0x20]?.trim() || '';
+
+const RUN = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>/g;
+const RUN_PART = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>|<w:sym\s([^>]*)>|<(w:tab|w:br|w:noBreakHyphen|q:rasm|q:formula)\s*\/>|<w:instrText(?:\s[^>]*)?>\s*EQ\s/g;
+const MARK: Record<string, string> = { 'w:tab': ' ', 'w:br': ' ', 'w:noBreakHyphen': '-', 'q:rasm': ` ${IMAGE_MARK} `, 'q:formula': ` ${FORMULA_MARK} ` };
+const RUN_PROPS = /<w:rPr>([\s\S]*?)<\/w:rPr>/;
+
 function paragraphOf(pXml: string, numbering: NumFmt, counters: Map<string, number[]>): Para {
-  let text = '';
+  const pieces: Piece[] = [];
   let emphChars = 0;
   let allChars = 0;
-  for (const r of pXml.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
-    const rPr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r[1])?.[1] || '';
-    const emph = runEmph(rPr);
-    let rt = '';
-    for (const t of r[1].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\s*\/>|<w:br\s*\/>/g)) {
-      rt += t[1] !== undefined ? decode(t[1]) : ' ';
+  const count = (text: string, rPr: string) => {
+    const n = text.replace(/\s/g, '').length;
+    allChars += n;
+    if (runEmph(rPr)) emphChars += n;
+  };
+  const addMath = (inner: string) => {
+    for (const r of inner.matchAll(/<m:r(?:\s[^>]*)?>([\s\S]*?)<\/m:r>/g)) {
+      count([...r[1].matchAll(/<m:t(?:\s[^>]*)?>([\s\S]*?)<\/m:t>/g)].map((t) => t[1]).join(''), RUN_PROPS.exec(r[1])?.[1] || '');
     }
-    const nonSpace = rt.replace(/\s/g, '').length;
-    allChars += nonSpace;
-    if (emph) emphChars += nonSpace;
-    text += rt;
+    pieces.push({ text: mathText(inner), align: '' });
+  };
+  let afterMath = false;
+  for (const r of pXml.matchAll(RUN)) {
+    if (r[2] !== undefined) {
+      if (afterMath) pieces.push({ text: ' ', align: '' }); // yonma-yon ikki formula qo'shilib ketmasin
+      addMath(r[2]);
+      afterMath = true;
+      continue;
+    }
+    afterMath = false;
+    const rPr = RUN_PROPS.exec(r[1])?.[1] || '';
+    const position = /<w:vertAlign\s[^>]*w:val="(super|sub)script"/.exec(rPr)?.[1];
+    const align = position === 'super' ? 'sup' : position === 'sub' ? 'sub' : '';
+    const greek = /<w:rFonts\s[^>]*"Symbol"/.test(rPr);
+    for (const [, text, math, sym, mark] of r[1].matchAll(RUN_PART)) {
+      if (math !== undefined) { addMath(math); continue; }
+      if (text === undefined && sym === undefined) { pieces.push({ text: mark ? MARK[mark] : MARK['q:formula'], align: '' }); continue; }
+      const out = text === undefined ? (/w:font="Symbol"/.test(sym) ? symbol(parseInt(/w:char="([0-9a-f]+)"/i.exec(sym)?.[1] || '0', 16)) : '')
+        : greek ? decodeXml(text).replace(/[\uf020-\uf0fe]/g, (c) => symbol(c.charCodeAt(0)) || c) : decodeXml(text);
+      count(out, rPr);
+      pieces.push({ text: out, align });
+    }
   }
-  text = text.replace(/\s+/g, ' ').trim();
+  let text = imageLast(joinPieces(pieces).replace(/\s+/g, ' ').trim()).replace(/(\[(?:rasm|formula)\])(?: \1)+/g, '$1');
 
   // Avtoraqamlash
   const numPr = /<w:numPr>([\s\S]*?)<\/w:numPr>/.exec(pXml)?.[1];
@@ -142,8 +219,20 @@ function rowToText(cells: Para[][], out: string[], rowNo: number) {
   if (flat.length >= 3 && /\b(savol|вопрос|question)\b/.test(joined) && /\b(javob|ответ|answer|variant|вариант)\b/.test(joined) && !flat.some((c) => OPT.test(c.text))) return; // sarlavha
 
   // bitta katak: savol+variantlar paragraflar sifatida
-  if (flat.filter((c) => c.text).length <= 1) {
+  const filled = flat.filter((c) => c.text);
+  const written = filled.filter((c) => withoutMarks(c.text).trim());
+  const pictures = filled.length - written.length;
+  if (filled.length <= 1 || !written.length) {
     flushParas(cells.flat(), out);
+    out.push('');
+    return;
+  }
+  // yonidagi katakda faqat rasm: u shu qatordagi savolga tegishli
+  if (written.length === 1 && pictures && (pictures === 1 || cells.flat().some((p) => OPT.test(p.text)))) {
+    const own = cells[flat.indexOf(written[0])];
+    const first = own.findIndex((p) => p.text);
+    const marks = filled.filter((c) => c !== written[0]).map((c) => c.text);
+    flushParas(own.map((p, i) => (i === first ? { ...p, text: [p.text, ...new Set(marks)].join(' ') } : p)), out);
     out.push('');
     return;
   }
@@ -176,7 +265,7 @@ export async function extractDocxText(buffer: Buffer): Promise<DocxExtraction> {
   const zip = await JSZip.loadAsync(buffer);
   const docFile = zip.file('word/document.xml');
   if (!docFile) throw new Error("Bu haqiqiy .docx fayl emas (word/document.xml yo'q)");
-  const xml = await docFile.async('string');
+  const xml = markObjects(await docFile.async('string'));
   const numbering = parseNumbering(zip.file('word/numbering.xml') ? await zip.file('word/numbering.xml')!.async('string') : null);
   const counters = new Map<string, number[]>();
 
@@ -212,4 +301,16 @@ export async function extractDocxText(buffer: Buffer): Promise<DocxExtraction> {
   const text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   emphasisUsed = /^\*[A-FА-Е]\)/m.test(text);
   return { text, tables, emphasisUsed };
+}
+
+/** mammoth formulani tashlab yuboradi: zaxira yo'lidan oldin formulalar oddiy matnga aylantiriladi. */
+export async function inlineMath(buffer: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(buffer);
+  const xml = await zip.file('word/document.xml')?.async('string');
+  if (!xml?.includes('<m:oMath')) return buffer;
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  zip.file('word/document.xml', xml
+    .replace(/<m:oMathParaPr>[\s\S]*?<\/m:oMathParaPr>|<\/?m:oMathPara(?:\s[^>]*)?>/g, '')
+    .replace(/<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>/g, (_, inner) => `<w:r><w:t xml:space="preserve">${esc(mathText(inner))}</w:t></w:r>`));
+  return zip.generateAsync({ type: 'nodebuffer' });
 }

@@ -24,7 +24,7 @@ import { moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
 import { PRICING_PLANS } from '../lib/plan-defaults.ts';
-import { mergeDraft } from '../../shared/draft.ts';
+import { countReasons, mediaLines, mergeDraft, PDF_IMAGES_NOTE } from '../../shared/draft.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
@@ -378,7 +378,10 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       const questions = mergeDraft(d.questions, d.review);
       track('file_upload', uidOf(ctx), { from: 'bot', questions: questions.length, unclear: d.review.length });
       await update({ text: `${label}\n${questions.length} ta savol topildi, javoblarni tekshiryapman…` });
-      await update(publish(ctx, { title: fileName.replace(/\.[^/.]+$/, ''), questions, sourceType: 'hemis', time: 'auto' }).screen);
+      const done = publish(ctx, { title: fileName.replace(/\.[^/.]+$/, ''), questions, sourceType: 'hemis', time: 'auto' });
+      // Rasm va formula soni kartaning o'zida yozilgan. PDF'da esa qaysi savolda ekani noma'lum
+      const pdf = done.saved && d.notice?.includes(PDF_IMAGES_NOTE);
+      await update(pdf ? { ...done.screen, text: `${done.screen.text}\n${escapeHtml(PDF_IMAGES_NOTE)}` } : done.screen);
     } catch (e: any) {
       // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
       const known = e instanceof FileParseError;
@@ -412,10 +415,12 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   function draftScreen(uid: string, questions: DraftQuestion[], sourceType: NewQuiz['sourceType'], notes: string[] = []): Screen {
     setSession(uid, 'name', { questions, sourceType });
     const max = getEffectiveEntitlements(uid).entitlements.max_questions;
-    const unclear = questions.filter((q) => q.needsReview).length;
+    const reasons = countReasons(questions);
+    const unclear = reasons.answer;
     const lines = [
-      `<b>${questions.length - unclear} ta savol tayyor</b>`,
+      `<b>${questions.filter((q) => !q.needsReview).length} ta savol tayyor</b>`,
       ...(unclear ? [`${unclear} ta savolda to'g'ri javob belgilanmagan. Test saqlangach, o'zingiz belgilaysiz.`] : []),
+      ...mediaLines(reasons),
       ...notes.map(escapeHtml),
       ...(questions.length > max ? [`Tarifingizda bitta testga ${max} ta savol sig'adi, shuning uchun bir nechta testga bo'linadi.`] : []),
     ];

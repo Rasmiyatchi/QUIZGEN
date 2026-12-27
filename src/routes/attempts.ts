@@ -40,6 +40,7 @@ import { track } from '../lib/events.ts';
 import { recordRoomResult, roomOfQuiz } from '../lib/rooms.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
+import { percentText } from '../../shared/percent.ts';
 
 /** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
 export const FINISH_GRACE_MS = 30_000;
@@ -180,7 +181,7 @@ export function finalizeAttempt(
     sendTelegramMessage(
       botToken,
       uid,
-      `<b>Test yakunlandi</b>\n${escapeHtml(quiz.title || 'Test')}\n\n${g.total} tadan ${g.score} tasi to'g'ri, ${g.percentage} foiz\nVaqt: ${mins ? `${mins} daqiqa ` : ''}${secs} soniya`
+      `<b>Test yakunlandi</b>\n${escapeHtml(quiz.title || 'Test')}\n\n${g.total} tadan ${g.score} tasi to'g'ri, ${escapeHtml(percentText(g.percentage, g.score))} foiz\nVaqt: ${mins ? `${mins} daqiqa ` : ''}${secs} soniya`
     ).catch(() => {});
   }
   return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };

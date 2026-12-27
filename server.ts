@@ -88,6 +88,7 @@ import {
   recoverBroadcasts,
   getReviewQuestions,
   setReviewAnswer,
+  setReviewRemoved,
   setQuizVisibility,
   getReportedQuizzes,
   resolveReport,
@@ -165,7 +166,8 @@ import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
 import { enqueueAiJob, getAiJob, publicJobError, recoverAiJobs } from './src/services/ai-jobs.ts';
-import { AiBudgetError, AI_FAILED_MESSAGE, isKnownModel, onAiBudgetExhausted } from './src/services/ai.service.ts';
+import { AiBudgetError, AI_FAILED_MESSAGE, isKnownModel, onAiBudgetExhausted, onAiModelMissing } from './src/services/ai.service.ts';
+import { countReasons } from './shared/draft.ts';
 import { BROADCAST_MAX_LENGTH, startBroadcast, stopBroadcast } from './src/services/broadcast.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
@@ -363,6 +365,9 @@ async function startServer() {
     const text = `<b>Bugungi AI budjeti tugadi</b>\n\nSarflandi: $${spentUsd.toFixed(2)}, budjet: $${budgetUsd}.\nAI ertaga (Toshkent vaqti bilan 00:00 da) o'zi yoqiladi. HEMIS fayl o'qish ishlayapti.\n\nKim qancha sarflagani: Admin panel, Tariflar bo'limi. Budjetni oshirish: .env dagi AI_DAILY_BUDGET_USD.`;
     for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text);
   });
+
+  // Google modelni topmasa (404): kuniga bir marta, qaysi sozlamani o'zgartirish bilan
+  onAiModelMissing((text) => { for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text); });
 
   // Telegram Bot ishga tushirish
   if (telegramBotToken && env.NODE_ENV !== 'test') {
@@ -956,6 +961,7 @@ async function startServer() {
       const draft = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { store: Boolean(req.user), forAi: true });
       if (draft.success) {
         track('file_upload', req.user?.uid ?? null, { from: 'web', questions: draft.questions.length, unclear: draft.review.length });
+        const unclear = countReasons(draft.review).answer;
         // S10: HEMIS da to'g'ri javoblar ichki indeks sifatida qaytariladi (ular zararli emas chunki HEMIS format ochiq)
         return res.json({
           questions: draft.questions,
@@ -964,7 +970,8 @@ async function startServer() {
           formatType: draft.report.formatType,
           total: draft.questions.length,
           title,
-          message: `${draft.questions.length} ta savol o'qildi.` + (draft.review.length ? ` ${draft.review.length} ta savolda javob aniqlanmadi.` : '')
+          message: `${draft.questions.length} ta savol o'qildi.` + (unclear ? ` ${unclear} ta savolda javob aniqlanmadi.` : ''),
+          notice: draft.notice
         });
       }
       if (!draft.text && !draft.aiCached) return res.status(400).json({ error: draft.message });
@@ -1020,9 +1027,9 @@ async function startServer() {
     options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6),
     correctAnswer: z.number().int().min(-1).max(5),
     explanation: z.string().max(2000).optional().nullable(),
-    // Javobi hali belgilanmagan savol: saqlanadi, lekin egasi belgilaguncha urinishga kirmaydi
+    // To'liq o'qilmagan savol (javobi noaniq, rasmi yoki formulasi bor): saqlanadi, lekin egasi tekshirguncha urinishga kirmaydi
     needsReview: z.boolean().optional(),
-    reviewReason: z.enum(['none', 'multiple']).optional(),
+    reviewReason: z.enum(['none', 'multiple', 'image', 'formula']).optional(),
     sourceText: z.string().max(4000).optional(),
   }).refine((q) => q.needsReview || (q.correctAnswer >= 0 && q.correctAnswer < q.options.length), { message: "correctAnswer variantlar ichida bo'lishi kerak", path: ['correctAnswer'] });
   const publishMeta = {
@@ -1198,16 +1205,24 @@ async function startServer() {
     const read = getReviewQuestions(quiz.id);
     const card = (q: (typeof read)[number]) => ({
       id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText, position: q.position,
+      // Belgilangan javob, yoki rasm va formula sabab to'xtagan savolda fayldagi javob
+      ...(q.correctAnswer >= 0 && { correctAnswer: q.correctAnswer }),
     });
     res.json({
       success: true,
       quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions },
-      totalInFile: (quiz.total_questions || 0) + (quiz.review_count || 0),
+      totalInFile: read[0]?.total ?? quiz.total_questions ?? 0,
       questions: read.filter((q) => q.needsReview).map(card),
       // Egasi belgilab bo'lganlari: sahifa qayta ochilganda ham ko'rinadi va o'zgartirsa bo'ladi
-      answered: read.filter((q) => !q.needsReview).map((q) => ({ ...card(q), correctAnswer: q.correctAnswer })),
+      answered: read.filter((q) => !q.needsReview && !q.removed).map(card),
+      removed: read.filter((q) => q.removed).map(card),
     });
   });
+  const reviewDone = (req: express.Request, res: express.Response, before: { id: string; review_count?: number }, extra: object) => {
+    const updated = getQuiz(before.id)!;
+    if (!updated.review_count && before.review_count) track('review_done', req.user!.uid, { quiz: before.id });
+    res.json({ success: true, questionId: req.params.questionId, ...extra, remaining: updated.review_count || 0, total_questions: updated.total_questions });
+  };
   const reviewAnswerSchema = z.object({ correctAnswer: z.number().int().min(0).max(5) });
   app.patch('/api/quizzes/:id/questions/:questionId/answer', requireAuth, validateBody(reviewAnswerSchema), (req, res) => {
     const quiz = loadOwnQuiz(req, res);
@@ -1215,9 +1230,16 @@ async function startServer() {
     const result = setReviewAnswer(quiz.id, req.params.questionId, req.body.correctAnswer);
     if (result === 'not_found') return res.status(404).json({ error: 'Savol topilmadi.' });
     if (result === 'bad_option') return res.status(400).json({ error: "Bunday variant yo'q." });
-    const updated = getQuiz(quiz.id)!;
-    if (!updated.review_count && quiz.review_count) track('review_done', req.user!.uid, { quiz: quiz.id });
-    res.json({ success: true, questionId: req.params.questionId, correctAnswer: req.body.correctAnswer, remaining: updated.review_count || 0, total_questions: updated.total_questions });
+    reviewDone(req, res, quiz, { correctAnswer: req.body.correctAnswer });
+  });
+  // Rasmi yoki formulasi o'tmagan savolni testdan olib tashlash va qaytarish
+  app.patch('/api/quizzes/:id/questions/:questionId/removed', requireAuth, validateBody(z.object({ removed: z.boolean() })), (req, res) => {
+    const quiz = loadOwnQuiz(req, res);
+    if (!quiz) return;
+    const result = setReviewRemoved(quiz.id, req.params.questionId, req.body.removed);
+    if (result === 'not_found') return res.status(404).json({ error: 'Savol topilmadi.' });
+    if (result === 'in_use') return res.status(409).json({ error: "Bu testni yechishgan, savol natijalarda turibdi. Uni testdan olib bo'lmaydi.", code: 'IN_USE' });
+    reviewDone(req, res, quiz, { removed: req.body.removed });
   });
 
   // Testni olish — S10: Imtihon rejimida correctAnswer yashiriladi
@@ -1718,8 +1740,8 @@ async function startServer() {
   app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, (req, res) => {
     try {
       const { reason } = req.body;
-      const success = banUser(req.params.id, reason || 'Qoidalarni buzganlik uchun', req.user!.uid);
-      res.json({ success, message: success ? "Foydalanuvchi bloklandi." : "Xatolik yuz berdi." });
+      if (!banUser(req.params.id, reason || 'Qoidalarni buzganlik uchun', req.user!.uid)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+      res.json({ success: true, message: 'Foydalanuvchi bloklandi.' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1727,8 +1749,8 @@ async function startServer() {
 
   app.post('/api/admin/users/:id/unban', requireAuth, requireAdmin, (req, res) => {
     try {
-      const success = unbanUser(req.params.id, req.user!.uid);
-      res.json({ success, message: success ? "Foydalanuvchi blokdan chiqarildi." : "Xatolik yuz berdi." });
+      if (!unbanUser(req.params.id, req.user!.uid)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+      res.json({ success: true, message: 'Foydalanuvchi blokdan chiqarildi.' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

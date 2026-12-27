@@ -20,7 +20,9 @@ import {
   HemisQuestion 
 } from '../lib/hemis-parser.ts';
 import { extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
-import { mergeDraft, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
+import { isMediaReason, mediaNotes, mergeDraft, PDF_IMAGES_NOTE, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
+import { withoutMarks } from '../../shared/parser/marks.ts';
+import { detectFileKind, pdfHasImages } from '../lib/file-extract.ts';
 import { fileHash, getCachedAi, getCachedDraft, saveCachedAi, saveCachedDraft, type CachedAi } from '../lib/file-cache.ts';
 import { assertReadableFile } from '../lib/file-parse.ts';
 import { generateQuestions, questionCountFor, truncatedMessage } from './ai-generator.ts';
@@ -77,6 +79,7 @@ export class QuizCreationService {
     category?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string }> {
     const d = await QuizCreationService.draftFromFile(options.buffer, options.fileName, options.mimeType);
+    if (d.notice) d.report.warnings.push(d.notice);
     return QuizCreationService.publishDraft(d, {
       ...options,
       title: options.title || options.fileName.replace(/\.[^/.]+$/, '').replace(/[_\\-]/g, ' '),
@@ -135,7 +138,7 @@ export class QuizCreationService {
     const review: ReviewDraft[] = [];
     report.questions.forEach((q: HemisQuestion, position) => {
       const base = { question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation };
-      if (q.needsReview) review.push({ ...base, correctAnswer: -1, needsReview: true, reviewReason: q.reviewReason || 'none', sourceText: q.sourceText, position });
+      if (q.needsReview) review.push({ ...base, correctAnswer: isMediaReason(q.reviewReason) ? q.correctAnswer : -1, needsReview: true, reviewReason: q.reviewReason || 'none', sourceText: q.sourceText, position });
       else questions.push(base);
     });
     return { success: true, report, questions, review };
@@ -149,11 +152,15 @@ export class QuizCreationService {
   static async draftFromFile(buffer: Buffer, fileName: string, mimeType?: string, opts: { store?: boolean; forAi?: boolean } = {}): Promise<{
     success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string;
     text?: string; hash: string; aiCached?: CachedAi | null;
+    /** Rasm va formula haqida odam tilida: "8 ta savolda rasm bor, ularni tekshiring." */
+    notice?: string;
   }> {
     assertReadableFile(buffer, fileName, mimeType);
     const hash = fileHash(buffer);
     const cached = getCachedDraft(hash);
-    if (cached) return { success: true, hash, ...cached };
+    const noticeOf = (review: ReviewDraft[]) =>
+      [...mediaNotes(review), ...(detectFileKind(fileName, mimeType) === 'pdf' && pdfHasImages(buffer) ? [PDF_IMAGES_NOTE] : [])].join(' ') || undefined;
+    if (cached) return { success: true, hash, ...cached, notice: noticeOf(cached.review) };
 
     const empty: ParseReport = { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: [], questions: [] };
     const aiCached = opts.forAi ? getCachedAi(hash) : null;
@@ -165,7 +172,7 @@ export class QuizCreationService {
     }
     const d = QuizCreationService.draftFromText(text);
     if (d.success && opts.store !== false) saveCachedDraft(hash, d);
-    return { ...d, hash, text };
+    return { ...d, hash, text, ...(d.success && { notice: noticeOf(d.review) }) };
   }
 
   /**
@@ -227,7 +234,7 @@ export class QuizCreationService {
       const quizId = generateId();
       const records: QuestionRecord[] = questions.map((q, idx) => ({
         id: generateId(), quiz_id: quizId, question: q.question.trim(), options: q.options.map((o) => o.trim()),
-        correctAnswer: q.correctAnswer, explanation: q.explanation || '', order_num: idx,
+        correctAnswer: q.correctAnswer < q.options.length ? q.correctAnswer : -1, explanation: q.explanation || '', order_num: idx,
         ...(q.needsReview ? { needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText } : {}),
       }));
       const quiz = createQuiz({
@@ -312,7 +319,7 @@ export class QuizCreationService {
     const done = (r: CachedAi) => ({ success: true as const, questions: r.questions, notice: r.truncated ? truncatedMessage() : undefined });
     if (cached) return done(cached);
     try {
-      const text = options.text || '';
+      const text = withoutMarks(options.text || '');
       const r = await generateQuestions({ prompt: text, count: questionCountFor(text.length), userId, fileHash: hash, inUzbek: true });
       if (r.questions.length) {
         // Budjet yoki xato sabab yarmida qolgan natija keshlanmaydi: keyingi talabaga to'liq test tuziladi

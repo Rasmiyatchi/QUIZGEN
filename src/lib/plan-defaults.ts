@@ -24,6 +24,7 @@ export interface PlanEntitlements {
   export_formats: string[];
   share_links: number;
   library_saves: number;
+  /** Ishlatilmaydi: hamma tarif bir xil tezlikda ishlaydi */
   priority: boolean;
 }
 
@@ -155,7 +156,6 @@ export const PLAN_SEEDS: PlanSeed[] = [
       'Kuniga 300 tagacha AI test',
       "Pro ning barcha imkoniyatlari",
       'Eksport: TXT, Word, Excel, JSON',
-      'Ustuvor server tezligi',
     ],
     entitlements: {
       hemis_import: true,
@@ -206,6 +206,9 @@ function applySeeds() {
 }
 applySeeds();
 
+/** Bazadagi ro'yxat. Avvalgi o'rnatishda yozilgan bajarilmaydigan va'da odamga ham, adminga ham ko'rsatilmaydi. */
+export const realFeatures = (json: string | null): string[] => (JSON.parse(json || '[]') as string[]).filter((f) => f !== 'Ustuvor server tezligi');
+
 /** `plans` jadvalidan jonli obyektlarni yangilaydi (migratsiyadan keyin va admin o'zgartirgach chaqiriladi). */
 export function loadPlansFromDb(db: any): void {
   const rows = db.prepare('SELECT * FROM plans ORDER BY sort ASC').all() as any[];
@@ -222,7 +225,7 @@ export function loadPlansFromDb(db: any): void {
     const price = Math.round(Number(r.price_tiyin) / 100);
     let features: string[] = PRICING_PLANS[r.id as PaidPlanId]?.features || [];
     try {
-      if (r.features) features = JSON.parse(r.features);
+      if (r.features) features = realFeatures(r.features);
     } catch {}
     PRICING_PLANS[r.id as PaidPlanId] = {
       id: r.id,

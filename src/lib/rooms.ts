@@ -8,6 +8,7 @@
  */
 import crypto from 'node:crypto';
 import { getDatabase, type AttemptRecord } from './db.ts';
+import { underOne, type UnderOne } from '../../shared/percent.ts';
 
 export interface RoomRecord {
   id: string;
@@ -18,7 +19,7 @@ export interface RoomRecord {
   created_at: string;
   shown_at: number;
 }
-export interface Place { place: number; name: string; percentage: number; userId: string }
+export interface Place extends UnderOne { place: number; name: string; percentage: number; userId: string }
 
 /** Imtihon rejimidagi yakunlangan urinish (eski yozuvlarda holat yo'q) */
 const EXAM_DONE = "a.scope = 'quiz' AND COALESCE(a.mode, 'exam') = 'exam' AND COALESCE(a.status, 'completed') <> 'in_progress'";
@@ -57,9 +58,9 @@ export function moveRooms(fromChat: number | string, toChat: number | string): s
 }
 
 /** Shu testdagi birinchi yakunlangan imtihon */
-export function firstExam(userId: string, quizId: string): { id: string; percentage: number; completed_at: string } | null {
+export function firstExam(userId: string, quizId: string): { id: string; score: number; percentage: number; completed_at: string } | null {
   return (getDatabase().prepare(`
-    SELECT a.id, a.percentage, a.completed_at FROM attempts a
+    SELECT a.id, a.score, a.percentage, a.completed_at FROM attempts a
     WHERE a.user_id = ? AND a.quiz_id = ? AND ${EXAM_DONE} ORDER BY a.completed_at, a.rowid LIMIT 1
   `).get(userId, quizId) as any) || null;
 }
@@ -87,13 +88,13 @@ export function recordRoomResult(attempt: AttemptRecord): string[] {
 
 /** Foizi yuqorisi oldinda, teng bo'lsa oldin yechgani */
 const RANKED = `
-  SELECT r.room_id, r.user_id, r.percentage, u.first_name,
+  SELECT r.room_id, r.user_id, r.percentage, u.first_name, (SELECT a.score FROM attempts a WHERE a.id = r.attempt_id) AS score,
          ROW_NUMBER() OVER (PARTITION BY r.room_id ORDER BY r.percentage DESC, r.completed_at, r.rowid) AS place,
          COUNT(*) OVER (PARTITION BY r.room_id) AS people
   FROM room_results r JOIN users u ON u.id = r.user_id
   WHERE r.attempt_id IS NOT NULL`;
 
-const toPlace = (r: any): Place => ({ place: Number(r.place), name: r.first_name || 'Talaba', percentage: Number(r.percentage), userId: r.user_id });
+const toPlace = (r: any): Place => ({ place: Number(r.place), name: r.first_name || 'Talaba', percentage: Number(r.percentage), ...underOne(r.percentage, r.score), userId: r.user_id });
 
 export function roomTop(roomId: string, limit: number): { top: Place[]; people: number } {
   const rows = getDatabase().prepare(`${RANKED} AND r.room_id = ? ORDER BY place LIMIT ?`).all(roomId, limit) as any[];
@@ -101,7 +102,7 @@ export function roomTop(roomId: string, limit: number): { top: Place[]; people: 
 }
 
 /** O'rni va oldidagi odam. null — hali reytingda yo'q */
-export function roomPlace(roomId: string, userId: string): { place: number; people: number; percentage: number; ahead: { name: string; by: number } | null } | null {
+export function roomPlace(roomId: string, userId: string): ({ place: number; people: number; percentage: number; ahead: { name: string; by: number } | null } & UnderOne) | null {
   const rows = getDatabase().prepare(`
     WITH ranked AS (${RANKED} AND r.room_id = ?)
     SELECT * FROM ranked WHERE place BETWEEN (SELECT place - 1 FROM ranked WHERE user_id = ?) AND (SELECT place FROM ranked WHERE user_id = ?) ORDER BY place
@@ -109,7 +110,7 @@ export function roomPlace(roomId: string, userId: string): { place: number; peop
   const me = rows.at(-1);
   if (!me) return null;
   const ahead = rows.length > 1 ? toPlace(rows[0]) : null;
-  return { place: Number(me.place), people: Number(me.people), percentage: Number(me.percentage), ahead: ahead && { name: ahead.name, by: ahead.percentage - Number(me.percentage) } };
+  return { place: Number(me.place), people: Number(me.people), percentage: Number(me.percentage), ...underOne(me.percentage, me.score), ahead: ahead && { name: ahead.name, by: ahead.percentage - Number(me.percentage) } };
 }
 
 /**
@@ -137,14 +138,14 @@ export function listRooms(userId: string, limit = 50) {
       SELECT o.id, o.quiz_id, o.created_at, r.joined_at FROM rooms o LEFT JOIN room_results r ON r.room_id = o.id AND r.user_id = ?
       WHERE o.created_by = ? OR r.user_id IS NOT NULL
     ), ranked AS (${RANKED} AND r.room_id IN (SELECT id FROM mine))
-    SELECT m.id, q.title, q.total_questions, (SELECT COUNT(*) FROM ranked k WHERE k.room_id = m.id) AS people, me.place, me.percentage
+    SELECT m.id, q.title, q.total_questions, (SELECT COUNT(*) FROM ranked k WHERE k.room_id = m.id) AS people, me.place, me.percentage, me.score
     FROM mine m JOIN quizzes q ON q.id = m.quiz_id AND COALESCE(q.status, '') <> 'deleted'
     LEFT JOIN ranked me ON me.room_id = m.id AND me.user_id = ?
     ORDER BY COALESCE(m.joined_at, m.created_at) DESC, m.id LIMIT ?
   `).all(userId, userId, userId, limit) as any[];
   return rows.map((r) => ({
     id: r.id as string, title: r.title as string, total: Number(r.total_questions), people: Number(r.people),
-    place: r.place === null ? null : Number(r.place), percentage: r.percentage === null ? null : Number(r.percentage),
+    place: r.place === null ? null : Number(r.place), percentage: r.percentage === null ? null : Number(r.percentage), ...underOne(r.percentage, r.score),
   }));
 }
 

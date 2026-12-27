@@ -5,13 +5,15 @@
  * Emoji yo'q. Narx tarif jadvalidan, limit entitlements.ts dan olinadi, matnga son yozilmaydi.
  */
 import { canEditQuiz } from '../lib/access.ts';
-import { countUserQuizzes, type OrderRecord, type QuizRecord } from '../lib/db.ts';
+import { countUserQuizzes, getReviewCounts, type OrderRecord, type QuizRecord } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { formatSom, PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
 import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts';
 import type { Place } from '../lib/rooms.ts';
+import { mediaLines } from '../../shared/draft.ts';
+import { percentText } from '../../shared/percent.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
 
@@ -104,7 +106,7 @@ export function roomScreen(
   return screen(
     `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${quiz.total_questions || 0} savol, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}\n\n` +
       (room.people
-        ? `${room.top.map((p) => `${p.place}. ${escapeHtml(p.name)}: <b>${p.percentage}%</b>`).join('\n')}${last && `\n\n${last}`}`
+        ? `${room.top.map((p) => `${p.place}. ${escapeHtml(p.name)}: <b>${escapeHtml(percentText(p.percentage, p.underOne))}%</b>`).join('\n')}${last && `\n\n${last}`}`
         : 'Reytingga har kimning birinchi imtihoni kiradi.'),
     [[miniAppButton(`/room/${room.id}`, 'group', { text: 'Xonaga kirish', appUrl: v.appUrl, botUsername: v.botUsername })]],
   );
@@ -175,13 +177,19 @@ function solveRows(quiz: QuizRecord, v: View, share = true): any[][] {
 }
 const fixButton = (quiz: QuizRecord, v: View) => Boolean(quiz.review_count) && app(v, `/create?review=${quiz.id}`, `${quiz.review_count} savolni tuzatish`);
 
+/** Egasini kutayotgan savollar, har sababga bitta qator: javobi noaniq, rasmi bor, formulasi o'qilmagan */
+function reviewLines(quizzes: QuizRecord[], hint = ''): string {
+  if (!quizzes.some((q) => q.review_count)) return '';
+  const counts = getReviewCounts(quizzes.map((q) => q.id));
+  return [counts.answer ? `${counts.answer} ta savolda to'g'ri javob belgilanmagan.${hint}` : '', ...mediaLines(counts)].filter(Boolean).map((l) => `\n${l}`).join('');
+}
+const NO_GUESS = " Taxmin qilmadik, o'zingiz belgilaysiz.";
+
 /** Bitta testga sig'magan fayl: har qismga bitta tugma, u shu testning kartasini ochadi. Juda ko'p qismning qolgani "Mening testlarim" da. */
 export function partsScreen(parts: QuizPart[], title: string, notice: string): Screen {
-  const unclear = parts.reduce((sum, p) => sum + (p.review_count || 0), 0);
   const buttons = parts.slice(0, 60).map((p) => cb(p.label, `b:q:${p.id}`));
   return screen(
-    `<b>${parts.length} ta test tayyor</b>\n${escapeHtml(title)}\n\n${escapeHtml(notice)}` +
-      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.` : ''),
+    `<b>${parts.length} ta test tayyor</b>\n${escapeHtml(title)}\n\n${escapeHtml(notice)}${reviewLines(parts, NO_GUESS)}`,
     [...Array.from({ length: Math.ceil(buttons.length / 3) }, (_, i) => buttons.slice(i * 3, i * 3 + 3)), [cb('Mening testlarim', 'b:mine')]],
   );
 }
@@ -192,12 +200,15 @@ export function readyScreen(quiz: QuizRecord, v: View, notice?: string): Screen 
   const all = (quiz.total_questions || 0) + unclear;
   const title = escapeHtml(quiz.title);
   const limit = notice ? `\n${escapeHtml(notice)}` : '';
+  if (!quiz.total_questions && getReviewCounts([quiz.id]).answer < all) {
+    return screen(`<b>Savollarni tekshiring</b>\n${title}\n\n${all} ta savol topildi.${reviewLines([quiz], NO_GUESS)}${limit}`, [[fixButton(quiz, v)]]);
+  }
   if (!quiz.total_questions) {
     return screen(`<b>Javoblarni belgilang</b>\n${title}\n\n${all} ta savol topildi, birortasida ham to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.${limit}`, [[fixButton(quiz, v)]]);
   }
   return screen(
     `<b>Test tayyor</b>\n${title}\n\n${sizeLine(all, quiz.time_limit_minutes)}` +
-      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan. Taxmin qilmadik, o'zingiz belgilaysiz.` : '') + limit,
+      reviewLines([quiz], NO_GUESS) + limit,
     [...solveRows(quiz, v), [fixButton(quiz, v)]],
   );
 }
@@ -215,7 +226,7 @@ export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?:
     (o.note ? `${o.note}\n\n` : '') +
       `<b>${escapeHtml(quiz.title)}</b>\n${sizeLine((quiz.total_questions || 0) + unclear, quiz.time_limit_minutes)}` +
       (own ? `\n${VISIBILITY_TEXT[visibility]}` : '') +
-      (unclear ? `\n${unclear} ta savolda to'g'ri javob belgilanmagan.` : '') +
+      (own ? reviewLines([quiz]) : '') +
       local,
     [
       ...solveRows(quiz, v),

@@ -1,7 +1,8 @@
 import { memo, useEffect, useState, type KeyboardEvent } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
-import { REVIEW_REASON_TEXT } from '../../../shared/draft';
+import { ACCEPT_TEXT, isMediaReason, REVIEW_REASON_TEXT } from '../../../shared/draft';
 import { cn } from '../../lib/utils';
+import { Button } from '../ui/Button';
 import { field } from '../ui/field';
 import { isOpen, MAX_OPTIONS, problemOf, type Change, type EditableQuestion } from './questions';
 
@@ -20,6 +21,7 @@ const oneLine = (e: KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault(
 // Bitta harf yozilganda qolgan yuzlab savol qayta chizilmasin; ekrandan tashqaridagilari umuman chizilmaydi
 const QuestionCard = memo(function QuestionCard({ n, q, strict, onEdit, onRemove }: CardProps) {
   const open = isOpen(q);
+  const media = open && isMediaReason(q.reviewReason) ? q.reviewReason : null;
   const problem = strict ? problemOf(q) : null;
   const setOption = (k: number, text: string) => onEdit(q.key, (x) => ({ ...x, options: x.options.map((o, i) => (i === k ? text : o)) }));
   // To'g'ri variant o'chirilsa, javob qaytadan belgilanadi: birinchi variant jimgina tanlanmaydi
@@ -35,7 +37,8 @@ const QuestionCard = memo(function QuestionCard({ n, q, strict, onEdit, onRemove
       <textarea value={q.question} maxLength={2000} rows={2} onChange={(e) => onEdit(q.key, (x) => ({ ...x, question: e.target.value }))} placeholder="Savol matni" aria-label={`${n}-savol matni`} className={cn(field, 'field-sizing-content resize-none text-[17px] font-semibold')} />
       {open && (
         <div className="mt-3 rounded-xl bg-marker-soft px-4 py-3">
-          <p className="font-semibold">{REVIEW_REASON_TEXT[q.reviewReason || 'none']}. Hozir belgilang yoki keyinroqqa qoldiring.</p>
+          <p className="font-semibold">{REVIEW_REASON_TEXT[q.reviewReason || 'none']}. {!media ? 'Hozir belgilang yoki keyinroqqa qoldiring.' : q.correctAnswer < 0 && `${ACCEPT_TEXT[media]} bo'lsa, to'g'ri javobning harfini bosing.`}</p>
+          {media && q.correctAnswer >= 0 && <Button variant="outline" size="sm" className="my-2" onClick={() => onEdit(q.key, (x) => ({ ...x, needsReview: false }))}>{ACCEPT_TEXT[media]}</Button>}
           {q.sourceText && (
             <details>
               <summary className="flex min-h-11 w-fit items-center font-bold text-link">Faylda qanday yozilgan</summary>
@@ -49,7 +52,7 @@ const QuestionCard = memo(function QuestionCard({ n, q, strict, onEdit, onRemove
           const right = q.correctAnswer === k;
           return (
             <div key={k} className={cn('flex items-center gap-1 rounded-xl border-[1.5px] p-1', right ? 'border-green-line bg-green-soft' : 'border-line')}>
-              <button type="button" aria-pressed={right} aria-label={`${letter(k)}, to'g'ri javob`} title="To'g'ri javob deb belgilash" onClick={() => onEdit(q.key, (x) => ({ ...x, correctAnswer: k }))} className={cn('flex size-11 shrink-0 items-center justify-center rounded-[9px] font-mono font-bold', right ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-2 hover:bg-pen-soft')}>
+              <button type="button" aria-pressed={right} aria-label={`${letter(k)}, to'g'ri javob`} title="To'g'ri javob deb belgilash" onClick={() => onEdit(q.key, (x) => ({ ...x, correctAnswer: k, needsReview: x.needsReview && !isMediaReason(x.reviewReason) }))} className={cn('flex size-11 shrink-0 items-center justify-center rounded-[9px] font-mono font-bold', right ? 'bg-green-solid text-on-pen' : 'bg-desk text-ink-2 hover:bg-pen-soft')}>
                 {right ? <Check className="size-5" strokeWidth={3} aria-hidden="true" /> : letter(k)}
               </button>
               <textarea value={text} maxLength={1000} rows={1} onKeyDown={oneLine} onChange={(e) => setOption(k, e.target.value.replace(/\n/g, ' '))} placeholder={`${letter(k)} variant`} aria-label={`${n}-savol, ${letter(k)} variant`} className="field-sizing-content min-h-11 min-w-0 flex-1 resize-none rounded-[9px] bg-transparent px-2.5 py-2.5 leading-normal text-ink placeholder:text-ink-3" />

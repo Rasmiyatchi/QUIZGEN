@@ -12,8 +12,9 @@ import PageLoading from '../components/PageLoading';
 import { ReminderDialog, useReminder } from '../components/Reminder';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { percentText } from '../../shared/percent';
 
-interface Stats { total_attempts: number; total_quizzes_created: number; avg_percentage: number; best_score: number; streak_days: number; xp: number; rank_title: string; next_level_xp: number }
+interface Stats { total_attempts: number; total_quizzes_created: number; avg_percentage: number; best_score: number; any_right?: boolean; streak_days: number; xp: number; rank_title: string; next_level_xp: number }
 interface Order { id: string; plan: string; amount: number; payment_method?: string; stars_amount?: number | null; status: string; created_at: string }
 
 const ORDER_STATUS: Record<string, [string, string]> = {
@@ -48,8 +49,8 @@ export default function Profile() {
   const paid = Boolean(subscription?.is_active);
   const facts: [string, string][] = stats ? [
     ['Yechilgan', `${stats.total_attempts} marta`],
-    ["O'rtacha natija", `${stats.avg_percentage}%`],
-    ['Eng yaxshi natija', `${stats.best_score}%`],
+    ["O'rtacha natija", `${percentText(stats.avg_percentage, stats.any_right)}%`],
+    ['Eng yaxshi natija', `${percentText(stats.best_score, stats.any_right)}%`],
     ['Testlaringiz', `${stats.total_quizzes_created} ta`],
     ['Ketma-ket', `${stats.streak_days} kun`],
     [stats.rank_title, `${stats.xp} / ${stats.next_level_xp} XP`],

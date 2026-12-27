@@ -14,6 +14,7 @@ import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
+import { percentText } from '../../shared/percent';
 
 /** GET /api/attempts/:id javobi (server bazadagi nomlarni beradi) */
 interface Attempt {
@@ -159,7 +160,7 @@ export default function Result() {
             label={`Natija: ${attempt.total} tadan ${attempt.score} ta to'g'ri`}
           />
           <h1 className="mt-3.5 text-[34px] leading-[1.15] font-extrabold tracking-[-0.02em] text-balance">{verdict(attempt.percentage)}</h1>
-          <p className="mt-2 text-ink-2">{attempt.percentage} foiz, {duration(attempt.time_spent_seconds || 0)}</p>
+          <p className="mt-2 text-ink-2">{percentText(attempt.percentage, attempt.score)} foiz, {duration(attempt.time_spent_seconds || 0)}</p>
           {room && <div className="mt-5"><RoomPlace room={room} percent={attempt.percentage} /></div>}
           <div className="mt-6.5 flex flex-wrap gap-3 print:hidden">
             <Button to={again}>{mixed ? 'Qolgan xatolarni yechish' : 'Qaytadan yechish'}</Button>

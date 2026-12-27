@@ -15,6 +15,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
 import { TicketStub } from '../components/ui/TicketStub';
+import { percentText } from '../../shared/percent';
 
 const SHOWN = 6;
 const greeting = (hour: number) => (hour >= 5 && hour < 11 ? 'Xayrli tong' : hour >= 11 && hour < 18 ? 'Xayrli kun' : 'Xayrli kech');
@@ -152,9 +153,9 @@ function Quiz({ row }: { row: Row }) {
       <span className="flex size-9 shrink-0 items-center justify-center rounded-[9px] bg-pen-soft font-mono text-sm font-bold text-link">{ticketNo(row.ticket)}</span>
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 leading-snug font-bold break-words">{row.title}</span>
-        <span className="block text-sm text-ink-3">{row.total} savol{row.reviewCount > 0 ? `, ${row.reviewCount} tasining javobi noaniq` : row.hasRoom && ', guruh xonasi'}</span>
+        <span className="block text-sm text-ink-3">{row.total} savol{row.reviewCount > 0 ? `, ${row.reviewCount} tasi tekshirilmagan` : row.hasRoom && ', guruh xonasi'}</span>
       </span>
-      {row.percentage !== null && <span className={cn('shrink-0 font-mono font-bold', row.percentage >= GOOD ? 'text-green' : 'text-red')}>{row.percentage}%</span>}
+      {row.percentage !== null && <span className={cn('shrink-0 font-mono font-bold', row.percentage >= GOOD ? 'text-green' : 'text-red')}>{percentText(row.percentage, row.underOne)}%</span>}
     </Link>
   );
 }

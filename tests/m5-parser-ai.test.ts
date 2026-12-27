@@ -5,6 +5,7 @@
 import './helpers/private-db.ts';
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { tashkentDay } from '../shared/tashkent.ts';
 import { parseHemisQuizWithReport, parseHemisQuiz, letterToIndex } from '../shared/parser/hemis-parser.ts';
 import { extractDocxText } from '../shared/parser/docx-extract.ts';
 import { QuizCreationService, decodeText } from '../src/services/quiz-creation.service.ts';
@@ -326,7 +327,7 @@ describe("M5 — AI fon vazifalari (kvota, egalik, qaytarish)", () => {
 
   test("kvota tugasa 402 turi; AI o'chirilsa AI_DISABLED; parallel vazifalar soni cheklangan; qisqa mavzu rad", async () => {
     const u = user();
-    for (let i = 0; i < 3; i++) getDatabase().prepare("INSERT OR IGNORE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('q' + u, u, new Date().toISOString().slice(0, 10));
+    for (let i = 0; i < 3; i++) getDatabase().prepare("INSERT OR IGNORE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('q' + u, u, tashkentDay());
     const r = enqueueAiJob({ userId: u, prompt: 'Mavzu' });
     assert.equal((r as any).code, 'QUOTA_EXCEEDED');
 
@@ -357,7 +358,7 @@ describe("M5 — AI fon vazifalari (kvota, egalik, qaytarish)", () => {
 
   test("server qayta ishga tushganda yarim qolgan vazifalar bekor qilinadi va kvota qaytariladi", () => {
     const u = user();
-    const day = new Date().toISOString().slice(0, 10);
+    const day = tashkentDay();
     getDatabase().prepare("INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 1)").run('rc' + u, u, day);
     getDatabase().prepare("INSERT INTO ai_jobs (id, user_id, status, prompt, count, quota_day, created_at, updated_at) VALUES (?, ?, 'running', 'x', 5, ?, 1, 1)").run('job' + u, u, day);
     assert.ok(recoverAiJobs() >= 1);

@@ -126,6 +126,7 @@ export default function PlansPanel({ authFetch, notify }: Props) {
                 return <label key={f} className={check}><input type="checkbox" className="size-5 accent-pen" checked={now.includes(f)} onChange={(e) => patch(p.id, { entitlements: { export_formats: e.target.checked ? [...now, f] : now.filter((x) => x !== f) } })} />.{f}</label>;
               })}
             </div>
+            {Boolean(p.entitlements.priority) && <p className="text-[15px] text-ink-3">Ustuvor tezlik: ishlatilmaydi. Hamma tarif bir xil tezlikda ishlaydi, uni ro'yxatda va'da qilmang.</p>}
             <label className={label}>Tariflar sahifasidagi ro'yxat, har qatorda bitta<textarea rows={4} className={cn(input, 'text-[15px]')} value={p.features.join('\n')} onChange={(e) => patch(p.id, { features: e.target.value.split('\n') })} /></label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               {p.id !== 'free' ? <label className={check}><input type="checkbox" className="size-5 accent-pen" checked={p.isActive} onChange={(e) => patch(p.id, { isActive: e.target.checked })} />Sotuvda</label> : <span className="text-[15px] text-ink-3">Bepul tarif doim ochiq</span>}

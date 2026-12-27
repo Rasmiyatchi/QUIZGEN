@@ -14,6 +14,7 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
 import { TicketStub } from '../components/ui/TicketStub';
+import { percentText } from '../../shared/percent';
 
 /** Kabinetda oxirgi testlar, qolgani kutubxonaning "Mening testlarim" bo'limida */
 const SHOWN = 8;
@@ -117,7 +118,7 @@ function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
   const td = 'border-b border-line py-2 pr-3 group-last:border-b-0';
   const result = (r: Row) => (r.percentage === null
     ? <span className="text-ink-3">yangi</span>
-    : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{r.percentage}%</span>);
+    : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{percentText(r.percentage, r.underOne)}%</span>);
   return (
     <section aria-labelledby="testlarim">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-5">
@@ -146,7 +147,7 @@ function Quizzes({ rows, count }: { rows: Row[]; count: number }) {
                   <td className={cn(td, 'font-mono font-bold max-sm:align-top max-sm:pt-4')}>{ticketNo(r.ticket)}</td>
                   <th scope="row" className={cn(td, 'font-normal')}>
                     <span className="line-clamp-2 py-1.5 text-[17px] leading-snug font-bold break-words">{r.title}</span>
-                    {r.reviewCount > 0 && r.total > 0 && <Link to={`/review/${r.id}`} className="flex min-h-11 items-center text-ink-2 underline underline-offset-3">{r.reviewCount} ta savol javobingizni kutyapti</Link>}
+                    {r.reviewCount > 0 && r.total > 0 && <Link to={`/review/${r.id}`} className="flex min-h-11 items-center text-ink-2 underline underline-offset-3">{r.reviewCount} ta savol tekshirishingizni kutyapti</Link>}
                     <span className="flex flex-wrap items-center gap-x-4 sm:hidden"><span className="text-ink-3">{r.total} savol</span>{link('inline-flex')}</span>
                   </th>
                   <td className={cn(td, 'text-right font-mono max-sm:hidden')}>{r.total}</td>

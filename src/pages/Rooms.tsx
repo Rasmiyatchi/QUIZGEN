@@ -5,8 +5,9 @@ import { ApiError, useApi } from '../lib/api';
 import PageLoading from '../components/PageLoading';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { percentText } from '../../shared/percent';
 
-interface RoomRow { id: string; title: string; total: number; people: number; place: number | null; percentage: number | null }
+interface RoomRow { id: string; title: string; total: number; people: number; place: number | null; percentage: number | null; underOne?: true }
 
 /** /rooms — siz kirgan yoki ochgan guruh xonalari */
 export default function Rooms() {
@@ -41,7 +42,7 @@ export default function Rooms() {
                     <span className="block text-ink-2">{r.total} savol, {r.people ? `${r.people} kishi yechdi` : 'hali hech kim yechmadi'}</span>
                   </span>
                   <span className="shrink-0 text-right leading-snug">
-                    {r.place ? <><b className="block font-mono text-lg">{r.percentage}%</b><span className="text-ink-2">{r.place}-o'rin</span></> : <span className="font-semibold text-link">yechilmagan</span>}
+                    {r.place ? <><b className="block font-mono text-lg">{percentText(r.percentage ?? 0, r.underOne)}%</b><span className="text-ink-2">{r.place}-o'rin</span></> : <span className="font-semibold text-link">yechilmagan</span>}
                   </span>
                   <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden="true" />
                 </Link>

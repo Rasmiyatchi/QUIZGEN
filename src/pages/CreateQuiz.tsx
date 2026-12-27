@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, FileText, ListPlus, PenLine, Sparkles } from 'lucide-react';
-import { mergeDraft } from '../../shared/draft';
+import { countReasons, mediaLines, mediaNotes, mergeDraft } from '../../shared/draft';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { useAppConfig } from '../lib/app-config';
@@ -57,7 +57,11 @@ export default function CreateQuiz() {
     setEditing(true);
     window.scrollTo(0, 0);
   }, [list.load]);
-  const onDraft = useCallback((d: FileDraft) => open(d.source, d.questions, d.notice ? [d.notice] : [], d.title), [open]);
+  const onDraft = useCallback((d: FileDraft) => {
+    // Rasm va formula soni sahifaning o'zida sanaladi: egasi tuzatgan sari kamayib boradi
+    const rest = d.notice?.replace(mediaNotes(d.questions).join(' '), '').trim();
+    open(d.source, d.questions, rest ? [rest] : [], d.title);
+  }, [open]);
 
   useEffect(() => {
     if (!editing) return;
@@ -92,7 +96,7 @@ export default function CreateQuiz() {
     if (alive.current) throw new ApiError("AI hali javob bermadi. Birozdan keyin qayta urinib ko'ring.", 504);
   });
 
-  const openCount = list.questions.filter(isOpen).length;
+  const unread = countReasons(list.questions.filter(isOpen));
   const save = () => {
     if (!list.questions.length) return toast.info('Kamida bitta savol kerak.');
     if (list.problem) { setStrict(true); return goToQuestion(list.problem.key); }
@@ -130,7 +134,8 @@ export default function CreateQuiz() {
         <div className="mx-auto max-w-[1240px] px-[clamp(16px,3vw,40px)] pt-5 md:pt-8">
           <button type="button" onClick={backToSource} className="flex min-h-11 tma:hidden items-center gap-2 font-bold text-link"><ChevronLeft className="size-5" strokeWidth={2.4} aria-hidden="true" />Boshqa manba</button>
           <h1 className="mt-1 text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">{read}</h1>
-          {openCount > 0 && <p className="mt-2.5 text-lg text-ink-2">{openCount} tasida to'g'ri javob aniq emas. Hozir belgilasangiz ham, saqlab keyin tuzatsangiz ham bo'ladi.</p>}
+          {mediaLines(unread).map((l) => <p key={l} className="mt-2.5 text-lg text-ink-2">{l}</p>)}
+          {unread.answer > 0 && <p className="mt-2.5 text-lg text-ink-2">{unread.answer} tasida to'g'ri javob aniq emas. Hozir belgilasangiz ham, saqlab keyin tuzatsangiz ham bo'ladi.</p>}
           {draft?.notes.map((n) => <p key={n} className="mt-1.5 text-ink-2">{n}</p>)}
           <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
             <aside aria-label="Test haqida" className="rounded-card border border-line bg-paper p-5 lg:sticky lg:top-24"><QuizFields value={meta} onChange={(next) => setMeta((m) => ({ ...m, ...next }))} /></aside>

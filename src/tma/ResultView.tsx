@@ -8,6 +8,7 @@ import { Button } from '../components/ui/Button';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
 import { useMainButton, useSecondaryButton } from './hooks';
 import type { Section } from './sections';
+import { percentText } from '../../shared/percent';
 
 interface ResultViewProps {
   title: string;
@@ -54,7 +55,7 @@ export default function ResultView(p: ResultViewProps) {
     <div className="flex flex-col gap-3.5 px-4 pt-4 sm:mx-auto sm:w-full sm:max-w-[640px]">
       <section aria-label="Natija" className="flex flex-col items-center gap-2.5 rounded-card border border-line bg-paper bg-grid-paper px-4 pt-4.5 pb-4 text-center">
         <p className="max-w-full text-[15px] font-semibold break-words text-ink-3">{p.title}{p.ticket ? ` · chipta ${String(p.ticket).padStart(2, '0')}` : ''}</p>
-        <ScoreCircle className="h-30 w-50" value={<span className="text-[50px]">{p.percent}%</span>} label={`Natija: ${p.percent} foiz, ${p.total} tadan ${p.score} ta to'g'ri`} />
+        <ScoreCircle className="h-30 w-50" value={<span className="text-[50px]">{percentText(p.percent, p.score)}%</span>} label={`Natija: ${percentText(p.percent, p.score)} foiz, ${p.total} tadan ${p.score} ta to'g'ri`} />
         <p className="font-mono text-[15px] text-ink-2">{p.score} / {p.total} to'g'ri · {spent(p.seconds)}</p>
         <h1 className="max-w-[300px] text-base leading-snug">
           {p.verdict}.{weak > 0 && <> <b>{weak} ta bo'lim</b> yakuniy nazoratdan oldin mustahkamlanishi kerak.</>}

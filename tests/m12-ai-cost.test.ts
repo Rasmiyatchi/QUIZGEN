@@ -5,6 +5,7 @@
 import './helpers/private-db.ts'; // birinchi: bu testlar jadval tozalaydi, ./data ga tegmasin
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { tashkentDay } from '../shared/tashkent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -482,7 +483,7 @@ describe('F2 — HTTP orqali', () => {
   });
 
   test("limit tugasa 402 va tarif oynasi belgisi", async () => {
-    const day = new Date().toISOString().slice(0, 10);
+    const day = tashkentDay();
     db.prepare("INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES ('u', ?, 'ai_generation', ?, 9999)").run(A.uid, day);
     const r = await upload(A.token, longText(3000, 'biologiya'), 'f.txt');
     assert.deepEqual([r.status, r.json.code, r.json.paywall, r.json.isLimitReached], [402, 'QUOTA_EXCEEDED', true, true]);

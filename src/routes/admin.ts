@@ -11,7 +11,7 @@ import { escapeHtml } from '../lib/security.ts';
 import {
   getDatabase, getUser, addAuditLog, updatePromoCode, promoCodeById, bulkGrantSubscriptions, listUsers, getUserOverview, listSubscriptions, getAuditLogs, markBotBlocked, type UserSegment,
 } from '../lib/db.ts';
-import { MAX_QUESTIONS_CEILING, PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, type PaidPlanId } from '../lib/plan-defaults.ts';
+import { MAX_QUESTIONS_CEILING, PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, realFeatures, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { usageReport } from '../lib/events.ts';
 import { isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
@@ -19,6 +19,7 @@ import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
 import { giftText, sendTelegramMessage } from '../services/telegram-bot.ts';
 import { createAdminPaymentsRouter } from './admin-payments.ts';
+import { tashkentDay } from '../../shared/tashkent.ts';
 
 const planIdSchema = z.enum(['free', 'start', 'pro', 'master']);
 
@@ -67,7 +68,7 @@ function listPlans() {
     isActive: Boolean(r.is_active),
     badge: r.badge,
     popular: Boolean(r.popular),
-    features: r.features ? JSON.parse(r.features) : [],
+    features: realFeatures(r.features),
     entitlements: JSON.parse(r.entitlements),
   }));
 }
@@ -201,7 +202,7 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     db.prepare('UPDATE users SET ai_limit_override = ? WHERE id = ?').run(limit, user.id);
     if (resetToday) {
       db.prepare(`DELETE FROM usage_counters WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
-        .run(user.id, new Date().toISOString().slice(0, 10));
+        .run(user.id, tashkentDay());
     }
     addAuditLog(actor(req), 'set_ai_limit', 'user', user.id, { limit, resetToday: Boolean(resetToday), reason });
     res.json({ success: true, entitlements: getEffectiveEntitlements(user.id) });

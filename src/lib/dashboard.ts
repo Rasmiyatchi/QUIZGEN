@@ -1,5 +1,5 @@
 /** Kabinet ma'lumoti: saytdagi (pages/Home) va Mini App'dagi (tma/AppHome) bosh sahifa uchun umumiy */
-export interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; mistakes: number; /** Guruh xonasi ochilgan */ hasRoom?: boolean }
+export interface Row { id: string; title: string; ticket: number | null; total: number; reviewCount: number; percentage: number | null; /** 0 ga yaxlitlangan, lekin to'g'ri javob bor */ underOne?: true; mistakes: number; /** Guruh xonasi ochilgan */ hasRoom?: boolean }
 /** Sessiya taqvimidagi imtihon. days: Toshkent bo'yicha necha kun qoldi, 0 — bugun */
 export interface Exam { id: string; title: string; quizId: string | null; date: string; days: number }
 /** GET /api/me/dashboard */

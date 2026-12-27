@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Check, Pencil } from 'lucide-react';
+import { Check, Pencil, X } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
 import type { Split } from '../lib/upload';
+import { ACCEPT_TEXT, countReasons, isMediaReason, mediaLines, REVIEW_REASON_TEXT, type ReviewReason } from '../../shared/draft';
 import { cn } from '../lib/utils';
 import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
@@ -19,13 +20,18 @@ interface Item {
   id: string;
   question: string;
   options: string[];
-  reviewReason: 'none' | 'multiple';
+  reviewReason: ReviewReason;
   sourceText?: string | null;
   /** Fayldagi o'rni, 1 dan */
   position: number;
   /** null — egasi hali belgilamagan */
   answer: number | null;
+  /** Rasm yoki formula sabab to'xtagan savol: fayldagi javob */
+  fileAnswer?: number;
+  /** Egasi testdan olib tashlagan */
+  removed?: boolean;
 }
+const waits = (q: Item) => q.answer === null && !q.removed;
 interface Data {
   quiz: { id: string; title: string; slug: string; visibility: string };
   total: number;
@@ -35,7 +41,8 @@ interface Data {
 const SEPARATOR = /^\s*(\+{3,}|={3,})\s*$/;
 const MARK = /^\s*[#*]|\(\+\)\s*$/;
 
-function reasonText({ reviewReason, sourceText }: Item): string {
+function reasonText({ reviewReason, sourceText, fileAnswer }: Item): string {
+  if (isMediaReason(reviewReason)) return `${REVIEW_REASON_TEXT[reviewReason]}${fileAnswer === undefined ? ". To'g'ri javob ham aniq emas" : ''}`;
   const lines = (sourceText || '').split('\n');
   const hemis = lines.some((l) => SEPARATOR.test(l));
   if (reviewReason === 'multiple') return hemis ? `${lines.filter((l) => /^\s*#/.test(l)).length || 'Bir nechta'} ta variant # bilan belgilangan`.replace('nechta ta', 'nechta') : "Bir nechta variant to'g'ri deb belgilangan";
@@ -57,18 +64,23 @@ export default function Review() {
     setError(null);
     try {
       const d = await api('GET', `/api/quizzes/${quizId}/review`);
-      const items: Item[] = [...d.questions.map((q: any) => ({ ...q, answer: null })), ...d.answered.map((q: any) => ({ ...q, answer: q.correctAnswer }))]
-        .sort((a, b) => a.position - b.position);
+      const item = (q: any, state: Partial<Item>): Item => ({ ...q, answer: null, fileAnswer: q.correctAnswer, ...state });
+      const items = [
+        ...d.questions.map((q: any) => item(q, {})),
+        ...d.answered.map((q: any) => item(q, { answer: q.correctAnswer })),
+        ...(d.removed || []).map((q: any) => item(q, { removed: true })),
+      ].sort((a, b) => a.position - b.position);
       setData({ quiz: d.quiz, total: d.totalInFile, items });
-      setAt(Math.max(0, items.findIndex((q) => q.answer === null)));
+      setAt(Math.max(0, items.findIndex(waits)));
     } catch (e) {
       setError(e as ApiError);
     }
   }, [api, quizId]);
   useEffect(() => { load(); }, [load]);
 
-  const left = data?.items.filter((q) => q.answer === null).length ?? 0;
-  const ready = data ? data.total - left : 0;
+  const left = data?.items.filter(waits).length ?? 0;
+  const removed = data?.items.filter((q) => q.removed).length ?? 0;
+  const ready = data ? data.total - left - removed : 0;
   const startText = left ? `Hozircha ${ready} tasi bilan boshlash` : 'Testni boshlash';
   const native = useMainButton(ready > 0 ? { text: startText, onClick: () => navigate(`/quiz/${quizId}`) } : null);
 
@@ -94,18 +106,22 @@ export default function Review() {
   const { quiz, total, items } = data;
   const active = items[at];
 
-  const setAnswer = (id: string, answer: number | null) => setData((d) => d && { ...d, items: d.items.map((q) => (q.id === id ? { ...q, answer } : q)) });
-  const mark = async (item: Item, answer: number) => {
-    if (item.answer === answer) return;
-    setAnswer(item.id, answer);
+  // Ekranda darhol o'zgaradi, saqlanmasa eski holatiga qaytadi
+  const change = async (item: Item, next: Partial<Item>, path: string, body: object) => {
+    const put = (q: Item) => setData((d) => d && { ...d, items: d.items.map((x) => (x.id === q.id ? q : x)) });
+    put({ ...item, ...next });
     try {
-      await api('PATCH', `/api/quizzes/${quiz.id}/questions/${item.id}/answer`, { correctAnswer: answer });
+      await api('PATCH', `/api/quizzes/${quiz.id}/questions/${item.id}/${path}`, body);
     } catch (e: any) {
-      setAnswer(item.id, item.answer);
+      put(item);
       toast.error(e.offline ? 'Internet uzildi, javob saqlanmadi. Yana bir marta bosing.' : e.message);
     }
   };
-  const nextOpen = items.map((_, i) => (at + 1 + i) % items.length).find((i) => i !== at && items[i].answer === null);
+  const mark = (item: Item, answer: number) => { if (item.answer !== answer) change(item, { answer, removed: false }, 'answer', { correctAnswer: answer }); };
+  const remove = (item: Item, off: boolean) => change(item, { answer: null, removed: off }, 'removed', { removed: off });
+  const nextOpen = items.map((_, i) => (at + 1 + i) % items.length).find((i) => i !== at && waits(items[i]));
+  const open = countReasons(items.filter(waits).map((q) => ({ ...q, needsReview: true })));
+  const media = mediaLines(open);
 
   return (
     <div className="pb-14 tma:pb-[calc(32px+var(--safe-bottom))]">
@@ -125,10 +141,12 @@ export default function Review() {
         <div className="flex flex-wrap items-end justify-between gap-x-14 gap-y-5.5">
           <div className="max-w-[600px] flex-[1_1_300px]">
             <h1 className="text-[clamp(32px,3.6vw,50px)] leading-[1.08] font-extrabold tracking-[-0.028em] text-balance">
-              {total} savol topildi, <Marked>{left ? `${left} tasi` : 'hammasi'}</Marked> {left ? 'sizni kutyapti' : 'tayyor'}
+              {total} savol topildi, <Marked>{left ? `${left} tasi` : ready ? 'hammasi' : 'hech biri'}</Marked> {left ? 'sizni kutyapti' : ready ? 'tayyor' : 'testda qolmadi'}
             </h1>
             <p className="mt-3.5 text-lg text-ink-2">
-              {left ? "Bu savollarda faylning o'zida to'g'ri javob aniq emas. Bir marta belgilang, butun guruh to'g'ri variantni yodlaydi."
+              {media.length ? [...media, open.answer > 0 && `${open.answer} ta savolda to'g'ri javob aniq emas, uni belgilang.`].filter(Boolean).join(' ')
+                : left ? "Bu savollarda faylning o'zida to'g'ri javob aniq emas. Bir marta belgilang, butun guruh to'g'ri variantni yodlaydi."
+                : removed ? `Tekshirib bo'ldingiz. ${removed} ta savol testdan olib tashlandi, pastda qaytarsa bo'ladi.`
                 : items.length ? "Siz belgilagan javoblar saqlandi. Xato bosgan bo'lsangiz, pastda o'zgartirsa bo'ladi."
                 : "Har bir savolda to'g'ri javob belgilangan ekan. Boshlasangiz bo'ladi."}
             </p>
@@ -142,7 +160,7 @@ export default function Review() {
             <div className="mt-3.5 flex flex-wrap gap-2">
               {split.parts.map((p) => (
                 <Link key={p.id} to={`/review/${p.id}`} replace state={{ split }} aria-current={p.id === quiz.id ? 'page' : undefined} className={cn('flex min-h-11.5 items-center rounded-xl border-[1.5px] px-4.5 font-bold', p.id === quiz.id ? 'border-block bg-block text-on-block' : 'border-line bg-paper')}>
-                  {p.label}{p.review_count > 0 && p.id !== quiz.id && `, ${p.review_count} ta noaniq`}
+                  {p.label}{p.review_count > 0 && p.id !== quiz.id && `, ${p.review_count} tasi tekshirilmagan`}
                 </Link>
               ))}
             </div>
@@ -168,9 +186,10 @@ export default function Review() {
                     type="button"
                     aria-pressed={i === at}
                     onClick={() => setAt(i)}
-                    className={cn('min-h-11.5 rounded-xl border-[1.5px] px-4.5 font-bold', i === at ? 'border-block bg-block text-on-block' : q.answer !== null ? 'border-green-line/60 bg-green-soft text-green' : 'border-line bg-paper')}
+                    className={cn('min-h-11.5 rounded-xl border-[1.5px] px-4.5 font-bold', i === at ? 'border-block bg-block text-on-block' : q.removed ? 'border-line bg-desk text-ink-3' : q.answer !== null ? 'border-green-line/60 bg-green-soft text-green' : 'border-line bg-paper')}
                   >
                     {q.position}-savol{q.answer !== null && <><Check className="ml-1.5 inline size-4" strokeWidth={3} aria-hidden="true" /><span className="sr-only">, belgilangan</span></>}
+                    {q.removed && <><X className="ml-1.5 inline size-4" strokeWidth={3} aria-hidden="true" /><span className="sr-only">, olib tashlangan</span></>}
                   </button>
                 ))}
               </div>
@@ -178,34 +197,43 @@ export default function Review() {
                 <h2 className="text-[clamp(21px,2vw,26px)] leading-[1.3] font-bold tracking-[-0.01em] text-balance break-words whitespace-pre-wrap">{active.question}</h2>
                 <div className="mt-5.5 flex flex-col gap-2.5">
                   {active.options.map((o, k) => (
-                    <AnswerOption key={k} letter={String.fromCharCode(65 + k)} state={active.answer === k ? 'correct' : 'idle'} pressed={active.answer === k} onSelect={() => mark(active, k)} className="min-h-14.5 rounded-[14px]">{o}</AnswerOption>
+                    <AnswerOption key={k} letter={String.fromCharCode(65 + k)} state={(active.answer ?? active.fileAnswer) === k ? 'correct' : 'idle'} pressed={active.answer === k} onSelect={active.removed ? undefined : () => mark(active, k)} className={cn('min-h-14.5 rounded-[14px]', active.removed && 'opacity-60')}>{o}</AnswerOption>
                   ))}
                 </div>
+                {isMediaReason(active.reviewReason) && (
+                  <div className="mt-5.5 flex flex-wrap gap-2.5">
+                    {waits(active) && active.fileAnswer !== undefined && <Button size="sm" className="min-h-12 rounded-xl px-5" onClick={() => mark(active, active.fileAnswer!)}>{ACCEPT_TEXT[active.reviewReason]}</Button>}
+                    <Button variant="outline" size="sm" className="min-h-12 rounded-xl px-5" onClick={() => remove(active, !active.removed)}>{active.removed ? 'Testga qaytarish' : 'Testdan olib tashlash'}</Button>
+                  </div>
+                )}
                 <div className="mt-5.5 flex min-h-12 flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
-                  <span aria-live="polite" className="text-ink-2">{active.answer === null ? "To'g'ri variantni bosing." : "Belgilandi. O'zgartirish uchun boshqasini bosing."}</span>
-                  {nextOpen !== undefined && <Button variant="outline" size="sm" className="min-h-12 rounded-xl border-pen px-5 text-link" onClick={() => setAt(nextOpen)}>Keyingi noaniq savol</Button>}
+                  <span aria-live="polite" className="text-ink-2">{active.removed ? 'Bu savol testda yo\'q.'
+                    : active.answer !== null ? "Belgilandi. O'zgartirish uchun boshqasini bosing."
+                    : !isMediaReason(active.reviewReason) ? "To'g'ri variantni bosing."
+                    : active.fileAnswer === undefined ? `${ACCEPT_TEXT[active.reviewReason]} bo'lsa, to'g'ri variantni bosing.` : 'Yashil variant faylda belgilangan.'}</span>
+                  {nextOpen !== undefined && <Button variant="outline" size="sm" className="min-h-12 rounded-xl border-pen px-5 text-link" onClick={() => setAt(nextOpen)}>{media.length ? 'Keyingi savol' : 'Keyingi noaniq savol'}</Button>}
                 </div>
               </Ticket>
             </section>
           </div>
         )}
 
-        {left === 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setData((d) => d && { ...d, quiz: { ...d.quiz, visibility } })} /></div>}
+        {left === 0 && ready > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setData((d) => d && { ...d, quiz: { ...d.quiz, visibility } })} /></div>}
       </div>
     </div>
   );
 }
 
-/** Har savolga bitta katak: ko'k — tayyor, sariq — sizni kutyapti, yashil — siz belgiladingiz. */
+/** Har savolga bitta katak: ko'k — tayyor, sariq — sizni kutyapti, yashil — siz belgiladingiz, bo'sh — olib tashlangan. */
 function Map({ total, items }: { total: number; items: Item[] }) {
-  const byPosition = new globalThis.Map(items.map((q) => [q.position, q.answer]));
-  const waiting = items.filter((q) => q.answer === null).length;
+  const byPosition = new globalThis.Map(items.map((q) => [q.position, q]));
+  const waiting = items.filter(waits).length;
   return (
     <div className="max-w-[620px] flex-[1_1_300px]">
-      <div role="img" aria-label={`${total} ta savol xaritasi, ${waiting ? `${waiting} tasi javob belgilanishini kutmoqda` : 'hammasi tayyor'}`} className="flex flex-wrap gap-[3px]">
+      <div role="img" aria-label={`${total} ta savol xaritasi, ${waiting ? `${waiting} tasi sizni kutmoqda` : 'hammasi tayyor'}`} className="flex flex-wrap gap-[3px]">
         {Array.from({ length: total }, (_, i) => {
-          const answer = byPosition.get(i + 1);
-          return <span key={i} className={cn('size-2.5 rounded-[2.5px]', answer === undefined ? 'bg-pen/45' : answer === null ? 'relative bg-marker ring-2 ring-ink' : 'bg-green-solid')} />;
+          const q = byPosition.get(i + 1);
+          return <span key={i} className={cn('size-2.5 rounded-[2.5px]', !q ? 'bg-pen/45' : q.removed ? 'border border-line' : q.answer === null ? 'relative bg-marker ring-2 ring-ink' : 'bg-green-solid')} />;
         })}
       </div>
     </div>

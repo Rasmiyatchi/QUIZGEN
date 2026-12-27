@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Ticket } from '../components/ui/Ticket';
+import { percentText } from '../../shared/percent';
 
 /** GET /api/rooms/:id */
 interface Room {
@@ -21,11 +22,12 @@ interface Room {
   /** false: test yopilgan yoki o'chirilgan */
   open: boolean;
   people: number;
-  top: { place: number; name: string; percentage: number; isMe: boolean }[];
+  top: { place: number; name: string; percentage: number; underOne?: true; isMe: boolean }[];
   me: Place | null;
   hardest: number | null;
   /** Xonaga kirmagan odamning avvalgi birinchi natijasi */
   earlier: number | null;
+  earlierUnderOne?: true;
 }
 
 /** /room/:id — guruh xonasi: bot xabaridagi "Xonaga kirish" shu yerga olib keladi */
@@ -84,13 +86,13 @@ export default function Room() {
             {me && (
               <p className="mt-4 flex items-center gap-3.5">
                 <span aria-hidden="true" className="flex h-13 min-w-13 shrink-0 items-center justify-center rounded-xl bg-marker px-2 font-mono text-2xl font-bold text-on-marker">{me.place}</span>
-                <span className="min-w-0 leading-snug"><b className="block text-lg">Siz {me.place}-o'rindasiz, {me.percentage}%</b><span className="break-words text-ink-2">{placeNote(me)}</span></span>
+                <span className="min-w-0 leading-snug"><b className="block text-lg">Siz {me.place}-o'rindasiz, {percentText(me.percentage, me.underOne)}%</b><span className="break-words text-ink-2">{placeNote(me)}</span></span>
               </p>
             )}
             <p className="mt-4 text-ink-2">
               {!room.open ? 'Bu test yopilgan yoki o\'chirilgan. Reyting saqlanib turadi, lekin yangi natija qo\'shilmaydi.'
                 : me ? 'Reytingga birinchi imtihoningiz kirgan. Yana yechsangiz, xatolaringiz kamayadi, reyting esa o\'zgarmaydi.'
-                : room.earlier !== null ? `Bu testni oldin yechgansiz, birinchi natijangiz ${room.earlier}%. Xonaga kirsangiz, reytingga shu yoziladi.`
+                : room.earlier !== null ? `Bu testni oldin yechgansiz, birinchi natijangiz ${percentText(room.earlier, room.earlierUnderOne)}%. Xonaga kirsangiz, reytingga shu yoziladi.`
                 : 'Reytingga birinchi imtihoningiz kiradi.'}
               {room.open && !me && ' Ismingiz va natijangiz guruhda ko\'rinadi.'}
             </p>
@@ -109,7 +111,7 @@ export default function Room() {
                   <li key={p.place} className={cn('flex items-center gap-3.5 border-t border-line py-3', p.isMe && '-mx-3 rounded-xl border-transparent bg-marker-soft px-3')}>
                     <span className="w-6 shrink-0 text-right font-mono font-bold text-ink-3">{p.place}</span>
                     <span className="min-w-0 flex-1 truncate font-semibold">{p.name}{p.isMe && ' (siz)'}</span>
-                    <span className="font-mono font-bold">{p.percentage}%</span>
+                    <span className="font-mono font-bold">{percentText(p.percentage, p.underOne)}%</span>
                   </li>
                 ))}
               </ol>

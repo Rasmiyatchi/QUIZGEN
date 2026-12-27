@@ -45,7 +45,7 @@ export default function PromosPanel({ version }: { version: number }) {
             <li key={p.id} className="rounded-card border border-line bg-paper p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-mono text-lg break-all text-ink">{p.code}</b><Status of={state(p)} /></div>
               <p className="mt-1.5 font-semibold text-ink">{valueText(p)}{p.plan_id && `, faqat ${PLAN_NAMES[p.plan_id] ?? p.plan_id}`}</p>
-              <p className="text-[15px] text-ink-3">{p.current_uses} marta ishlatilgan{p.max_uses > 0 && `, chegarasi ${p.max_uses}`}{p.expires_at > 0 && `, ${dateOf(p.expires_at)} gacha`}</p>
+              <p className="text-[15px] text-ink-3">{p.current_uses} marta ishlatilgan{p.max_uses > 0 && `, chegarasi ${p.max_uses}`}{p.expires_at > 0 ? `, ${dateOf(p.expires_at)} gacha` : ', muddatsiz'}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api('PUT', `/api/admin/promo-codes/${p.id}`, { isActive: !p.is_active }), p.is_active ? "Promokod to'xtatildi." : 'Promokod yoqildi.')}>{p.is_active ? "To'xtatish" : 'Yoqish'}</Button>
                 <Button size="sm" variant="quiet" className="text-red" disabled={busy} onClick={() => { setError(''); setRemoving(p); }}>O'chirish</Button>
@@ -62,14 +62,14 @@ export default function PromosPanel({ version }: { version: number }) {
         </Dialog>
       )}
       {form && (
-        <Dialog title="Yangi promokod" onClose={busy ? undefined : () => setForm(null)} actions={<><Button size="sm" variant="outline" disabled={busy} onClick={() => setForm(null)}>Bekor qilish</Button><Button size="sm" loading={busy} disabled={form.code.trim().length < 3 || !(Number(form.value) > 0) || !(Number(form.expiresDays) >= 1)} onClick={create}>Yaratish</Button></>}>
+        <Dialog title="Yangi promokod" onClose={busy ? undefined : () => setForm(null)} actions={<><Button size="sm" variant="outline" disabled={busy} onClick={() => setForm(null)}>Bekor qilish</Button><Button size="sm" loading={busy} disabled={form.code.trim().length < 3 || !(Number(form.value) > 0) || !/^\d+$/.test(form.expiresDays)} onClick={create}>Yaratish</Button></>}>
           <div className="space-y-4">
             <label className="block font-semibold text-ink">Kod<input value={form.code} maxLength={32} placeholder="TALABA2026" onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} className={cn(field, 'mt-1.5 font-mono')} /></label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 items-end gap-3">
               <label className="block font-semibold text-ink">Turi<select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className={cn(field, 'mt-1.5')}><option value="percent">Foiz</option><option value="fixed">So'm</option><option value="free_days">Bepul kun</option></select></label>
               <label className="block font-semibold text-ink">Qiymati<input type="number" min={1} inputMode="numeric" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} className={cn(field, 'mt-1.5')} /></label>
               <label className="block font-semibold text-ink">Tarif<select value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })} className={cn(field, 'mt-1.5')}><option value="">{form.type === 'free_days' ? 'Start' : 'Hammasi'}</option>{['start', 'pro', 'master'].filter((p) => form.type !== 'free_days' || p !== 'start').map((p) => <option key={p} value={p}>{PLAN_NAMES[p]}</option>)}</select></label>
-              <label className="block font-semibold text-ink">Necha kun amal qiladi<input type="number" min={1} max={3650} inputMode="numeric" value={form.expiresDays} onChange={(e) => setForm({ ...form, expiresDays: e.target.value })} className={cn(field, 'mt-1.5')} /></label>
+              <label className="block font-semibold text-ink">Necha kun amal qiladi <span className="font-normal text-ink-3">(0: muddatsiz)</span><input type="number" min={0} max={3650} inputMode="numeric" value={form.expiresDays} onChange={(e) => setForm({ ...form, expiresDays: e.target.value })} className={cn(field, 'mt-1.5')} /></label>
             </div>
             <label className="block font-semibold text-ink">Necha marta ishlatiladi <span className="font-normal text-ink-3">(0: chegarasiz)</span><input type="number" min={0} inputMode="numeric" value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} className={cn(field, 'mt-1.5')} /></label>
             <p role="alert" className="font-semibold text-red">{error}</p>

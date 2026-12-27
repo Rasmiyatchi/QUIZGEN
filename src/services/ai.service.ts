@@ -41,6 +41,8 @@ interface ModelInfo {
 
 /**
  * Narxlar: aistudio.google.com/docs/pricing (Standard), 2026-12-24 da tekshirilgan.
+ * `gemini-2.5-flash-lite` o'chirilmagan va o'chirish sanasi e'lon qilinmagan, lekin Google 2.5 modellarni faqat ularni avval ishlatgan
+ * akkauntlarga ochadi (docs/models). `gemini-3.1-flash-lite` 2027-yil 7-mayda o'chadi (docs/deprecations). 2026-12-27 holati.
  * 2.5 modellar `thinkingBudget`, 3.x modellar `thinkingLevel` qabul qiladi: noto'g'risi yuborilsa Gemini xato qaytaradi.
  */
 const MODELS: Record<string, ModelInfo> = {
@@ -56,6 +58,9 @@ function findModel(name: string): ModelInfo | null {
   const key = Object.keys(MODELS).filter((k) => name === k || name.startsWith(`${k}-`)).sort((a, b) => b.length - a.length)[0];
   return key ? MODELS[key] : null;
 }
+
+/** Google yangi loyihalarga tavsiya qiladigan arzon model */
+export const SUGGESTED_MODEL = 'gemini-3.5-flash-lite';
 
 export const isKnownModel = (name: string) => findModel(name) !== null;
 
@@ -102,14 +107,17 @@ export function onAiBudgetExhausted(fn: BudgetHook) {
   budgetHook = fn;
 }
 
+/** Bu xabar bugun hali yuborilmaganmi (server qayta ishga tushsa ham kuniga bir marta) */
+function firstToday(key: string): boolean {
+  return Number(getDatabase().prepare(`
+    INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES (?, ?, 'system', datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = 'system', updated_at = datetime('now') WHERE value <> excluded.value
+  `).run(key, tashkentDay()).changes) === 1;
+}
+
 function announceBudget() {
   if (budgetMicro() === 0) return; // budjet ataylab 0 qilingan
-  const day = tashkentDay();
-  const r = getDatabase().prepare(`
-    INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('ai_budget_alert_day', ?, 'system', datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = 'system', updated_at = datetime('now') WHERE value <> excluded.value
-  `).run(day);
-  if (Number(r.changes) !== 1) return;
+  if (!firstToday('ai_budget_alert_day')) return;
   const info = { spentUsd: spentSince(dayStart()) / 1e6, budgetUsd: env.AI_DAILY_BUDGET_USD };
   console.warn(`[AI] kunlik budjet tugadi: $${info.spentUsd.toFixed(4)} / $${info.budgetUsd}`);
   budgetHook?.(info);
@@ -178,6 +186,34 @@ export function parseItems(text: string): unknown[] {
 /** Kalit, model yoki so'rov xato bo'lsa qayta urinish foydasiz (429 va 5xx dan tashqari). */
 const isPermanent = (e: any) => e instanceof AiBudgetError || (e?.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408);
 
+let modelHook: ((text: string) => void) | null = null;
+/** Google modelni topmasa (404) chaqiriladi, kuniga bir marta. Matn tayyor: nima bo'lgani va qaysi sozlamani o'zgartirish. */
+export function onAiModelMissing(fn: (text: string) => void) {
+  modelHook = fn;
+}
+/** Telegram HTML. Model nomi .env dan keladi, u yerda faqat harf, raqam, nuqta va chiziqcha borligi tekshirilgan. */
+export function modelMissingText(model: string): string {
+  const price = (name: string) => { const m = modelInfo(name); return `${name}: kirish $${m.input}, chiqish $${m.output}`; };
+  return [
+    `<b>AI ishlamayapti: Google ${model} modelini topmadi</b>`,
+    "Model o'chirilgan yoki sizning kalitingizga ochilmagan. HEMIS fayl o'qish ishlayapti.",
+    `Serverda /etc/quizgen/.env faylida shu qatorni o'zgartiring:\n<code>GEMINI_MODEL=${SUGGESTED_MODEL}</code>\nKeyin: <code>sudo systemctl restart quizgen</code>`,
+    `1 mln token narxi. ${[SUGGESTED_MODEL, ...(isKnownModel(model) && model !== SUGGESTED_MODEL ? [model] : [])].map(price).join('. ')}.`,
+  ].join('\n\n');
+}
+
+/** Kalit va modelni bitta kichik so'rov bilan tekshirish (scripts/check-ai.ts). Budjetga yozilmaydi: narxi 0.001 dollardan kam. */
+export async function pingAi(apiKey: string, model: string): Promise<{ text: string; model: string; costUsd: number }> {
+  const r = await new GoogleGenAI({ apiKey, httpOptions: { timeout: 30_000 } }).models.generateContent({
+    model,
+    contents: [{ role: 'user', parts: [{ text: 'Faqat "ishlayapti" deb javob ber.' }] }],
+    config: { maxOutputTokens: 200, thinkingConfig: modelInfo(model).thinking },
+  });
+  const u = r.usageMetadata;
+  const used = r.modelVersion && isKnownModel(r.modelVersion) ? r.modelVersion : model;
+  return { text: (r.text || '').trim(), model: used, costUsd: costMicro(used, u?.promptTokenCount ?? 0, (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0)) / 1e6 };
+}
+
 export const aiClient = {
   async generate(source: string, count: number, difficulty: Difficulty, ctx: AiContext = {}): Promise<unknown[]> {
     if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY serverda sozlanmagan.');
@@ -227,6 +263,10 @@ Faqat JSON massiv qaytaring.`;
         return parseItems(text);
       } catch (e: any) {
         if (!(e instanceof AiBudgetError)) lastError = { at: Date.now(), message: String(e?.message || e).slice(0, 300) };
+        if (e?.status === 404 && firstToday('ai_model_alert_day')) {
+          console.error(`[AI] model topilmadi: ${model}`);
+          modelHook?.(modelMissingText(model));
+        }
         if (attempt > 0 || isPermanent(e)) throw e;
       } finally {
         release();

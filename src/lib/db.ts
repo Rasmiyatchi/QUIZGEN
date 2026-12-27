@@ -9,6 +9,8 @@ import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 import { track } from './events.ts';
 import { listExams, solvedDays } from './planner.ts';
 import { addDays, SQL_TASHKENT, tashkentDay } from '../../shared/tashkent.ts';
+import { underOne } from '../../shared/percent.ts';
+import { countReasons, isMediaReason, type ReviewCounts, type ReviewReason } from '../../shared/draft.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -92,10 +94,9 @@ export interface QuestionRecord {
   correctAnswer: number;
   explanation?: string;
   order_num?: number;
-  /** Fayldan to'g'ri javobi aniqlanmagan: egasi belgilaguncha urinishga kirmaydi */
+  /** Fayldan to'liq o'qilmagan (javobi noaniq, rasm yoki formulasi bor): egasi tekshirguncha urinishga kirmaydi */
   needsReview?: boolean;
-  /** none — belgi yo'q, multiple — bir nechta belgi */
-  reviewReason?: 'none' | 'multiple' | null;
+  reviewReason?: ReviewReason | null;
   sourceText?: string | null;
 }
 
@@ -272,11 +273,21 @@ export function countReviewQuestions(quizId: string): number {
   return (dbInstance.prepare('SELECT COUNT(*) AS c FROM questions WHERE quiz_id = ? AND needs_review = 1').get(quizId) as any).c || 0;
 }
 
+/** Tekshirishni kutayotgan savollar sababi bo'yicha (bitta fayldan chiqqan testlar uchun birga) */
+export function getReviewCounts(quizIds: string[]): ReviewCounts {
+  return countReasons(dbInstance.prepare(`
+    SELECT 1 AS needsReview, review_reason AS reviewReason FROM questions WHERE quiz_id IN (SELECT value FROM json_each(?)) AND needs_review = 1
+  `).all(JSON.stringify(quizIds)) as any[]);
+}
+
+/** needs_review: 0 testda, 1 egasini kutmoqda, 2 egasi testdan olib tashlagan (qaytarishi mumkin) */
+const REMOVED = 2;
+
 /**
  * O'qishda noaniq chiqqan savollar, egasi javobini belgilaganlari ham (needsReview = false). Faqat test egasiga beriladi.
  * position — savolning fayldagi o'rni (1 dan), total — testdagi hamma savollar.
  */
-export function getReviewQuestions(quizId: string): (QuestionRecord & { position: number; total: number })[] {
+export function getReviewQuestions(quizId: string): (QuestionRecord & { position: number; total: number; removed: boolean })[] {
   const rows = dbInstance.prepare(`
     SELECT * FROM (
       SELECT q.*, ROW_NUMBER() OVER (ORDER BY q.order_num, q.rowid) AS position, COUNT(*) OVER () AS total
@@ -284,7 +295,7 @@ export function getReviewQuestions(quizId: string): (QuestionRecord & { position
     ) WHERE review_reason IS NOT NULL OR needs_review = 1 ORDER BY position
   `).all(quizId) as any[];
   return rows.map((r) => ({
-    ...mapQuestion(r), needsReview: r.needs_review === 1, reviewReason: r.review_reason || 'none', sourceText: r.source_text, position: r.position, total: r.total,
+    ...mapQuestion(r), needsReview: r.needs_review === 1, removed: r.needs_review === REMOVED, reviewReason: r.review_reason || 'none', sourceText: r.source_text, position: r.position, total: r.total,
   }));
 }
 
@@ -297,7 +308,22 @@ export function setReviewAnswer(quizId: string, questionId: string, correctAnswe
   if (!row) return 'not_found';
   if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= JSON.parse(row.options).length) return 'bad_option';
   dbInstance.prepare('UPDATE questions SET correct_answer = ?, needs_review = 0 WHERE id = ?').run(correctAnswer, questionId);
+  recountQuestions(quizId);
+  return 'ok';
+}
+const recountQuestions = (quizId: string) =>
   dbInstance.prepare('UPDATE quizzes SET total_questions = (SELECT COUNT(*) FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0) WHERE id = ?').run(quizId, quizId);
+
+/**
+ * Rasmi yoki formulasi o'tmagan savolni testdan olib tashlaydi (removed = false: qaytaradi, savol yana egasini kutadi).
+ * Savol bazada qoladi. Test yechilgan bo'lsa, unga kirib bo'lgan savolga tegilmaydi: natijalar shunga bog'langan.
+ */
+export function setReviewRemoved(quizId: string, questionId: string, removed: boolean): 'ok' | 'not_found' | 'in_use' {
+  const row = dbInstance.prepare("SELECT needs_review FROM questions WHERE id = ? AND quiz_id = ? AND review_reason IN ('image', 'formula')").get(questionId, quizId) as any;
+  if (!row) return 'not_found';
+  if (removed && !row.needs_review && dbInstance.prepare('SELECT 1 FROM attempts WHERE quiz_id = ? LIMIT 1').get(quizId)) return 'in_use';
+  if (removed || row.needs_review === REMOVED) dbInstance.prepare('UPDATE questions SET needs_review = ? WHERE id = ?').run(removed ? REMOVED : 1, questionId);
+  recountQuestions(quizId);
   return 'ok';
 }
 
@@ -353,7 +379,8 @@ function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
       quizId,
       q.question || (q as any).question_text || '',
       JSON.stringify(q.options || []),
-      q.needsReview ? -1 : q.correctAnswer !== undefined ? q.correctAnswer : ((q as any).correct_answer ?? 0),
+      // Rasm yoki formula sabab to'xtagan savolda javob ma'lum bo'lishi mumkin, qolganlarida taxmin saqlanmaydi
+      q.needsReview && !isMediaReason(q.reviewReason) ? -1 : q.correctAnswer !== undefined ? q.correctAnswer : ((q as any).correct_answer ?? 0),
       q.explanation || null,
       idx,
       q.needsReview ? 1 : 0,
@@ -1000,10 +1027,10 @@ export function getDashboard(userId: string, limit = 20) {
   const byQuiz = openMistakesByQuiz(dbInstance, userId);
   const rows = dbInstance.prepare(`
     WITH last AS (
-      SELECT quiz_id, percentage, ROW_NUMBER() OVER (PARTITION BY quiz_id ORDER BY completed_at DESC, rowid DESC) AS n
+      SELECT quiz_id, percentage, score, ROW_NUMBER() OVER (PARTITION BY quiz_id ORDER BY completed_at DESC, rowid DESC) AS n
       FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong' AND scope <> 'bot'
     )
-    SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, last.percentage, COUNT(*) OVER () AS all_count,
+    SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, last.percentage, last.score, COUNT(*) OVER () AS all_count,
            (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count,
            EXISTS (SELECT 1 FROM rooms r WHERE r.quiz_id = q.id) AS has_room
     FROM quizzes q LEFT JOIN last ON last.quiz_id = q.id AND last.n = 1
@@ -1056,6 +1083,7 @@ export function getDashboard(userId: string, limit = 20) {
       total: r.total_questions,
       reviewCount: r.review_count,
       percentage: r.percentage === null ? null : Math.round(r.percentage),
+      ...underOne(r.percentage, r.score),
       mistakes: byQuiz[r.id] || 0,
       hasRoom: Boolean(r.has_room),
     })),
@@ -1117,7 +1145,7 @@ export function getUserStats(userId: string) {
   const user = getUser(userId);
   // Vaqti tugab yopilgan urinish ham natija; faqat davom etayotgani sanalmaydi
   const done = dbInstance.prepare(`
-    SELECT COUNT(*) AS n, COALESCE(ROUND(AVG(percentage)), 0) AS avg, COALESCE(MAX(percentage), 0) AS best
+    SELECT COUNT(*) AS n, COALESCE(ROUND(AVG(percentage)), 0) AS avg, COALESCE(MAX(percentage), 0) AS best, COALESCE(SUM(score), 0) AS rights
     FROM attempts WHERE user_id = ? AND COALESCE(status, 'completed') <> 'in_progress'
   `).get(userId) as any;
 
@@ -1155,6 +1183,7 @@ export function getUserStats(userId: string) {
     total_quizzes_created: countUserQuizzes(userId),
     avg_percentage: done.avg,
     best_score: done.best,
+    any_right: done.rights > 0,
     streak_days: streakDays,
     xp,
     rank_title: rankTitle,
@@ -1674,8 +1703,8 @@ export function getAdminStats() {
       revenueToday: sumRevenue(day),
       revenue7d: sumRevenue(iso(7)),
       revenue30d: sumRevenue(iso(30)),
-      aiUsageToday: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day = ?`, day),
-      aiUsage7d: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day >= ?`, dayAgo(7)),
+      aiUsageToday: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day = ?`, tashkentDay()),
+      aiUsage7d: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day >= ?`, addDays(tashkentDay(), -7)),
       pendingOrders: one(`SELECT count(*) AS c FROM orders WHERE status = 'pending_review'`),
       openReports: one(`SELECT count(*) AS c FROM quiz_reports WHERE status = 'pending'`),
       activeSubscriptions: activeSubs
@@ -1778,26 +1807,17 @@ export function revenueReport(days = 30) {
 // 8. ADMIN V2 FUNKSIYALARI (M8)
 // ===================================================
 
+/** false: bunday foydalanuvchi yo'q */
 export function banUser(userId: string, reason: string, adminId: string): boolean {
-  if (!dbInstance) return false;
-  try {
-    dbInstance.prepare('UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?').run(reason, userId);
-    addAuditLog(adminId, 'ban_user', 'user', userId, { reason });
-    return true;
-  } catch {
-    return false;
-  }
+  if (!dbInstance.prepare('UPDATE users SET is_banned = 1, ban_reason = ? WHERE id = ?').run(reason, userId).changes) return false;
+  addAuditLog(adminId, 'ban_user', 'user', userId, { reason });
+  return true;
 }
 
 export function unbanUser(userId: string, adminId: string): boolean {
-  if (!dbInstance) return false;
-  try {
-    dbInstance.prepare('UPDATE users SET is_banned = 0, ban_reason = NULL WHERE id = ?').run(userId);
-    addAuditLog(adminId, 'unban_user', 'user', userId, {});
-    return true;
-  } catch {
-    return false;
-  }
+  if (!dbInstance.prepare('UPDATE users SET is_banned = 0, ban_reason = NULL WHERE id = ?').run(userId).changes) return false;
+  addAuditLog(adminId, 'unban_user', 'user', userId, {});
+  return true;
 }
 
 export function bulkGrantSubscriptions(
@@ -1964,12 +1984,13 @@ export function createPromoCode(
   value: number,
   planId?: string,
   maxUses = 100,
+  /** 0: muddatsiz */
   expiresDays = 30
 ): any {
   if (!dbInstance) return { id: generateId(), code, type, value };
   const id = generateId();
   const cleanCode = code.trim().toUpperCase();
-  const expiresAt = Date.now() + (expiresDays * 24 * 60 * 60 * 1000);
+  const expiresAt = expiresDays > 0 ? Date.now() + expiresDays * 24 * 60 * 60 * 1000 : 0;
   dbInstance.prepare(`
     INSERT OR REPLACE INTO promo_codes (id, code, type, value, plan_id, max_uses, current_uses, expires_at, is_active, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1, datetime('now'))

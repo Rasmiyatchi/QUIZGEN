@@ -4,8 +4,9 @@
  * Magic-bytes tekshiruvi asosiy oqimda (arzon) bajariladi.
  */
 import { createRequire } from 'module';
-import { extractDocxText } from '../../shared/parser/docx-extract.ts';
+import { extractDocxText, inlineMath } from '../../shared/parser/docx-extract.ts';
 import { parseHemisQuizWithReport, preprocessHtmlDocx } from '../../shared/parser/hemis-parser.ts';
+import { withoutMarks } from '../../shared/parser/marks.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -32,10 +33,22 @@ export function detectFileKind(fileName: string, mimeType?: string): FileKind | 
   return null;
 }
 
+/**
+ * pdf-parse sahifani chizish uchun C++ modul (@napi-rs/canvas) ni ham yuklaydi, matn o'qishga u kerak emas.
+ * Bu modul yuklangan worker to'xtatilsa, butun jarayon yiqilishi mumkin (Windows'da 0xC0000005), shuning uchun o'rniga bo'sh sinflar qo'yiladi.
+ */
+function skipCanvas() {
+  try {
+    const id = require.resolve('@napi-rs/canvas');
+    require.cache[id] ??= { id, filename: id, loaded: true, exports: { DOMMatrix: class {}, ImageData: class {}, Path2D: class {} } } as any;
+  } catch { /* o'rnatilmagan: yuklanmaydi ham */ }
+}
+
 export async function extractTextByKind(buffer: Buffer, kind: FileKind): Promise<string> {
   let text = '';
   if (kind === 'pdf') {
     try {
+      skipCanvas();
       const pdfParseModule = require('pdf-parse');
       if (typeof pdfParseModule === 'function') {
         const data = await pdfParseModule(buffer);
@@ -62,19 +75,25 @@ export async function extractTextByKind(buffer: Buffer, kind: FileKind): Promise
     }
     if (!text) {
       const mammoth = require('mammoth');
+      const readable = await inlineMath(buffer);
+      // Rasmning o'zi kerak emas: aks holda har biri base64 matn bo'lib xotiraga tushadi
+      const convertImage = mammoth.images.imgElement(async () => ({ src: '' }));
       try {
-        const htmlRes = await mammoth.convertToHtml({ buffer });
+        const htmlRes = await mammoth.convertToHtml({ buffer: readable }, { convertImage });
         if (htmlRes.value && htmlRes.value.length > 50) text = preprocessHtmlDocx(htmlRes.value);
       } catch {
         /* quyidagi raw zaxira */
       }
       if (!text || text.length < 20) {
-        const rawRes = await mammoth.extractRawText({ buffer });
+        const rawRes = await mammoth.extractRawText({ buffer: readable });
         text = rawRes.value || '';
       }
     }
   } else {
     text = decodeText(buffer);
   }
-  return text.trim();
+  return withoutMarks(text).trim() ? text.trim() : ''; // faqat rasmdan iborat faylda o'qiydigan matn yo'q
 }
+
+/** PDF'da rasm bormi. Rasm obyektining sarlavhasi siqilmaydi, shuning uchun sahifani chizmasdan ham ko'rinadi. */
+export const pdfHasImages = (buffer: Buffer) => /\/Subtype\s*\/Image\b/.test(buffer.toString('latin1'));

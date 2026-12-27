@@ -7,6 +7,7 @@ import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { percentText } from '../../shared/percent';
 
 /** GET /api/attempts */
 interface Row {
@@ -24,7 +25,7 @@ interface Row {
   /** Tugallanmagan urinishda javob berilgan savollar */
   answered: number | null;
 }
-interface Stats { total_attempts: number; avg_percentage: number; best_score: number }
+interface Stats { total_attempts: number; avg_percentage: number; best_score: number; any_right?: boolean }
 
 const MODES: Record<Row['mode'], string> = { exam: 'imtihon', study: "o'rganish", retry_wrong: 'xatolar' };
 const modeOf = (r: Row) => (r.scope === 'bot' ? 'botda' : MODES[r.mode]);
@@ -67,7 +68,7 @@ export default function History() {
   const open = (r: Row) => (r.status !== 'in_progress' ? `/result/${r.id}` : `${r.scope === 'mistakes' ? '/mistakes' : `/quiz/${r.quiz_id}`}?attemptId=${r.id}`);
   const result = (r: Row) => (r.status === 'in_progress'
     ? <span className="text-ink-3">tugallanmagan</span>
-    : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{r.percentage}%</span>);
+    : <span className={cn('font-mono font-bold', r.percentage >= GOOD ? 'text-green' : 'text-red')}>{percentText(r.percentage, r.score)}%</span>);
 
   return (
     <div className="min-h-page bg-page">
@@ -81,7 +82,7 @@ export default function History() {
         {rows && rows.length > 0 && (
           <>
             {stats && stats.total_attempts > 0 && (
-              <p className="mt-3 text-lg text-ink-2">{stats.total_attempts} marta yechgansiz. O'rtacha natija {stats.avg_percentage}%, eng yaxshisi {stats.best_score}%.</p>
+              <p className="mt-3 text-lg text-ink-2">{stats.total_attempts} marta yechgansiz. O'rtacha natija {percentText(stats.avg_percentage, stats.any_right)}%, eng yaxshisi {percentText(stats.best_score, stats.any_right)}%.</p>
             )}
             <table className="mt-8 w-full border-separate border-spacing-0 text-left">
               <thead>

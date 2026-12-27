@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
+import { percentText } from '../../shared/percent';
 
 /** Xonadagi o'rin: GET /api/rooms/:id (me) va GET /api/attempts/:id (room) */
 export interface Place {
   place: number;
   people: number;
   percentage: number;
+  underOne?: true;
   /** Bir pog'ona oldindagi odam va farq, foizda */
   ahead: { name: string; by: number } | null;
 }
@@ -22,7 +24,7 @@ export function RoomPlace({ room, percent }: { room: Place & { id: string }; /**
       <span aria-hidden="true" className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-marker px-2 font-mono text-xl font-bold text-on-marker">{room.place}</span>
       <span className="min-w-0 flex-1 leading-snug">
         <b className="block text-[17px]">Guruhda {room.place}-o'rin</b>
-        <span className="block break-words text-on-block-2">{placeNote(room)}.{room.percentage !== percent && ` Reytingda birinchi natijangiz: ${room.percentage}%.`}</span>
+        <span className="block break-words text-on-block-2">{placeNote(room)}.{room.percentage !== percent && ` Reytingda birinchi natijangiz: ${percentText(room.percentage, room.underOne)}%.`}</span>
       </span>
       <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
     </Link>

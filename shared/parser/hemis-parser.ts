@@ -12,11 +12,14 @@
  * Hech qachon jimgina birinchi variant olinmaydi; javobni test egasi belgilaydi.
  */
 
+import type { ReviewReason } from '../draft.ts';
+import { IMAGE_MARK, imageLast, mediaReason, subscript, superscript } from './marks.ts';
+
 /**
  * O'qish qoidalari versiyasi. Shu fayl, docx-extract.ts yoki file-extract.ts dagi o'zgarish natijani o'zgartirsa, OSHIRING:
  * aks holda avval yuklangan fayllar keshdan eski natija bilan chiqaveradi (src/lib/file-cache.ts).
  */
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 export interface HemisQuestion {
   question: string;
@@ -25,8 +28,8 @@ export interface HemisQuestion {
   correctAnswer: number;
   explanation?: string;
   needsReview?: boolean;
-  /** none: javob belgisi yo'q (yoki variantlarga mos emas), multiple: bir nechta belgi */
-  reviewReason?: 'none' | 'multiple';
+  /** none: javob belgisi yo'q (yoki variantlarga mos emas), multiple: bir nechta belgi; image, formula: matnga o'tmagan narsa bor (javob ma'lum bo'lishi mumkin) */
+  reviewReason?: ReviewReason;
   /** Savolning fayldagi asl matni (faqat needsReview bo'lsa) */
   sourceText?: string;
 }
@@ -144,6 +147,8 @@ function normalizeLines(text: string): string[] {
   return out;
 }
 
+const MEDIA_WARNING = { image: 'savolda rasm bor', formula: "formula to'liq o'qilmadi" };
+
 /** Bitta savol blokini tahlil qiladi. */
 function parseBlock(lines: string[], label: string, warnings: string[]): HemisQuestion | null {
   const nonEmpty = lines.filter((l) => l.length > 0);
@@ -223,11 +228,12 @@ function parseBlock(lines: string[], label: string, warnings: string[]): HemisQu
     options.length = MAX_OPTIONS;
   }
 
-  const needsReview = correct < 0;
-  if (needsReview) warnings.push(`${label}: ${reason} — qo'lda tekshirish kerak ("${questionText.slice(0, 30)}…")`);
+  const media = mediaReason({ question: questionText, options });
+  const needsReview = correct < 0 || media !== null;
+  if (needsReview) warnings.push(`${label}: ${media ? MEDIA_WARNING[media] : reason} — qo'lda tekshirish kerak ("${questionText.slice(0, 30)}…")`);
   return {
     question: questionText, options, correctAnswer: correct, explanation, needsReview,
-    ...(needsReview ? { reviewReason, sourceText: nonEmpty.join('\n').slice(0, MAX_SOURCE_CHARS) } : {}),
+    ...(needsReview ? { reviewReason: media ?? reviewReason, sourceText: nonEmpty.join('\n').slice(0, MAX_SOURCE_CHARS) } : {}),
   };
 }
 
@@ -305,15 +311,17 @@ function parseSymbolFormat(text: string): { questions: HemisQuestion[]; warnings
       if (correct >= MAX_OPTIONS) correct = -1;
       options.length = MAX_OPTIONS;
     }
-    const needsReview = correct < 0;
+    const question = questionTitle(parts[0], blocks.length);
+    const media = mediaReason({ question, options });
+    const needsReview = correct < 0 || media !== null;
     const multiple = marked.length > 1;
-    if (needsReview) warnings.push(`${label}: ${multiple ? `${marked.length} ta variant to'g'ri deb belgilangan` : "to'g'ri javob belgilanmagan (# yoki * yo'q)"} — qo'lda tekshirish kerak`);
+    if (needsReview) warnings.push(`${label}: ${media ? MEDIA_WARNING[media] : multiple ? `${marked.length} ta variant to'g'ri deb belgilangan` : "to'g'ri javob belgilanmagan (# yoki * yo'q)"} — qo'lda tekshirish kerak`);
     questions.push({
-      question: questionTitle(parts[0], blocks.length),
+      question,
       options,
       correctAnswer: correct,
       needsReview,
-      ...(needsReview ? { reviewReason: multiple ? 'multiple' as const : 'none' as const, sourceText: parts.join('\n====\n').slice(0, MAX_SOURCE_CHARS) } : {}),
+      ...(needsReview ? { reviewReason: media ?? (multiple ? 'multiple' as const : 'none' as const), sourceText: parts.join('\n====\n').slice(0, MAX_SOURCE_CHARS) } : {}),
     });
   });
   return { questions, warnings };
@@ -362,11 +370,16 @@ export function preprocessHtmlDocx(html: string): string {
   const optStart = new RegExp('^[' + OPT_LETTER + ']\\s*[.)]\\s');
   // Variant abzaci ichida qalin/tagiga chizilgan qism bo'lsa — butun variant to'g'ri javob (`*A) …`)
   const withParas = html
+    .replace(/<img\b[^>]*>/gi, ` ${IMAGE_MARK} `)
+    .replace(/<(sup|sub)>([\s\S]*?)<\/\1>/gi, (_m, tag: string, inner: string) => {
+      const plain = inner.replace(/<[^>]+>/g, '');
+      return /^[\s#*]*$/.test(plain) ? plain : tag.toLowerCase() === 'sup' ? superscript(plain) : subscript(plain);
+    })
     .replace(/<\/tr>/gi, '</p><p></p>')
     .replace(/<\/t[dh]>/gi, '</p>')
     .replace(/<br\s*\/?>/gi, '</p><p>')
     .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, (_m, inner: string) => {
-      const plain = stripTags(inner);
+      const plain = imageLast(stripTags(inner));
       const emph = /<(?:strong|b|u)\b/i.test(inner);
       return '\u0001' + (emph && optStart.test(plain) ? '*' : '') + plain + '\u0002';
     });

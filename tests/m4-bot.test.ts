@@ -5,6 +5,7 @@
 import './helpers/private-db.ts';
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { tashkentDay } from '../shared/tashkent.ts';
 import { initDatabase, getDatabase, getQuiz, getAttempt, upsertUser } from '../src/lib/db.ts';
 import { getSession } from '../src/lib/bot-state.ts';
 import { createBot, MENU } from '../src/bot/index.ts';
@@ -241,7 +242,7 @@ describe('M4 — Telegram bot (grammY)', () => {
 
   test("C) AI: kvota tugagan bo'lsa fon vazifasi ochilmaydi va tarif tugmasi chiqadi", async () => {
     const bot = makeBot();
-    getDatabase().prepare("INSERT OR REPLACE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('uc' + USER, String(USER), new Date().toISOString().slice(0, 10));
+    getDatabase().prepare("INSERT OR REPLACE INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 3)").run('uc' + USER, String(USER), tashkentDay());
     await bot.handleUpdate(cbUpdate('w:m:ai'));
     await bot.handleUpdate(textUpdate('Mavzu'));
     await bot.handleUpdate(cbUpdate('w:ai:n:10'));

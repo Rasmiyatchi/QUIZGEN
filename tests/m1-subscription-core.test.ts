@@ -1,6 +1,7 @@
 import './helpers/private-db.ts';
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { tashkentDay } from '../shared/tashkent.ts';
 import { initDatabase, getDatabase, upsertUser, createOrder, completeOrder, getOrder, PRICING_PLANS } from '../src/lib/db.ts';
 import {
   activateSubscription,
@@ -177,7 +178,7 @@ describe('M1 — AI kvotasi (atomik, xatoda qaytariladi)', () => {
 
   test('qaytarish 0 dan pastga tushirmaydi', () => {
     const u = newUser();
-    const day = new Date().toISOString().slice(0, 10);
+    const day = tashkentDay();
     refundAiQuota(u, day);
     assert.equal(getEffectiveEntitlements(u).ai_today, 0);
   });

@@ -9,6 +9,7 @@ import { getQuizCard } from '../lib/db.ts';
 import { track } from '../lib/events.ts';
 import { firstExam, getRoom, hardestQuestion, joinRoom, listRooms, roomPlace, roomTop, type RoomRecord } from '../lib/rooms.ts';
 import { refreshRooms } from '../services/room-board.ts';
+import { underOne } from '../../shared/percent.ts';
 
 /** Sahifada ko'rinadigan o'rinlar */
 const PAGE_TOP = 50;
@@ -20,6 +21,7 @@ export function createRoomsRouter({ botToken }: { botToken: string }): Router {
   const view = (room: RoomRecord, uid: string) => {
     const quiz = getQuizCard(room.quiz_id);
     const { top, people } = roomTop(room.id, PAGE_TOP);
+    const earlier = firstExam(uid, room.quiz_id);
     return {
       id: room.id,
       quizId: room.quiz_id,
@@ -32,7 +34,8 @@ export function createRoomsRouter({ botToken }: { botToken: string }): Router {
       me: roomPlace(room.id, uid),
       hardest: hardestQuestion(room),
       /** Xonaga kirmagan odamning avvalgi birinchi natijasi: kirsa shu yoziladi */
-      earlier: firstExam(uid, room.quiz_id)?.percentage ?? null,
+      earlier: earlier?.percentage ?? null,
+      ...(earlier && underOne(earlier.percentage, earlier.score).underOne && { earlierUnderOne: true }),
     };
   };
 

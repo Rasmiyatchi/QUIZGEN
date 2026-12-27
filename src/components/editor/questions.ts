@@ -1,6 +1,6 @@
 /** Tahrirdagi savollar: "Yangi test" va muharrir uchun umumiy holat va tekshiruvlar. */
 import { useCallback, useRef, useState } from 'react';
-import type { DraftQuestion } from '../../../shared/draft';
+import { isMediaReason, type DraftQuestion } from '../../../shared/draft';
 
 export interface EditableQuestion extends DraftQuestion {
   /** Ro'yxatdagi doimiy belgi: savol o'chirilsa ham boshqalarining maydonlari almashib ketmaydi */
@@ -14,8 +14,8 @@ let serial = 0;
 export const editable = (q: DraftQuestion & { id?: string }): EditableQuestion => ({ ...q, key: q.id || `yangi${++serial}` });
 export const MAX_OPTIONS = 6;
 
-/** Fayldagi javobi noaniq savol: belgilanmasa ham saqlanadi, keyin tuzatiladi */
-export const isOpen = (q: DraftQuestion) => Boolean(q.needsReview) && q.correctAnswer < 0;
+/** Tekshirilmagan savol (javobi noaniq, rasmi yoki formulasi o'tmagan): shundayligicha ham saqlanadi, keyin tuzatiladi */
+export const isOpen = (q: DraftQuestion) => Boolean(q.needsReview) && (q.correctAnswer < 0 || isMediaReason(q.reviewReason));
 
 export function problemOf(q: DraftQuestion): string | null {
   if (!q.question.trim()) return 'savol matnini yozing';

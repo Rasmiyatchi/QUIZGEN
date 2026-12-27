@@ -9,6 +9,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { getDatabase, getUser, upsertUser, generateId, addAuditLog } from './db.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from './settings.ts';
+import { tashkentDay } from '../../shared/tashkent.ts';
 import {
   PRICING_PLANS,
   PLAN_ENTITLEMENTS,
@@ -60,10 +61,6 @@ export function publicPlanLimits() {
 /** Moslik: eski kod kesh tozalashni chaqiradi. Kesh yo'q (har so'rovda bazadan) — shuning uchun hech narsa qilmaydi. */
 export function clearEntitlementsCache(_userId?: string) {}
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 // ---------------------------------------------------------------------------
 // Tranzaksiya yordamchisi (ichma-ich chaqirilganda tashqi tranzaksiyaga qo'shiladi)
 // ---------------------------------------------------------------------------
@@ -91,7 +88,7 @@ export function inTransaction<T>(fn: () => T): T {
 export function getDailyAiUsage(userId: string): number {
   const row = getDatabase()
     .prepare(`SELECT count FROM usage_counters WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
-    .get(userId, todayStr()) as { count: number } | undefined;
+    .get(userId, tashkentDay()) as { count: number } | undefined;
   return row ? row.count : 0;
 }
 
@@ -101,7 +98,7 @@ export function getDailyAiUsage(userId: string): number {
  */
 export function consumeAiQuota(userId: string, limit: number): string | null {
   if (limit <= 0) return null;
-  const day = todayStr();
+  const day = tashkentDay();
   const res = getDatabase()
     .prepare(`
       INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 1)
