@@ -14,7 +14,7 @@ Bu yerda serverni tayyorlash, yangi versiya chiqarish, orqaga qaytish, zaxiradan
 
 Kerak: Ubuntu 24.04 server (1 vCPU, 1 GB RAM), domen va unga SSH kalit bilan kirish.
 
-1. Domenning DNS A yozuvini server IP manziliga qarating.
+1. Domenning DNS A yozuvini server IP manziliga qarating. `www` yozuvi ham shu serverga qaragan bo'lsa, skript uni sertifikatga qo'shadi va asosiy manzilga yo'naltiradi. Keyin qo'shsangiz, `setup.sh` ni qayta ishga tushiring.
 2. **O'z kompyuteringizda**, loyiha papkasida fayllarni serverga ko'chiring:
    ```
    ssh root@SERVER_IP mkdir -p quizgen-setup
@@ -66,7 +66,7 @@ Buyruqlar ro'yxati va "Ochish" menyu tugmasini server o'zi qo'yadi. Yuqoridagila
 
 ## 2. Yangi versiya chiqarish
 
-GitHub, Actions, **Serverga chiqarish**, Run workflow, `main`.
+`main` ga push qilinsa, o'zi boshlanadi. Qo'lda: GitHub, Actions, **Serverga chiqarish**, Run workflow, `main`.
 
 Avval lint, build va testlar yuradi. Keyin server bazaning zaxirasini oladi, yangi versiyani yoqadi va `/api/health` ni tekshiradi. 40 soniyada javob bo'lmasa, oldingi versiya o'zi qaytadi va GitHub'da xato ko'rinadi. Almashish paytida sayt bir necha soniya "Server yangilanmoqda" deb javob beradi.
 
@@ -163,6 +163,16 @@ sudo journalctl -u quizgen -n 50              # oxirgi loglar
 | Sertifikat muddati o'tgan | `sudo certbot renew`, sababi `/var/log/letsencrypt/` da |
 | Bot javob bermaydi | Logda `bot` so'zini qidiring. "webhook rejimi" qatori yo'q bo'lsa, server yonayotganda Telegram'ga ulanolmagan: `sudo systemctl restart quizgen`. Token almashgan bo'lsa, `.env` ga yangisini yozing |
 | Sayt o'zi qayta yonaveradi | `journalctl` da `oom` yoki `Failed with result` ni qidiring: xotira 600 MB dan oshgan |
+
+### AI ishlayaptimi
+
+Serverda bitta kichik so'rov yuboradi (narxi 0.001 dollardan kam). Kalit ekranga chiqmaydi:
+
+```
+cd /opt/quizgen/current && sudo -u quizgen env NODE_ENV=production DATA_DIR=/var/lib/quizgen DOTENV_CONFIG_PATH=/etc/quizgen/.env node dist/check-ai.js
+```
+
+"Model topilmadi" chiqsa, javobda `.env` ning qaysi qatorini nimaga almashtirish yozilgan. Saytda birinchi marta shunday xato chiqsa, bot adminga ham xuddi shu xabarni yuboradi (kuniga bir marta).
 
 ## 7. Kalit oshkor bo'lsa
 

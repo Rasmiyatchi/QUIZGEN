@@ -40,6 +40,12 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **Katta HEMIS fayli** (egasining xabari) | mingdan ortiq savolli fayl endi saqlanadi, uzilgan ajratuvchilar tuzatiladi, savol raqami matndan tushadi, UTF-16 `.txt`, saqlash 3,4 s o'rniga 27 ms (DEC-031) | `fix/katta-hemis-fayl` | ✅ 511/511 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy fayl `.txt` va Word ko'rinishida saytda va botda sinaldi |
 | **Katta faylni bo'lish** (egasining qarori) | bitta testga sig'magan fayl tartib bilan bir nechta testga bo'linadi, qismlar saytda va botda yonma-yon (DEC-032) | `feat/faylni-bolish` | ✅ 518/518 test, Playwright 25/25. Landing JS 107,6 KB. 1197 savolli haqiqiy fayl saytda (kompyuter va telefon o'lchamida) va soxta Telegram bilan botda sinaldi |
 
+## v6 (TZ: `docs/TZ_V6.md`)
+
+| Bosqich | Mazmun | Branch | Holat |
+|---|---|---|---|
+| **F0** Jimgina yo'qoladigan narsalar | daraja, indeks va formula matnga o'tadi, rasm va o'qilmagan formula egasiga ko'rsatiladi, matnli ramka savolni buzmaydi, `www`, AI kuni Toshkent bo'yicha, muddatsiz promokod, yo'q odamni bloklash, `<1` foiz, `check-ai`, PDF oqimi serverni yiqitmaydi (DEC-033) | `v6/f0-parser` | ✅ 566/566 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy AI kaliti va haqiqiy `www` sertifikati bilan sinov serverda, egasida |
+
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Master tarifidagi "Ustuvor server tezligi" kodda amalga oshirilmagan (`priority` hech qayerda ishlatilmaydi).
 * `expiresDays=0` promokod darhol eskiradi. Yo'q foydalanuvchini bloklash "muvaffaqiyatli" deydi.
@@ -49,7 +55,8 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Bot oddiy savolni hech kimga uzatmaydi, faqat `/paysupport` xabari adminlarga boradi. "Aloqa" sahifasi esa savollar uchun ham botni ko'rsatadi. Egasi manzil berishi kerak.
 * Telegram bot va Mini App ichida raqamli xizmatni faqat Stars bilan sotishga ruxsat beradi. Karta u yerda ham qoldi, egasining qarori (DEC-029).
 * Server yonayotganda Telegram javob bermasa, bot qayta urinadi, lekin har safar uzoqroq kutadi va logga yozmaydi (grammY'ning o'z tartibi). Logda "Telegram bot: polling rejimi" yoki "webhook rejimi" chiqmasa, serverni qayta yoqing.
-* AI kunlik limiti UTC kuni bilan yangilanadi: Toshkentda 05:00 da.
+* PDF'da daraja, indeks va formula tanilmaydi: PDF matnida ularning belgisi yo'q. Word nusxasi aniqroq o'qiladi (DEC-033).
+* HEMIS shaklida bo'lmagan fayldan AI tuzgan testda rasm haqida ogohlantirish chiqmaydi.
 * Testlar: `npm test` ham, `npx tsx --test …` ham vaqtinchalik bazada ishlaydi. Bazaga tegadigan yangi test faylining birinchi importi `./helpers/private-db.ts` bo'lsin.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
 * Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.

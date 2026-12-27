@@ -2,9 +2,9 @@
 
 HEMIS test fayllarini imtihonga aylantiruvchi platforma: sayt, Telegram bot, Mini App. Foydalanuvchilar: O'zbekiston OTM talabalari.
 
-- Topshiriq: `docs/TZ_V5.md` (joriy). Bosqichma-bosqich, tartib bilan.
+- Topshiriq: `docs/TZ_V6.md` (joriy). Bosqichma-bosqich, tartib bilan.
 - Dizayn: `docs/design/README.md`. Ekran yozishdan oldin uning PNG faylini oching.
-- Tarix: `docs/DECISIONS.md`, `docs/PROGRESS.md`. `TZ_FULL.md` va `TZ_V4.md` eski, zid kelsa V5 to'g'ri.
+- Tarix: `docs/DECISIONS.md`, `docs/PROGRESS.md`. `TZ_FULL.md`, `TZ_V4.md` va `TZ_V5.md` eski, zid kelsa V6 to'g'ri.
 
 ## Stek
 
