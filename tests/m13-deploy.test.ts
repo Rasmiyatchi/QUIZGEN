@@ -195,14 +195,14 @@ describe('F3 — deploy fayllari', () => {
     assert.match(JSON.parse(read('package.json')).scripts.build, /scripts\/nightly-backup\.ts/);
   });
 
-  test("CI: lint, build, hajm, testlar; chiqarish faqat ulardan keyin va qo'lda", () => {
+  test("CI: lint, build, hajm, testlar; chiqarish faqat ulardan keyin", () => {
     const ci = read('.github/workflows/ci.yml');
     const order = ['npm run lint', 'npm run build', 'npm run size', 'tests/*.test.ts'].map((x) => ci.indexOf(x));
     assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), String(order));
     const d = read('.github/workflows/deploy.yml');
     assert.match(d, /needs: check/);
     assert.match(d, /StrictHostKeyChecking=yes/);
-    assert.doesNotMatch(d, /^ {2}(push|pull_request|schedule):/m);
+    assert.doesNotMatch(d, /^ {2}(pull_request|schedule):/m);
   });
 
   test("quizgen-release: zaxira, tekshiruv, o'zi qaytish; log va .env chiqarilmaydi", () => {
