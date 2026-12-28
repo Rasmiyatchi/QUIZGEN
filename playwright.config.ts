@@ -15,6 +15,7 @@ const env = process.env;
 env.E2E_PORT ??= String(4700 + Math.floor(Math.random() * 200));
 env.E2E_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), 'quizgen-e2e-'));
 env.E2E_JWT_SECRET ??= crypto.randomBytes(32).toString('hex');
+env.E2E_JWT_REFRESH_SECRET ??= crypto.randomBytes(32).toString('hex');
 const url = `http://localhost:${env.E2E_PORT}`;
 const tmaPort = String(Number(env.E2E_PORT) + 200);
 const tmaUrl = `http://localhost:${tmaPort}`;
@@ -22,7 +23,7 @@ env.E2E_BOT_TOKEN ??= `1234567890:${crypto.randomBytes(18).toString('hex')}`;
 
 // .env dagi haqiqiy kalitlar ishlatilmaydi: bo'sh qiymat .env dagidan ustun turadi
 const server = {
-  ENABLE_DEMO_AUTH: 'false', JWT_SECRET: env.E2E_JWT_SECRET, JWT_REFRESH_SECRET: crypto.randomBytes(32).toString('hex'),
+  ENABLE_DEMO_AUTH: 'false', JWT_SECRET: env.E2E_JWT_SECRET, JWT_REFRESH_SECRET: env.E2E_JWT_REFRESH_SECRET,
   TELEGRAM_BOT_TOKEN: '', GEMINI_API_KEY: '', ADMIN_TELEGRAM_IDS: '', PAYME_KEY: '', PAYME_SECRET_KEY: '', CLICK_SECRET_KEY: '',
 };
 const phone = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } };

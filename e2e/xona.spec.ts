@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import JSZip from 'jszip';
 import jwt from 'jsonwebtoken';
+import { openSession } from './kirish.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const db = <T>(use: (d: any) => T): T => {
@@ -53,10 +54,7 @@ async function solve(p: Person, { quiz, room }: { quiz: string; room: string }, 
 const errors: string[] = [];
 async function openAs(browser: Browser, viewport: any, who: Person): Promise<Page> {
   const context = await browser.newContext({ viewport, baseURL: `http://localhost:${process.env.E2E_PORT}` });
-  await context.addInitScript(([token, user]) => {
-    localStorage.setItem('quizgen_access_token', token);
-    localStorage.setItem('quizgen_user', user);
-  }, [who.token, JSON.stringify({ uid: who.uid, displayName: 'Aziza', authType: 'widget', role: 'student' })]);
+  await openSession(context, { uid: who.uid });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());

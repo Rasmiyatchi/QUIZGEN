@@ -562,6 +562,64 @@ test('token eskirsa, sessiya initData bilan jimgina yangilanadi', async ({ page 
   expect([refused, logins - before]).toEqual([true, 1]);
 });
 
+/**
+ * Telegram Web ilovani o'z sahifasidagi iframe'da ochadi. Bu yerda ham sahifa web.telegram.org, ilova esa boshqa saytdan:
+ * brauzer SameSite cookie'ni o'zi bermaydi, qattiq sozlangan brauzer esa localStorage'ni ham yopadi.
+ */
+test("Telegram Web iframe'i: cookie ham, localStorage ham yo'q, test oxirigacha yechiladi", async ({ page, baseURL }) => {
+  const id = newId(), quiz = seed(id);
+  const seen: { path: string; cookie: boolean; signed: boolean; status: number }[] = [];
+  page.on('response', async (r) => {
+    const u = new URL(r.url());
+    if (u.origin !== baseURL || !u.pathname.startsWith('/api/') || u.pathname === '/api/config') return;
+    const headers = await r.request().allHeaders();
+    seen.push({ path: u.pathname, cookie: Boolean(headers.cookie), signed: Boolean(headers.authorization), status: r.status() });
+  });
+  await page.addInitScript(() => {
+    if (window === window.top) return;
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('yopiq', 'SecurityError'); } });
+  });
+  // Chrome internetdagi sahifaga localhost'ni ochishga ruxsatsiz yo'l qo'ymaydi. Haqiqiy saytda bunday to'siq yo'q
+  await page.context().grantPermissions(['local-network-access'], { origin: 'https://web.telegram.org' });
+  const q = new URLSearchParams({ tma: 'mock', tmaAuth: signed(id) });
+  await page.route('https://web.telegram.org/**', (r) => r.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width"><body style="margin:0"><iframe allow="local-network-access" src="${baseURL}/quiz/${quiz}?${q}" style="border:0;width:390px;height:844px"></iframe>` }));
+  await page.goto('https://web.telegram.org/k/');
+
+  const app = page.frameLocator('iframe');
+  for (let i = 1; i <= QUESTIONS.length; i++) {
+    await expect(app.getByText(`SAVOL № ${i}`)).toBeVisible();
+    const text = await app.getByRole('heading', { level: 1 }).innerText();
+    const [, options, right] = QUESTIONS.find(([x]) => text.includes(x))!;
+    await app.getByRole('button', { name: options[right] }).click();
+    await app.locator('[data-tg=main]').click();
+  }
+  await expect(app.getByRole('img', { name: "Natija: 100 foiz, 3 tadan 3 ta to'g'ri" })).toBeVisible();
+
+  expect(await page.context().cookies(baseURL!)).toEqual([]);
+  expect(seen.filter((r) => r.cookie)).toEqual([]);
+  expect(seen.filter((r) => r.status === 401)).toEqual([]);
+  expect(seen.filter((r) => !r.signed).map((r) => r.path)).toEqual(['/api/auth/tma']);
+});
+
+/** Bot tokeni faqat shu serverda bor: saytga Telegram orqali kirish ham shu yerda oxirigacha tekshiriladi */
+test("saytga kirish: botda tasdiqlangach sahifa o'zi davom etadi, yangilansa ham kirgan holda turadi", async ({ page }) => {
+  const id = newId();
+  seed(id);
+  await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
+  await page.goto('/login?next=/profile');
+  const code = page.waitForResponse('**/api/auth/telegram-code');
+  await page.getByRole('button', { name: 'Telegram orqali kirish' }).click();
+  const { token } = await (await code).json();
+  // Botda "Ha, bu men" bosildi
+  db((d) => d.prepare("UPDATE auth_tokens SET status = 'authorized', user_id = ?, user_data = ? WHERE token = ?").run(String(id), JSON.stringify({ id: String(id), first_name: 'Aziza' }), token));
+  await expect(page).toHaveURL('/profile');
+  await expect(page.getByRole('heading', { name: 'Aziza' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Aziza' })).toBeVisible();
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }) + document.cookie);
+  expect(kept).not.toMatch(/eyJ|token/i);
+});
+
 test('mavzu Telegram bilan birga almashadi, tugma rangi ham; eski Telegram\'da sahifa tugmani o\'zi chizadi', async ({ page }) => {
   const id = newId(), quiz = seed(id), t = tg(page), html = page.locator('html');
   await open(page, id, { theme: 'dark', start: `quiz_${quiz}` });

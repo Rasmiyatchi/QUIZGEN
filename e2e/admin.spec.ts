@@ -2,7 +2,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import jwt from 'jsonwebtoken';
+import { openSession } from './kirish.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -16,12 +16,8 @@ async function openAs(browser: Browser, info: { viewport: any }, name: string, r
   db.exec('PRAGMA busy_timeout = 5000');
   db.prepare('INSERT INTO users (id, first_name, role) VALUES (?, ?, ?)').run(uid, name, role);
   db.close();
-  const token = jwt.sign({ uid, role, plan: 'free' }, process.env.E2E_JWT_SECRET!, { expiresIn: '15m' });
   const context = await browser.newContext({ viewport: info.viewport, baseURL: `http://localhost:${process.env.E2E_PORT}` });
-  await context.addInitScript(([token, user]) => {
-    localStorage.setItem('quizgen_access_token', token);
-    localStorage.setItem('quizgen_user', user);
-  }, [token, JSON.stringify({ uid, displayName: name, authType: 'widget', role })]);
+  await openSession(context, { uid, name, role });
   const page = await context.newPage();
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   return page;
@@ -57,7 +53,7 @@ test("karta paneldan kiritiladi, chekni admin tasdiqlagach tarif ochiladi", asyn
   await pay.getByRole('button', { name: 'Chekni yuborish' }).click();
   await expect(student.getByRole('dialog')).toContainText('Chek yuborildi');
   const plan = () => student.evaluate(async () => {
-    const r = await fetch('/api/subscriptions/status', { headers: { Authorization: `Bearer ${localStorage.getItem('quizgen_access_token')}` } });
+    const r = await fetch('/api/subscriptions/status');
     return (await r.json()).entitlements.plan as string;
   });
   expect(await plan()).toBe('free');

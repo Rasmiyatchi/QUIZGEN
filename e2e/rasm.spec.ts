@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import jwt from 'jsonwebtoken';
+import { openSession } from './kirish.ts';
 import { buildDocx, p, picture, pRuns, run } from '../tests/helpers/docx.ts';
 import { png } from '../tests/helpers/images.ts';
 
@@ -16,11 +16,7 @@ async function signIn(page: Page) {
   db.prepare('INSERT INTO users (id, first_name) VALUES (?, ?)').run(uid, 'Aziza');
   db.prepare("INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at) VALUES (?, ?, 'pro', ?, ?)").run(randomUUID(), uid, Date.now() - 1000, Date.now() + 86_400_000);
   db.close();
-  const token = jwt.sign({ uid, role: 'student', plan: 'pro' }, process.env.E2E_JWT_SECRET!, { expiresIn: '15m' });
-  await page.addInitScript(([token, uid]) => {
-    localStorage.setItem('quizgen_access_token', token);
-    localStorage.setItem('quizgen_user', JSON.stringify({ uid, displayName: 'Aziza', authType: 'widget', role: 'student' }));
-  }, [token, uid]);
+  await openSession(page.context(), { uid, plan: 'pro' });
 }
 
 /** Yon tomonga siljish yo'q, ko'ringan har bir rasm ochilgan va matnli */
@@ -92,7 +88,7 @@ test('rasmli Word fayl: yuklash, tekshirish, yechish, natija, muharrir', async (
   await sound(page);
 
   // Muharrir: rasm almashadi, qo'shiladi, o'chadi; o'zi saqlanadi va sahifa yangilansa ham turadi
-  const quizId = await page.evaluate(async () => (await (await fetch(`/api/attempts/${location.pathname.split('/').pop()}`, { headers: { Authorization: `Bearer ${localStorage.getItem('quizgen_access_token')}` } })).json()).attempt.quiz_id);
+  const quizId = await page.evaluate(async () => (await (await fetch(`/api/attempts/${location.pathname.split('/').pop()}`)).json()).attempt.quiz_id);
   await page.goto(`/editor/${quizId}`);
   const pick = async (name: string, size: [number, number]) => {
     const chooser = page.waitForEvent('filechooser');

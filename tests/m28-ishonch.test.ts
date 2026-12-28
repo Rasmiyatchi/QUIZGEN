@@ -1,5 +1,5 @@
 /**
- * M28 — v6 F7: xato haqida xabar, haftalik hisobot, fayl keshini tozalash.
+ * M28 — v6 F7: xato haqida xabar, haftalik hisobot, fayl keshini tozalash, cookie bilan sessiya.
  *
  * CI'da hamma test fayllari bitta bazada yuradi: hisobot 2021-yil haftalarida tekshiriladi, u yerda boshqa hech kimning yozuvi yo'q.
  */
@@ -14,12 +14,14 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express, { Router } from 'express';
 import { GrammyError, HttpError } from 'grammy';
-import { getDatabase, initDatabase } from '../src/lib/db.ts';
+import { startTestServer, type TestServer } from './helpers/server.ts';
+import { authorizeAuthToken, banUser, getDatabase, initDatabase } from '../src/lib/db.ts';
 import { createErrorReports, flushErrors, reportError, routeOf, serverError, sourceOf, startErrorReports } from '../src/lib/error-report.ts';
 import { CACHE_LIMITS, cacheStats, sweepCache } from '../src/lib/file-cache.ts';
 import { getSetting, setSetting } from '../src/lib/settings.ts';
 import { buildWeeklyReport, sendWeeklyReport, weekNumbers } from '../src/services/weekly-report.ts';
 import { reportBotError } from '../src/bot/index.ts';
+import { env } from '../src/lib/env.ts';
 import { dayStart } from '../shared/tashkent.ts';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -395,5 +397,78 @@ describe('F7.4 — fayl keshini tozalash', () => {
     assert.equal(turns, 1);
     assert.equal(gone.files, 45); // 44 tasi va a-eski
     assert.deepEqual(left(), ['b-chegarada', 'c-yangi', 'z44']);
+  });
+});
+
+describe('F7.5 — sessiya faqat cookie bilan', () => {
+  const UID = '880100';
+  let srv: TestServer;
+  let jar: Record<string, string> = {};
+  let flags: string[] = [];
+  const keep = (r: Response) => {
+    flags = r.headers.getSetCookie();
+    for (const c of flags) { const [, name, value] = /^([^=]+)=([^;]*)/.exec(c)!; if (value) jar[name] = value; else delete jar[name]; }
+    return r;
+  };
+  /** Brauzerdagidek: cookie'ni o'zi qo'shadi, token sarlavhasi yo'q */
+  const call = async (method: string, url: string, o: { origin?: string; body?: object; cookies?: string[] } = {}) => keep(await fetch(srv.url + url, {
+    method,
+    headers: {
+      Cookie: Object.entries(jar).filter(([k]) => !o.cookies || o.cookies.includes(k)).map(([k, v]) => `${k}=${v}`).join('; '),
+      ...(method !== 'GET' && { Origin: o.origin ?? srv.url, 'Content-Type': 'application/json' }),
+    },
+    body: o.body && JSON.stringify(o.body),
+  }));
+
+  before(async () => {
+    srv = await startTestServer({ JWT_SECRET: env.JWT_SECRET, JWT_REFRESH_SECRET: env.JWT_REFRESH_SECRET });
+    srv.url = srv.url.replace('127.0.0.1', 'localhost');
+    const { token, secret } = await (await fetch(`${srv.url}/api/auth/telegram-code`, { method: 'POST' })).json() as any;
+    assert.ok(authorizeAuthToken(token, { id: UID, first_name: 'Aziza', last_name: 'Karimova', username: 'aziza' }));
+    const r = await call('POST', '/api/auth/check-login-code', { body: { token, secret } });
+    assert.equal((await r.json() as any).authorized, true);
+  });
+  after(async () => { await srv.stop(); run('DELETE FROM users WHERE id = ?', UID); });
+
+  test("kirish ikkala cookie'ni httpOnly va SameSite=Strict qilib beradi", () => {
+    assert.deepEqual(Object.keys(jar).sort(), ['access_token', 'refresh_token']);
+    for (const c of flags) { assert.match(c, /HttpOnly/i); assert.match(c, /SameSite=Strict/i); }
+    assert.match(flags.find((c) => c.startsWith('refresh_token'))!, /Path=\/api\/auth/);
+  });
+
+  test("yangi ochilgan sahifa: refresh javobida token ham, kim kirgani ham bor va /me bilan bir xil", async () => {
+    const r = await call('POST', '/api/auth/refresh', { cookies: ['refresh_token'] });
+    assert.equal(r.status, 200);
+    const data = await r.json() as any;
+    assert.ok(data.accessToken);
+    assert.equal(data.role, 'student');
+    assert.ok(data.subscription);
+    const me = await (await call('GET', '/api/auth/me', { cookies: ['access_token'] })).json() as any;
+    assert.deepEqual(data.user, me.user);
+    assert.equal(data.user.uid, UID);
+    assert.equal(data.user.displayName, 'Aziza Karimova');
+  });
+
+  test("tokensiz, faqat cookie bilan so'rov o'tadi; begona saytdan yuborilgani o'tmaydi", async () => {
+    assert.equal((await call('GET', '/api/me/dashboard')).status, 200);
+    assert.equal((await call('POST', '/api/events/paywall')).status, 200);
+    for (const origin of ['https://evil.example', 'null']) {
+      assert.equal((await call('POST', '/api/events/paywall', { origin })).status, 403);
+      assert.equal((await call('POST', '/api/auth/refresh', { origin })).status, 403);
+    }
+  });
+
+  test("bloklangan odamga refresh sessiya bermaydi, chiqish cookie'larni o'chiradi", async () => {
+    const saved = { ...jar };
+    banUser(UID, 'sinov', '1');
+    assert.equal((await call('POST', '/api/auth/refresh')).status, 403);
+    assert.deepEqual(jar, {});
+    run('UPDATE users SET is_banned = 0, ban_reason = NULL WHERE id = ?', UID);
+    jar = saved;
+    assert.equal((await call('POST', '/api/auth/refresh')).status, 200);
+    await call('POST', '/api/auth/logout');
+    assert.deepEqual(jar, {});
+    assert.equal((await call('POST', '/api/auth/refresh')).status, 401);
+    assert.equal((await call('GET', '/api/me/dashboard')).status, 401);
   });
 });

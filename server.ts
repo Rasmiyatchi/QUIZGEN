@@ -379,6 +379,18 @@ async function startServer() {
     res.cookie('refresh_token', refreshToken, { ...base, path: '/api/auth', maxAge: 30 * 24 * 60 * 60 * 1000 });
   }
 
+  /** Sessiya egasi: /auth/me va /auth/refresh javobida bir xil */
+  const sessionUser = (user: NonNullable<ReturnType<typeof getUser>>, role: string) => ({
+    uid: user.id,
+    displayName: [user.first_name, user.last_name].filter(Boolean).join(' '),
+    username: user.username,
+    photoURL: user.photo_url,
+    role,
+    streak_days: currentStreak(user),
+    xp: user.xp || 0,
+    authType: 'telegram'
+  });
+
   // === CSRF himoyasi: cookie bilan keladigan o'zgartiruvchi so'rovlar Origin tekshiruvidan o'tadi ===
   app.use('/api/', (req, res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
@@ -612,7 +624,8 @@ async function startServer() {
       });
 
       res.cookie('access_token', newAccessToken, { httpOnly: true, secure: !isDev, sameSite: 'strict', path: '/', maxAge: 15 * 60 * 1000 });
-      res.json({ success: true, accessToken: newAccessToken, subscription: sub, role });
+      // Token sahifada saqlanmaydi: yangi ochilgan sahifa kim kirganini ham shu javobdan biladi (v6/F7.5)
+      res.json({ success: true, accessToken: newAccessToken, subscription: sub, role, user: sessionUser(user, role) });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -635,6 +648,7 @@ async function startServer() {
         role: 'student'
       });
       const accessToken = createAccessToken({ uid: demoId, role: 'student', plan: 'free' });
+      setSessionCookies(res, accessToken, createRefreshToken(demoId));
       res.json({ success: true, user, accessToken });
     });
   }
@@ -715,20 +729,7 @@ async function startServer() {
     const isAdmin = adminIds.includes(String(user.id));
     const role = isAdmin ? 'admin' : (user.role || 'student');
     const sub = getUserSubscription(user.id);
-    res.json({
-      success: true,
-      user: {
-        uid: user.id,
-        displayName: [user.first_name, user.last_name].filter(Boolean).join(' '),
-        username: user.username,
-        photoURL: user.photo_url,
-        role,
-        streak_days: currentStreak(user),
-        xp: user.xp || 0,
-        authType: 'telegram'
-      },
-      subscription: sub
-    });
+    res.json({ success: true, user: sessionUser(user, role), subscription: sub });
   });
 
   // ===================================================

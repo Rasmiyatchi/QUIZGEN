@@ -3,7 +3,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import jwt from 'jsonwebtoken';
+import { openSession } from './kirish.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const db = <T>(use: (d: any) => T): T => {
@@ -31,11 +31,7 @@ function quiz(owner: string, title: string, o: { otm?: string; fan?: string; mar
 const errors: string[] = [];
 async function openAs(browser: Browser, viewport: any, uid: string, role = 'student'): Promise<Page> {
   const context = await browser.newContext({ viewport, baseURL: `http://localhost:${process.env.E2E_PORT}` });
-  const token = jwt.sign({ uid, role, plan: 'free' }, process.env.E2E_JWT_SECRET!, { expiresIn: '15m' });
-  await context.addInitScript(([t, u]) => {
-    localStorage.setItem('quizgen_access_token', t);
-    localStorage.setItem('quizgen_user', u);
-  }, [token, JSON.stringify({ uid, displayName: 'Aziza', authType: 'widget', role })]);
+  await openSession(context, { uid, role });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());

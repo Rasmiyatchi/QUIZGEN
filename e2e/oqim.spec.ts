@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import jwt from 'jsonwebtoken';
+import { openSession } from './kirish.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -26,11 +26,7 @@ async function signIn(page: Page) {
   // Xatolarni alohida yechish pullik tarifda ochiladi
   db.prepare("INSERT INTO subscriptions (id, user_id, plan_id, starts_at, expires_at) VALUES (?, ?, 'pro', ?, ?)").run(randomUUID(), uid, Date.now() - 1000, Date.now() + 86_400_000);
   db.close();
-  const token = jwt.sign({ uid, role: 'student', plan: 'pro' }, process.env.E2E_JWT_SECRET!, { expiresIn: '15m' });
-  await page.addInitScript(([token, uid]) => {
-    localStorage.setItem('quizgen_access_token', token);
-    localStorage.setItem('quizgen_user', JSON.stringify({ uid, displayName: 'Aziza', authType: 'widget', role: 'student' }));
-  }, [token, uid]);
+  await openSession(page.context(), { uid, plan: 'pro' });
   return uid;
 }
 
