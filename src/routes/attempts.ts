@@ -48,6 +48,7 @@ import {
 } from '../lib/db.ts';
 import { track } from '../lib/events.ts';
 import { getRoom, recordRoomResult, roomOfAttempt, roomSetup } from '../lib/rooms.ts';
+import { friendFinished } from '../services/referral.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
 import { ASK_FROM, MAX_MINUTES, MAX_TOGETHER, minutesFor, withoutRange, type ExamSetup } from '../../shared/exam.ts';
@@ -236,6 +237,7 @@ export function finalizeAttempt(
     return { completed, rooms, gamification };
   });
   refreshRooms(botToken, rooms);
+  if (completed) friendFinished(botToken, uid, { id: attempt.id, answered: g.answers.filter((a) => a >= 0).length, total: g.total });
   track('quiz_finish', uid, { quiz: attempt.quiz_id, mode: attempt.mode || 'exam', scope: attempt.scope || 'quiz', percentage: g.percentage });
   if (notify && botToken && !uid.startsWith('demo_')) {
     const mins = Math.floor(timeSpent / 60);

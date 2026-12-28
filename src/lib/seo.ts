@@ -11,6 +11,7 @@ import type express from 'express';
 import { getPublicQuizLinks, getQuizCard } from './db.ts';
 import { canViewQuiz } from './access.ts';
 import { env } from './env.ts';
+import { getSection, listSections, sectionPath } from './places.ts';
 import { escapeHtml } from './security.ts';
 
 export const SITE_TITLE = 'QUIZGEN: HEMIS testlarini yechib, imtihonga tayyorlaning';
@@ -45,6 +46,17 @@ export function pageMeta(pathname: string): PageMeta {
   const path = pathname.replace(/\/+$/, '') || '/';
   const page = PUBLIC_PAGES[path];
   if (page) return { ...page, canonical: path };
+
+  const at = /^\/library\/([\w-]{2,80})\/([\w-]{1,80})$/.exec(path);
+  const section = at && getSection(at[1], at[2]);
+  if (section) {
+    const { otm, fan, tests } = section;
+    return {
+      title: `${fan.name} testlari: ${clip(otm.short || otm.name, 60)} | QUIZGEN`,
+      description: `${otm.name}, ${fan.name} fanidan ${tests} ta test. Imtihon ko'rinishida yeching va natijangizni ko'ring.`,
+      canonical: sectionPath(section),
+    };
+  }
 
   const slug = /^\/q\/([\w-]{3,100})$/.exec(path)?.[1];
   const quiz = slug ? getQuizCard(slug) : null;
@@ -108,6 +120,7 @@ export function sitemapXml(baseUrl = env.APP_URL): string {
   const base = baseUrl.replace(/\/+$/, '');
   const urls = [
     ...Object.keys(PUBLIC_PAGES).map((p) => ({ loc: `${base}${p}`, lastmod: '' })),
+    ...listSections().map((s) => ({ loc: `${base}${sectionPath(s)}`, lastmod: '' })),
     ...getPublicQuizLinks(10_000).map((q) => ({ loc: `${base}/q/${q.slug || q.id}`, lastmod: String(q.created_at || '').slice(0, 10) })),
   ];
   const body = urls

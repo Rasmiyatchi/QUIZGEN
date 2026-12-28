@@ -3,6 +3,7 @@
  * Barcha test bilan ishlovchi marshrutlar shu funksiyalardan foydalanishi shart.
  */
 import type { QuizRecord } from './db.ts';
+import { placeOf } from './places.ts';
 import { shownImages } from './question-order.ts';
 
 export interface Actor {
@@ -38,9 +39,11 @@ export function canSeeAnswers(quiz: Pick<QuizRecord, 'user_id'>, user?: Actor | 
 
 /** Klientga yuboriladigan savollar: to'g'ri javob faqat ruxsat berilsa qo'shiladi. Begonaga muallifning ID si (Telegram ID) chiqmaydi. */
 export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean): QuizRecord {
-  const { review_count, user_id, bundle_id, expires_at, ...rest } = quiz;
+  const { review_count, user_id, bundle_id, expires_at, university, subject_slug, file_mark: _mark, ...rest } = quiz;
+  const place = placeOf({ university, subject_slug });
   return {
     ...rest,
+    ...(place && { place }),
     ...(includeAnswers ? { user_id, bundle_id, expires_at } : {}),
     ...(includeAnswers && review_count ? { review_count } : {}),
     questions: quiz.questions?.map((q) => ({

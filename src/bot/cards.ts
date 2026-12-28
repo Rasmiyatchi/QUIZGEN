@@ -11,6 +11,7 @@ import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { formatSom, PLAN_ENTITLEMENTS, PLAN_NAMES, PRICING_PLANS, type PlanEntitlements } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
 import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts';
+import { refCode, referralOf } from '../lib/referrals.ts';
 import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor } from '../../shared/exam.ts';
@@ -18,6 +19,7 @@ import { percentText } from '../../shared/percent.ts';
 import { momentText } from '../../shared/tashkent.ts';
 import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
 import { temporaryText } from '../../shared/temporary.ts';
+import { INVITE_TEXT } from '../../shared/start-param.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
 import { botQuestionCount } from './poll.ts';
 
@@ -364,6 +366,20 @@ export function accountScreen(uid: string, firstName?: string): Screen {
       `Test muharriri: ${access((e) => e.editor)}\n` +
       `HEMIS faylini yuklash: bepul\n\n` +
       `Telegram ID: <code>${escapeHtml(uid)}</code>`,
-    [[cb('Tariflar', 'view_plans'), mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')]],
+    [[cb('Tariflar', 'view_plans'), mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')], [cb("Do'st taklif qilish", 'b:invite')]],
+  );
+}
+
+/** v6/F6: taklif havolasi va nechta do'st hisoblangani */
+export function inviteScreen(v: View): Screen {
+  const code = refCode(v.uid);
+  const link = code && miniAppLink(`/ref/${code}`, v.botUsername);
+  const r = referralOf(v.uid);
+  if (!link) return screen("Taklif havolasi hozircha tayyor emas. Keyinroq qayta urinib ko'ring.", [[back('view_status')]]);
+  return screen(
+    `<b>Do'st taklif qilish</b>\n\n` +
+      `${r.friends} ta do'stingiz shu havola bilan birinchi marta kirib, bittadan test yechsa, sizga ${r.days} kunlik «${escapeHtml(r.planName)}» beriladi. Mukofot ko'pi bilan ${r.max} marta beriladi.\n\n` +
+      `Test yechgan do'stlar: ${r.counted}\n${r.waiting ? `Kirgan, hali yechmagan: ${r.waiting}\n` : ''}Olingan mukofot: ${r.rewards}\n\n${escapeHtml(link)}`,
+    [[{ text: "Do'stga yuborish", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(INVITE_TEXT)}` }], [back('view_status')]],
   );
 }

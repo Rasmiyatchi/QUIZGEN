@@ -184,6 +184,10 @@ import { AiBudgetError, AI_FAILED_MESSAGE, isKnownModel, onAiBudgetExhausted, on
 import { countReasons } from './shared/draft.ts';
 import { BROADCAST_MAX_LENGTH, startBroadcast, stopBroadcast } from './src/services/broadcast.ts';
 import { getProvider, listConfiguredProviders } from './src/services/payments/providers.ts';
+import { joinByLink } from './src/lib/referrals.ts';
+import { createReferralRouter } from './src/routes/referrals.ts';
+import { FAN_MAX, getSection, listPlaces, listSections, placeOf, subjectSlug, universityExists } from './src/lib/places.ts';
+import { slugOf } from './shared/slug.ts';
 import { canViewQuiz, canEditQuiz, canSeeAnswers, isAdminActor, sanitizeQuizForClient } from './src/lib/access.ts';
 import { validateBody, validateQuery } from './src/lib/validate.ts';
 import { MAX_QUESTIONS_CEILING } from './src/lib/plan-defaults.ts';
@@ -455,7 +459,7 @@ async function startServer() {
   const verifyInitData: express.RequestHandler = (req, res, next) => {
     if (!telegramBotToken) return res.status(503).json({ error: "Bot sozlanmagan." });
     const v = verifyTelegramWebAppData(req.body.initData, telegramBotToken);
-    res.locals.tma = { user: v.valid ? v.user : undefined };
+    res.locals.tma = v.valid ? { user: v.user, startParam: v.startParam } : {};
     next();
   };
   app.post('/api/auth/tma', validateBody(z.object({ initData: z.string().min(10).max(4096) })), verifyInitData, tmaBadSignatureLimiter, tmaUserLimiter, async (req, res) => {
@@ -465,6 +469,7 @@ async function startServer() {
         return res.status(401).json({ error: "Telegram ma'lumotlari haqiqiy emas yoki eskirgan. Ilovani qayta oching." });
       }
       const isAdmin = adminIds.includes(String(tgUser.id));
+      const isNew = !getUser(String(tgUser.id));
 
       const user = upsertUser({
         id: String(tgUser.id),
@@ -474,6 +479,7 @@ async function startServer() {
         photo_url: tgUser.photo_url,
         role: isAdmin ? 'admin' : 'student'
       });
+      if (isNew) joinByLink(user.id, res.locals.tma.startParam);
 
       if ((getUser(user.id) as any)?.is_banned) {
         return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
@@ -1081,6 +1087,9 @@ async function startServer() {
     category: z.string().trim().min(1).max(60).optional(),
     timeLimitMinutes: z.coerce.number().int().min(0).max(600).optional(),
     visibility: visibilitySchema.optional(),
+    // v6/F6: qaysi OTM (ro'yxatdagi nomi) va qaysi fan. Bo'sh yoki null: belgilanmagan
+    otm: z.string().trim().max(80).nullish().refine((v) => !v || universityExists(v), { message: "Bu OTM ro'yxatda yo'q." }),
+    fan: z.string().trim().max(FAN_MAX).nullish().refine((v) => !v || slugOf(v), { message: 'Fan nomini harflar bilan yozing.' }),
   };
   const textQuizSchema = z.object({ text: z.string().trim().min(10).max(2_000_000), ...publishMeta });
   const quizCreateSchema = z.object({
@@ -1097,14 +1106,16 @@ async function startServer() {
 
   app.post('/api/quizzes/from-text', requireAuth, validateBody(textQuizSchema), (req, res) => {
     try {
-      const { text, title, timeLimitMinutes, visibility, category } = req.body as z.infer<typeof textQuizSchema>;
+      const { text, title, timeLimitMinutes, visibility, category, otm, fan } = req.body as z.infer<typeof textQuizSchema>;
       const result = QuizCreationService.createFromText({
         text,
         userId: req.user!.uid,
         title,
         category,
         timeLimitMinutes,
-        visibility
+        visibility,
+        otm,
+        fan
       });
       if (!result.success) {
         if (/limit/i.test(result.message || '')) return quizLimitResponse(res, result.message);
@@ -1214,7 +1225,9 @@ async function startServer() {
         visibility: b.visibility,
         questions: b.questions as any,
         sourceType: b.sourceType || 'manual',
-        temporary: b.temporary
+        temporary: b.temporary,
+        otm: b.otm,
+        fan: b.fan
       });
       if (!pub.success) {
         if (pub.quizLimit) return quizLimitResponse(res, pub.message);
@@ -1248,6 +1261,8 @@ async function startServer() {
     if (b.title !== undefined) db.prepare('UPDATE quizzes SET title = ? WHERE id = ?').run(b.title, quiz.id);
     if (b.category !== undefined) db.prepare('UPDATE quizzes SET category = ?, subject = ? WHERE id = ?').run(b.category, b.category, quiz.id);
     if (b.timeLimitMinutes !== undefined) db.prepare('UPDATE quizzes SET time_limit_minutes = ? WHERE id = ?').run(b.timeLimitMinutes, quiz.id);
+    if (b.otm !== undefined) db.prepare('UPDATE quizzes SET university = ? WHERE id = ?').run(b.otm || null, quiz.id);
+    if (b.fan !== undefined) db.prepare('UPDATE quizzes SET subject_slug = ? WHERE id = ?').run(b.fan ? subjectSlug(b.fan) : null, quiz.id);
     if (b.visibility !== undefined) setQuizVisibility(quiz.id, b.visibility);
     addAuditLog(req.user!.uid, 'quiz_settings', 'quiz', quiz.id, b);
     res.json({ success: true, quiz: getQuiz(quiz.id) });
@@ -1264,6 +1279,7 @@ async function startServer() {
     const quiz = loadOwnQuiz(req, res);
     if (!quiz) return;
     const read = getReviewQuestions(quiz.id);
+    const place = placeOf(quiz);
     const card = (q: (typeof read)[number]) => ({
       id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText, position: q.position, ...shownImages(q),
       // Belgilangan javob, yoki rasm va formula sabab to'xtagan savolda fayldagi javob
@@ -1271,7 +1287,7 @@ async function startServer() {
     });
     res.json({
       success: true,
-      quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions, ...(quiz.expires_at && { expires_at: quiz.expires_at }) },
+      quiz: { id: quiz.id, title: quiz.title, slug: quiz.slug, visibility: quiz.visibility, total_questions: quiz.total_questions, ...(quiz.expires_at && { expires_at: quiz.expires_at }), ...(place && { place }) },
       totalInFile: read[0]?.total ?? quiz.total_questions ?? 0,
       questions: read.filter((q) => q.needsReview).map(card),
       // Egasi belgilab bo'lganlari: sahifa qayta ochilganda ham ko'rinadi va o'zgartirsa bo'ladi
@@ -1466,7 +1482,7 @@ async function startServer() {
 
   /** Ro'yxatdagi begona test. Muallifning ID si (Telegram ID) va ichki ustunlar chiqarilmaydi. */
   const libraryCard = (quiz: any, uid?: string, saved?: Set<string>) => {
-    const { user_id, ticket_no: _t, forked_from: _f, is_public: _p, author_username: _u, bundle_id: _b, expires_at: _e, ...rest } = quiz;
+    const { user_id, ticket_no: _t, forked_from: _f, is_public: _p, author_username: _u, bundle_id: _b, expires_at: _e, university: _o, subject_slug: _s, file_mark: _m, ...rest } = quiz;
     return { ...rest, isOwn: Boolean(uid) && user_id === uid, isSaved: saved?.has(quiz.id) || false };
   };
 
@@ -1506,17 +1522,26 @@ async function startServer() {
       const page = int(req.query.page, 1, 100_000, 1);
       const offset = req.query.offset === undefined ? (page - 1) * limit : int(req.query.offset, 0, 10_000_000, 0);
 
-      const counts = countPublicQuizzes(q);
+      // OTM va fan birga keladi: bo'lim sahifasi. Yetarli test yig'ilmagan bo'lsa, u hali yo'q
+      const [otm, fan] = [text(req.query.otm), text(req.query.fan)];
+      const section = otm || fan ? getSection(otm, fan) : undefined;
+      if (section === null) return res.status(404).json({ error: "Bunday bo'lim hali yo'q.", code: 'SECTION_NOT_FOUND' });
+      const only = section && { otm, fan };
+      const counts = countPublicQuizzes(q, only);
       const filtered = category && category !== 'all' && category !== 'Barchasi';
       const total = filtered ? counts[category] || 0 : Object.values(counts).reduce((s, n) => s + n, 0);
       const saved = new Set(req.user ? getSavedQuizIds(req.user.uid) : []);
-      const quizzes = searchPublicQuizzes({ q, category, sort: text(req.query.sort), limit, offset })
+      const quizzes = searchPublicQuizzes({ q, category, section: only, sort: text(req.query.sort), limit, offset })
         .map((quiz) => libraryCard(quiz, req.user?.uid, saved));
-      res.json({ success: true, quizzes, counts, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+      res.json({ success: true, quizzes, counts, total, page, pages: Math.max(1, Math.ceil(total / limit)), ...(section && { section }) });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
   });
+
+  // OTM va fan: test qo'shishda tanlash uchun ro'yxatlar, kutubxonada ochilgan bo'limlar
+  app.get('/api/library/places', optionalAuth, (req, res) => { res.json({ success: true, ...listPlaces(req.user?.uid) }); });
+  app.get('/api/library/sections', (_req, res) => { res.json({ success: true, sections: listSections() }); });
 
   // 4. Tanlangan (Featured) testlar
   app.get('/api/library/featured', (req, res) => {
@@ -1698,6 +1723,8 @@ async function startServer() {
   app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken, analysisLimiter: roomAnalysisLimiter }));
   app.use('/api', createPlannerRouter({ botToken: telegramBotToken }));
   app.use('/api', createProgressRouter());
+  // v6/F6: do'st taklif qilish
+  app.use('/api/me/referral', createReferralRouter());
 
   // 6.7. Foydalanuvchi barcha urinishlari (Tarix)
   app.get('/api/attempts', requireAuth, (req, res) => {

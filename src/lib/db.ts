@@ -136,6 +136,11 @@ export interface QuizRecord {
   bundle_id?: string | null;
   /** Saqlashga joy yetmagan test shu vaqtda o'chadi (ms). Bo'sh: saqlangan */
   expires_at?: number | null;
+  /** Qaysi OTM va fanniki (egasi ixtiyoriy belgilaydi): `universities` va `subjects` dagi slug */
+  university?: string | null;
+  subject_slug?: string | null;
+  /** Fayl izi: bitta fayldan ochilgan testlarda bir xil (lib/file-mark.ts) */
+  file_mark?: string | null;
 }
 
 export interface AttemptRecord {
@@ -420,9 +425,10 @@ function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
   const insertQuiz = dbInstance.prepare(`
     INSERT INTO quizzes (
       id, user_id, title, subject, source_type, total_questions, time_limit_minutes,
-      is_public, slug, visibility, status, category, views_count, is_featured, forked_from, bundle_id, expires_at, created_at, ticket_no
+      is_public, slug, visibility, status, category, views_count, is_featured, forked_from, bundle_id, expires_at,
+      university, subject_slug, file_mark, created_at, ticket_no
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'),
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'),
       (SELECT COALESCE(MAX(ticket_no), 0) + 1 FROM quizzes WHERE user_id = ?))
   `);
   insertQuiz.run(
@@ -443,6 +449,9 @@ function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
     quiz.forked_from || null,
     quiz.bundle_id || null,
     quiz.expires_at || null,
+    quiz.university || null,
+    quiz.subject_slug || null,
+    quiz.file_mark || null,
     quiz.user_id
   );
 
@@ -543,13 +552,10 @@ export function getQuizCard(slugOrId: string): QuizRecord | null {
   ).get(slugOrId, slugOrId) as QuizRecord) || null;
 }
 
-/** sitemap.xml uchun: faqat kutubxonadagi testlar. */
+/** sitemap.xml uchun: faqat kutubxonada ko'rinadigan testlar. */
 export function getPublicQuizLinks(limit: number): Pick<QuizRecord, 'id' | 'slug' | 'created_at'>[] {
-  return dbInstance.prepare(`
-    SELECT id, slug, created_at FROM quizzes
-    WHERE visibility = 'public' AND (status IS NULL OR status = 'published') AND total_questions > 0
-    ORDER BY created_at DESC LIMIT ?
-  `).all(limit) as any[];
+  const { cte, values } = publicQuizzes({});
+  return dbInstance.prepare(`${cte} SELECT q.id, q.slug, q.created_at FROM shown JOIN quizzes q ON q.id = shown.id ORDER BY q.created_at DESC LIMIT ?`).all(...values, limit) as any[];
 }
 
 /**
@@ -575,7 +581,7 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
     `).run(quizData.title || null, quizData.subject || null, quizData.time_limit_minutes ?? null, isPublic, isPublic, isPublic, id);
 
     if (questions) {
-      const rows = dbInstance.prepare('SELECT id, needs_review, options, correct_answer FROM questions WHERE quiz_id = ? ORDER BY order_num ASC, rowid ASC').all(id) as any[];
+      const rows = dbInstance.prepare('SELECT id, needs_review, question_text, options, correct_answer FROM questions WHERE quiz_id = ? ORDER BY order_num ASC, rowid ASC').all(id) as any[];
       const was = new Map<string, any>(rows.map((r) => [r.id, r]));
       const old = new Set<string>(rows.filter((r) => !r.needs_review).map((r) => r.id));
       const update = dbInstance.prepare('UPDATE questions SET question_text = ?, options = ?, correct_answer = ?, explanation = ? WHERE id = ?');
@@ -584,9 +590,11 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
       // Olib tashlangan rasm darhol o'chmaydi: egasi "Qaytarish" ni bosishi mumkin
       if (before.length) hold(before.map((r) => r.file), quizOwner);
       const dropImages = dbInstance.prepare('DELETE FROM question_media WHERE question_id = ?');
+      let same = 0;
       const order = questions.map((q) => {
         const values = [...textsOf(q), q.correctAnswer, q.explanation || null];
         const known = Boolean(q.id && old.delete(q.id));
+        if (known && was.get(q.id).question_text === values[0]) same++;
         const questionId = known ? q.id! : `${id}_${generateId()}`;
         (known ? update.run(...values, questionId) : insert.run(...values, questionId, id));
         if (known && (was.get(questionId).options !== values[1] || was.get(questionId).correct_answer !== q.correctAnswer)) closeReports(questionId, true);
@@ -602,6 +610,8 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
       const place = dbInstance.prepare('UPDATE questions SET order_num = ? WHERE id = ?');
       order.forEach((questionId, i) => place.run(i, questionId));
       dbInstance.prepare('UPDATE quizzes SET total_questions = ? WHERE id = ?').run(questions.length, id);
+      // Bir-ikki savoli tuzatilgan test o'sha faylniki bo'lib qoladi, yarmidan ko'pi almashgani esa boshqa test
+      if (same * 2 < Math.max(questions.length, rows.length)) dbInstance.prepare('UPDATE quizzes SET file_mark = NULL WHERE id = ?').run(id);
     }
     dbInstance.exec('COMMIT');
   } catch (e) {
@@ -765,6 +775,10 @@ export function getUserSavedQuizzes(userId: string, folderId?: string): any[] {
 // 5. Ommaviy testlarni qidirish va filtrlash
 const CATEGORY = "COALESCE(NULLIF(q.category, ''), NULLIF(q.subject, ''), 'Umumiy')";
 
+/** Testning OTMi va fani odam tilida: "TDTU", "Falsafa" */
+const PLACE_NAMES = `(SELECT COALESCE(x.short, x.name) FROM universities x WHERE x.slug = q.university AND x.is_active = 1) AS otm_name,
+           (SELECT x.name FROM subjects x WHERE x.slug = q.subject_slug AND x.is_active = 1) AS fan_name`;
+
 /** "Necha marta yechilgan": boshlab tashlab ketilgan urinishlar sanalmaydi */
 const SOLVED_COUNT = "(SELECT COUNT(*) FROM attempts a WHERE a.quiz_id = q.id AND a.scope <> 'bundle' AND COALESCE(a.status, 'completed') <> 'in_progress')";
 
@@ -773,7 +787,16 @@ const APOSTROPHES = ['ʻ', 'ʼ', '‘', '’', '`'];
 const plainApostrophe = (s: string) => APOSTROPHES.reduce((t, c) => t.split(c).join("'"), s);
 const sqlPlain = (column: string) => APOSTROPHES.reduce((sql, c) => `REPLACE(${sql}, '${c}', '''')`, column);
 
-function publicQuizFilter(params: { q?: string; category?: string }): { where: string; values: any[] } {
+/** Bo'lim sahifasi shuncha test bilan ochiladi: bo'sh sahifa qidiruvga chiqmasin */
+export const SECTION_MIN = 3;
+
+type PublicFilter = {
+  q?: string;
+  /** Bitta bo'lim, yoki 'all': OTM va fani belgilangan hamma testlar */
+  section?: { otm: string; fan: string } | 'all';
+};
+
+function publicQuizFilter({ q, section }: PublicFilter): { where: string; values: any[] } {
   const conditions: string[] = [
     "q.visibility = 'public'",
     "(q.status IS NULL OR q.status IN ('published', 'active'))",
@@ -782,36 +805,65 @@ function publicQuizFilter(params: { q?: string; category?: string }): { where: s
   ];
   const queryParams: any[] = [];
 
-  if (params.q) {
-    conditions.push(`(${['q.title', 'q.subject', 'q.category'].map((c) => `${sqlPlain(c)} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
-    const searchTerm = `%${plainApostrophe(params.q).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
-    queryParams.push(searchTerm, searchTerm, searchTerm);
+  if (q) {
+    const like = (column: string) => `${sqlPlain(column)} LIKE ? ESCAPE '\\'`;
+    const matches = [
+      ...['q.title', 'q.subject', 'q.category'].map(like),
+      `q.university IN (SELECT slug FROM universities WHERE ${like("name || ' ' || COALESCE(short, '') || ' ' || COALESCE(aliases, '')")})`,
+      `q.subject_slug IN (SELECT slug FROM subjects WHERE ${like('name')})`,
+    ];
+    conditions.push(`(${matches.join(' OR ')})`);
+    const searchTerm = `%${plainApostrophe(q).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    queryParams.push(...matches.map(() => searchTerm));
   }
-
-  if (params.category && params.category !== 'all' && params.category !== 'Barchasi') {
-    conditions.push(`${CATEGORY} = ?`);
-    queryParams.push(params.category);
+  if (section === 'all') conditions.push('q.university IS NOT NULL AND q.subject_slug IS NOT NULL');
+  else if (section) {
+    conditions.push('q.university = ? AND q.subject_slug = ?');
+    queryParams.push(section.otm, section.fan);
   }
   return { where: conditions.join(' AND '), values: queryParams };
 }
 
+/**
+ * Kutubxonada ko'rinadigan testlar: `WITH shown AS (id, cat)`. Bitta fayldan ochilganlari bitta bo'lib chiqadi, eng ko'p yechilgani.
+ * Tanlash qidiruvdan keyin bo'ladi: so'z faqat bittasining nomida bo'lsa, o'sha chiqadi. Bo'limlarda har birining ichida alohida.
+ */
+export function publicQuizzes(filter: PublicFilter): { cte: string; values: any[] } {
+  const { where, values } = publicQuizFilter(filter);
+  const same = filter.section === 'all' ? 'q.university, q.subject_slug, ' : '';
+  // Necha marta yechilgani faqat takrori bor testda sanaladi
+  const solved = `CASE WHEN EXISTS (SELECT 1 FROM quizzes c WHERE c.file_mark = COALESCE(q.file_mark, q.id) AND c.id <> q.id)
+    OR EXISTS (SELECT 1 FROM quizzes c WHERE c.id = q.file_mark) THEN ${SOLVED_COUNT} ELSE 0 END`; // ikkinchisi: qo'lda yozilgan testning nusxasi
+  return {
+    cte: `WITH shown AS (SELECT id, cat FROM (
+      SELECT q.id, ${CATEGORY} AS cat, ROW_NUMBER() OVER (
+        PARTITION BY ${same}COALESCE(q.file_mark, q.id) ORDER BY ${solved} DESC, q.created_at, q.rowid
+      ) AS n FROM quizzes q WHERE ${where}
+    ) WHERE n = 1)`,
+    values,
+  };
+}
+
 /** Har bir fandagi ochiq testlar soni (qidiruv yozilgan bo'lsa, topilganlari). Fan filtri hisobga olinmaydi. */
-export function countPublicQuizzes(q?: string): Record<string, number> {
-  const { where, values } = publicQuizFilter({ q });
-  const rows = dbInstance.prepare(`SELECT ${CATEGORY} AS name, COUNT(*) AS c FROM quizzes q WHERE ${where} GROUP BY 1 ORDER BY c DESC, name`).all(...values) as any[];
+export function countPublicQuizzes(q?: string, section?: { otm: string; fan: string }): Record<string, number> {
+  const { cte, values } = publicQuizzes({ q, section });
+  const rows = dbInstance.prepare(`${cte} SELECT cat AS name, COUNT(*) AS c FROM shown GROUP BY 1 ORDER BY c DESC, name`).all(...values) as any[];
   return Object.fromEntries(rows.map((r) => [r.name, Number(r.c)]));
 }
 
 export function searchPublicQuizzes(params: {
   q?: string;
   category?: string;
+  section?: { otm: string; fan: string };
   sort?: string;
   limit?: number;
   offset?: number;
 }): any[] {
   const limit = params.limit || 20;
   const offset = params.offset || 0;
-  const { where, values: queryParams } = publicQuizFilter(params);
+  const { cte, values: queryParams } = publicQuizzes(params);
+  const category = params.category && params.category !== 'all' && params.category !== 'Barchasi' ? params.category : null;
+  if (category) queryParams.push(category);
 
   let orderBy = "q.created_at DESC";
   if (params.sort === 'popular') {
@@ -825,14 +877,16 @@ export function searchPublicQuizzes(params: {
   }
 
   const sql = `
+    ${cte}
     SELECT q.*, 
            u.first_name as author_name, u.username as author_username,
            ${SOLVED_COUNT} as attempts_count,
-           (SELECT ROUND(AVG(percentage)) FROM attempts a WHERE a.quiz_id = q.id AND a.scope <> 'bundle' AND (a.status = 'completed' OR a.status IS NULL)) as avg_score
-    FROM quizzes q
+           (SELECT ROUND(AVG(percentage)) FROM attempts a WHERE a.quiz_id = q.id AND a.scope <> 'bundle' AND (a.status = 'completed' OR a.status IS NULL)) as avg_score,
+           ${PLACE_NAMES}
+    FROM shown JOIN quizzes q ON q.id = shown.id
     LEFT JOIN users u ON q.user_id = u.id
-    WHERE ${where}
-    ORDER BY ${orderBy}
+    ${category ? 'WHERE shown.cat = ?' : ''}
+    ORDER BY ${orderBy}, q.rowid
     LIMIT ? OFFSET ?
   `;
   queryParams.push(limit, offset);
@@ -844,7 +898,8 @@ export function searchPublicQuizzes(params: {
 export function getFeaturedQuizzes(limit = 6): any[] {
   const rows = dbInstance.prepare(`
     SELECT q.*, u.first_name as author_name,
-           ${SOLVED_COUNT} as attempts_count
+           ${SOLVED_COUNT} as attempts_count,
+           ${PLACE_NAMES}
     FROM quizzes q
     LEFT JOIN users u ON q.user_id = u.id
     WHERE (q.is_featured = 1 OR q.total_questions >= 20) 
@@ -903,7 +958,11 @@ export function forkQuiz(userId: string, quizId: string): QuizRecord | null {
     visibility: 'private',
     status: 'published',
     slug: newSlug,
-    forked_from: original.id
+    forked_from: original.id,
+    university: original.university,
+    subject_slug: original.subject_slug,
+    // Nusxasi ommaviy qilinsa ham, kutubxonada asli bilan bitta bo'lib turadi
+    file_mark: original.file_mark || original.id
   };
 
   const newQuestions: QuestionRecord[] = original.questions.map((q, idx) => ({

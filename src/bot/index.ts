@@ -20,6 +20,7 @@ import {
 import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
 import { track } from '../lib/events.ts';
 import { getReminder, setReminder } from '../lib/planner.ts';
+import { joinByLink } from '../lib/referrals.ts';
 import { isClosed, moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
@@ -32,7 +33,7 @@ import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility }
 import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
@@ -263,6 +264,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   };
 
   bot.command('start', async (ctx, next) => {
+    if (newcomers.has(ctx)) joinByLink(uidOf(ctx), String(ctx.match || '')); // ref_: do'stning havolasi bilan yangi kelgan odam
     if (ctx.match) return next(); // havola orqali: login_, q_, quiz_ (telegram-bot.ts)
     await answer(startOf)(ctx);
   });
@@ -585,6 +587,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const data = ctx.callbackQuery.data;
     const rows = [[{ text: 'Orqaga', callback_data: 'b:mine' }]];
     if (data === 'b:mine') return void (await show(ctx, myTests(ctx)));
+    if (data === 'b:invite') return void (await show(ctx, inviteScreen(viewOf(ctx))));
     if (data === 'b:saved') return void (await show(ctx, listScreen('Saqlanganlar', getUserSavedQuizzes(uid), viewOf(ctx), { rows })));
     if (data === 'b:public') return void (await show(ctx, listScreen("Kutubxona, ko'p ochilganlar", searchPublicQuizzes({ sort: 'popular', limit: 8 }), viewOf(ctx), { rows })));
     if (data.startsWith('b:q:')) {

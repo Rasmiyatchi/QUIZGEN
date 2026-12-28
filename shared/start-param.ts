@@ -2,16 +2,20 @@
  * Mini App havolasidagi `startapp` qiymati va sayt sahifasi orasidagi moslik (bot va klient uchun umumiy).
  *
  *   <slug> yoki q_<slug> → /q/<slug>    quiz_<id> → /quiz/<id>    review_<id> → /create?review=<id>
- *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → /room/<id>
+ *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → /room/<id>    ref_<kod> → /ref/<kod>
  *
  * Telegram A-Z, a-z, 0-9, _ va - ga ruxsat beradi.
  */
+/** Do'stga boradigan havola yonidagi gap: bot va sayt bir xil yozadi */
+export const INVITE_TEXT = "HEMIS test faylini shu yerda imtihon ko'rinishida yechsa bo'ladi. Fayl yuklash va yechish bepul.";
+
 const VALUE = '([A-Za-z0-9_-]{3,100})';
 const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string; prefix: string }[] = [
   { prefix: 'quiz_', param: new RegExp(`^quiz_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}$`), toPath: (v) => `/quiz/${v}` },
   { prefix: 'review_', param: new RegExp(`^review_${VALUE}$`), path: new RegExp(`^/create\\?review=${VALUE}$`), toPath: (v) => `/create?review=${v}` },
   { prefix: 'pay_', param: new RegExp(`^pay_${VALUE}$`), path: new RegExp(`^/pricing\\?plan=${VALUE}$`), toPath: (v) => `/pricing?plan=${v}` },
   { prefix: 'room_', param: new RegExp(`^room_${VALUE}$`), path: new RegExp(`^/room/${VALUE}$`), toPath: (v) => `/room/${v}` },
+  { prefix: 'ref_', param: new RegExp(`^ref_${VALUE}$`), path: new RegExp(`^/ref/${VALUE}$`), toPath: (v) => `/ref/${v}` },
   { prefix: 'q_', param: new RegExp(`^q_${VALUE}$`), path: new RegExp(`^/q/${VALUE}$`), toPath: (v) => `/q/${v}` },
 ];
 

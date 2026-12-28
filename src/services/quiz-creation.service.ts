@@ -27,6 +27,8 @@ import { MAX_IMAGES_PER_PLACE, type Img } from '../../shared/media.ts';
 import { pdfHasImages, type SkippedImages } from '../lib/file-extract.ts';
 import { imageFiles, placeImages, skippedNotes, type PlacedImage } from '../lib/draft-images.ts';
 import { hold, knownImages, MEDIA_LIMITS, mediaPath, mediaRoom, registerImages, release, stagingDir } from '../lib/media.ts';
+import { fileMark } from '../lib/file-mark.ts';
+import { subjectSlug } from '../lib/places.ts';
 import { fileHash, getCachedAi, getCachedDraft, saveCachedAi, saveCachedDraft, type CachedAi } from '../lib/file-cache.ts';
 import { assertReadableFile } from '../lib/file-parse.ts';
 import { generateQuestions, questionCountFor, truncatedMessage } from './ai-generator.ts';
@@ -102,6 +104,8 @@ export class QuizCreationService {
     visibility?: Visibility;
     category?: string;
     subject?: string;
+    otm?: string | null;
+    fan?: string | null;
   }): { success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string } {
     return QuizCreationService.publishDraft(QuizCreationService.draftFromText(options.text), options);
   }
@@ -109,7 +113,7 @@ export class QuizCreationService {
   /** O'qilgan savollarni darhol nashr qiladi. */
   private static publishDraft(
     d: { success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string },
-    options: { userId: string; title?: string; timeLimitMinutes?: number; sourceType?: 'hemis' | 'manual'; visibility?: Visibility; category?: string; subject?: string }
+    options: { userId: string; title?: string; timeLimitMinutes?: number; sourceType?: 'hemis' | 'manual'; visibility?: Visibility; category?: string; subject?: string; otm?: string | null; fan?: string | null }
   ): { success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string } {
     if (!d.success) return { success: false, report: d.report, message: d.message };
     const pub = QuizCreationService.publish({
@@ -120,6 +124,8 @@ export class QuizCreationService {
       questions: mergeDraft(d.questions, d.review),
       sourceType: options.sourceType || 'hemis',
       visibility: options.visibility,
+      otm: options.otm,
+      fan: options.fan,
     });
     if (pub.notice) d.report.warnings.push(pub.notice);
     if (!pub.success) return { success: false, report: d.report, message: pub.message };
@@ -243,6 +249,9 @@ export class QuizCreationService {
     sourceType?: 'hemis' | 'gemini' | 'manual';
     /** Limit to'lgan bo'lsa ham test tuzilsin: `expires_at` gacha turadi, keyin o'chadi. Berilmasa, saqlanmaydi (`quizLimit`) */
     temporary?: boolean;
+    /** Qaysi OTM (`universities` dagi slug, chaqiruvchi tekshiradi) va qaysi fan (odam yozgan matn). Ixtiyoriy */
+    otm?: string | null;
+    fan?: string | null;
   }): { success: boolean; quiz?: QuizRecord; parts?: QuizPart[]; notice?: string; message?: string; truncated?: boolean; max?: number; quizLimit?: boolean } {
     const ent = getEffectiveEntitlements(options.userId).entitlements;
     const full = countUserFiles(options.userId) >= ent.max_quizzes;
@@ -283,6 +292,7 @@ export class QuizCreationService {
     const visibility: Visibility = options.visibility || DEFAULT_VISIBILITY;
     const bundle_id = sizes.length > 1 ? generateId() : null;
     const expires_at = full ? Date.now() + TEMPORARY_MS : null;
+    const subject_slug = options.fan ? subjectSlug(options.fan) : null;
     let from = 0;
     const plan = sizes.map((size) => ({ label: `${from + 1}–${from + size}`, questions: qs.slice(from, (from += size)) }));
     // Oxirgisidan boshlab yoziladi: ro'yxatda yangi test tepada turadi, shunda birinchi qism birinchi ko'rinadi
@@ -309,6 +319,10 @@ export class QuizCreationService {
         status: 'published',
         bundle_id,
         expires_at,
+        university: options.otm,
+        subject_slug,
+        // Qo'lda yozilgan test fayldan emas: uning takrori ham bo'lmaydi
+        file_mark: options.sourceType === 'hemis' || options.sourceType === 'gemini' ? fileMark(questions.map((q) => ({ ...q, unclear: q.needsReview }))) : null,
       }, records);
       return { ...quiz, label };
     })).reverse();

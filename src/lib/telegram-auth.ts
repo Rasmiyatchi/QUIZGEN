@@ -48,7 +48,7 @@ function safeEqualHex(a: string, b: string): boolean {
  * Telegram Mini App (TMA) initData ma'lumotlarini tekshirish
  * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  */
-export function verifyTelegramWebAppData(initData: string, botToken: string): { valid: boolean; user?: TelegramUserData } {
+export function verifyTelegramWebAppData(initData: string, botToken: string): { valid: boolean; user?: TelegramUserData; startParam?: string } {
   if (!botToken || !initData) return { valid: false };
 
   try {
@@ -85,7 +85,8 @@ export function verifyTelegramWebAppData(initData: string, botToken: string): { 
     const userRaw = urlParams.get('user');
     const user = userRaw ? JSON.parse(userRaw) : undefined;
 
-    return { valid: true, user };
+    // Ilova qaysi havola bilan ochilgani ham imzo ichida: uni ilovadagi kod o'zgartira olmaydi
+    return { valid: true, user, startParam: urlParams.get('start_param') || undefined };
   } catch (err) {
     console.error('verifyTelegramWebAppData error:', err);
     return { valid: false };

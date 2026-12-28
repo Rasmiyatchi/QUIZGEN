@@ -308,6 +308,28 @@ export function activateSubscription(userId: string, planId: PaidPlanId, options
   return result;
 }
 
+/**
+ * Shu obunaga ilgari qo'shilgan kunlarni qaytarib oladi (bekor qilingan taklif mukofoti). Qaytaradi: nechta kun olindi.
+ * O'tib ketgan kunlar olinmaydi. Obuna tugagan yoki yuqori tarifga o'tib yopilgan bo'lsa 0: kunlari endi boshqa obunada.
+ */
+export function takeBackDays(subscriptionId: string, days: number, note: string): number {
+  const db = getDatabase();
+  const now = Date.now();
+  const { taken, userId } = inTransaction(() => {
+    const sub = db.prepare("SELECT * FROM subscriptions WHERE id = ? AND status IN ('active', 'scheduled') AND expires_at > ?").get(subscriptionId, now) as SubRow | undefined;
+    if (!sub) return { taken: 0, userId: null };
+    const left = Math.min(days * DAY_MS, sub.expires_at - Math.max(now, sub.starts_at));
+    const ends = sub.expires_at - left;
+    const over = ends <= Math.max(now, sub.starts_at);
+    db.prepare("UPDATE subscriptions SET expires_at = ?, status = CASE WHEN ? THEN 'cancelled' ELSE status END, note = COALESCE(note || ' | ', '') || ? WHERE id = ?").run(ends, over ? 1 : 0, note, sub.id);
+    // Undan keyin navbatda turgan obuna shuncha oldin boshlanadi: orada bo'sh kun qolmaydi
+    db.prepare("UPDATE subscriptions SET starts_at = starts_at - ?, expires_at = expires_at - ? WHERE user_id = ? AND status = 'scheduled' AND starts_at >= ?").run(left, left, sub.user_id, sub.expires_at);
+    return { taken: Math.ceil(left / DAY_MS), userId: sub.user_id };
+  });
+  if (userId) syncUserPlan(userId);
+  return taken;
+}
+
 /** Barcha faol/navbatdagi obunalarni bekor qiladi (admin, qaytarish). */
 export function cancelSubscription(userId: string, reason = 'Bekor qilindi', actorId = 'system'): boolean {
   const res = getDatabase()

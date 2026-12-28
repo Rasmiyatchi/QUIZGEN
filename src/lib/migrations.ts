@@ -7,6 +7,9 @@
 import crypto from 'crypto';
 import { PLAN_SEEDS, loadPlansFromDb } from './plan-defaults.ts';
 import { backfillMistakes } from './mistakes.ts';
+import { fileMark } from './file-mark.ts';
+import { SUBJECTS, UNIVERSITIES } from './places-seed.ts';
+import { slugOf } from '../../shared/slug.ts';
 
 export interface Migration {
   version: number;
@@ -813,6 +816,77 @@ function migrate020RoomDeadline(db: any) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_rooms_closes ON rooms(closes_at) WHERE closes_at IS NOT NULL');
 }
 
+/**
+ * 021 — v6/F6: OTM va fan, takror testlar, do'st taklif qilish. Faqat jadval va ustun qo'shiladi.
+ *  - quizzes.university, subject_slug: egasi ixtiyoriy belgilaydi. quizzes.file_mark: fayl izi (lib/file-mark.ts), faqat fayldan ochilgan
+ *    testlarda. Ilgari yuklanganlariga shu yerda yoziladi. Oldingi versiyaga qaytib, yana yangilansa, orada yuklanganlari izsiz qoladi.
+ *  - users.ref_code: taklif havolasidagi tasodifiy kod, birinchi so'ralganda yoziladi.
+ *  - referrals: bitta do'st bitta qator. qualified_at: birinchi testini tugatgan vaqti (ms), cancelled_at: admin hisobdan chiqargan.
+ *  - referral_rewards: berilgan mukofotlar. subscription_id: qaysi obunaga qo'shilgani, bekor qilinganda kunlar shundan olinadi.
+ */
+function migrate021Growth(db: any) {
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN university TEXT');
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN subject_slug TEXT');
+  tryExec(db, 'ALTER TABLE quizzes ADD COLUMN file_mark TEXT');
+  tryExec(db, 'ALTER TABLE users ADD COLUMN ref_code TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS universities (
+      slug TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      short TEXT,
+      aliases TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort INTEGER NOT NULL DEFAULT 1000
+    );
+    CREATE TABLE IF NOT EXISTS subjects (
+      slug TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      seeded INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_quizzes_section ON quizzes(university, subject_slug) WHERE university IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_attempts_solved ON attempts(quiz_id, scope, status); -- necha marta yechilgani: kutubxonada har so'rovda sanaladi
+    CREATE INDEX IF NOT EXISTS idx_quizzes_file_mark ON quizzes(file_mark) WHERE file_mark IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ref_code ON users(ref_code) WHERE ref_code IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS referrals (
+      friend_id TEXT PRIMARY KEY,
+      referrer_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      qualified_at INTEGER,
+      attempt_id TEXT,
+      cancelled_at INTEGER,
+      cancelled_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_id);
+
+    CREATE TABLE IF NOT EXISTS referral_rewards (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      subscription_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      days INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      revoked_at INTEGER,
+      days_taken INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_referral_rewards_user ON referral_rewards(user_id);
+  `);
+  const university = db.prepare('INSERT OR IGNORE INTO universities (slug, name, short, aliases, sort) VALUES (?, ?, ?, ?, ?)');
+  UNIVERSITIES.forEach(([slug, name, short, aliases], i) => university.run(slug, name, short ?? null, aliases ?? null, i));
+  const subject = db.prepare('INSERT OR IGNORE INTO subjects (slug, name, seeded) VALUES (?, ?, 1)');
+  for (const name of SUBJECTS) subject.run(slugOf(name), name);
+
+  const questions = db.prepare('SELECT question_text, options, correct_answer, review_reason FROM questions WHERE quiz_id = ?');
+  const mark = db.prepare('UPDATE quizzes SET file_mark = ? WHERE id = ?');
+  const fromFile = db.prepare("SELECT id FROM quizzes WHERE source_type IN ('hemis', 'gemini') AND file_mark IS NULL AND COALESCE(status, '') <> 'deleted'").all() as { id: string }[];
+  for (const { id } of fromFile) {
+    const rows = questions.all(id) as any[];
+    if (rows.length) mark.run(fileMark(rows.map((r) => ({ question: r.question_text, options: JSON.parse(r.options), correctAnswer: r.correct_answer, unclear: Boolean(r.review_reason) }))), id);
+  }
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -834,6 +908,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 18, name: 'question_media', up: migrate018Media },
   { version: 19, name: 'question_notes', up: migrate019Notes },
   { version: 20, name: 'room_deadline', up: migrate020RoomDeadline },
+  { version: 21, name: 'places_referrals_file_mark', up: migrate021Growth },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

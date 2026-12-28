@@ -13,6 +13,9 @@ export const MAX_QUESTIONS_CEILING = 5000;
 export type PlanId = 'free' | 'start' | 'pro' | 'master';
 export type PaidPlanId = Exclude<PlanId, 'free'>;
 
+/** Do'st taklif qilish (v6/F6): `friends` ta do'st uchun `days` kunlik `plan`, bir odamga ko'pi bilan `max` marta */
+export const REFERRAL = { friends: 3, days: 7, plan: 'start' as PaidPlanId, max: 4 };
+
 export interface PlanEntitlements {
   hemis_import: boolean;
   ai_daily_limit: number;
