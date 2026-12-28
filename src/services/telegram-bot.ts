@@ -71,6 +71,24 @@ export async function sendTelegramMessage(botToken: string, chatId: number | str
   }
 }
 
+/** Faylni odamning shaxsiy chatiga yuboradi. false: bot unga yoza olmadi (bloklagan yoki botni hali ochmagan) */
+export async function sendTelegramFile(botToken: string, chatId: string, file: { name: string; body: Buffer; type: string }, caption: string): Promise<boolean> {
+  if (!botToken) return false;
+  const form = new FormData();
+  form.append('chat_id', chatId);
+  form.append('caption', caption);
+  form.append('document', new Blob([file.body], { type: file.type }), file.name);
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, { method: 'POST', body: form, signal: AbortSignal.timeout(20_000) });
+    const data: any = await res.json();
+    if (!data.ok) console.warn('[Telegram] fayl yuborilmadi:', data.description);
+    return Boolean(data.ok);
+  } catch (e: any) {
+    console.warn('[Telegram] fayl yuborilmadi:', e.message);
+    return false;
+  }
+}
+
 /**
  * Tugma bosilgan xabarni yangilaydi: bitta ish — bitta xabar (v5/F7). Rasmli xabarda (to'lov cheki) izohi yangilanadi.
  * Tahrirlab bo'lmasa (eski yoki o'chirilgan xabar), yangisi yuboriladi.

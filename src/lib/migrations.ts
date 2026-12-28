@@ -804,6 +804,15 @@ function migrate019Notes(db: any) {
   `);
 }
 
+/**
+ * 020 — v6/F5: xonaning muddati. closes_at: millisekund, bo'sh bo'lsa muddat yo'q. Oldingi versiya bu ustunni bilmaydi va xonani
+ * ochiq deb hisoblaydi: qaytarilganda yozgan natijalari joyida qoladi.
+ */
+function migrate020RoomDeadline(db: any) {
+  tryExec(db, 'ALTER TABLE rooms ADD COLUMN closes_at INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_rooms_closes ON rooms(closes_at) WHERE closes_at IS NOT NULL');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -824,6 +833,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 17, name: 'question_progress', up: migrate017Progress },
   { version: 18, name: 'question_media', up: migrate018Media },
   { version: 19, name: 'question_notes', up: migrate019Notes },
+  { version: 20, name: 'room_deadline', up: migrate020RoomDeadline },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

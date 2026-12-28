@@ -16,6 +16,7 @@ export interface ExportQuestion extends WithImages {
 }
 
 export type ExportFormat = 'txt' | 'docx' | 'xlsx' | 'json';
+export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const EXPORT_FORMATS: ExportFormat[] = ['txt', 'docx', 'xlsx', 'json'];
 
 const L = 'ABCDEFGHIJ';
@@ -83,12 +84,20 @@ function colName(i: number): string {
   return s;
 }
 
-export async function toXlsx(title: string, qs: ExportQuestion[]): Promise<Buffer> {
+export function toXlsx(title: string, qs: ExportQuestion[]): Promise<Buffer> {
   const maxOpts = Math.max(2, ...qs.map((q) => q.options.length));
   const header = ['№', 'Savol', ...Array.from({ length: maxOpts }, (_, i) => L[i]), "To'g'ri javob", 'Izoh'];
   const rows: string[][] = [header, ...qs.map((q, i) => [String(i + 1), q.question, ...Array.from({ length: maxOpts }, (_, k) => q.options[k] ?? ''), L[q.correctAnswer] ?? '', q.explanation || ''])];
+  return sheetXlsx(title, rows);
+}
+
+/** Bitta varaqli Excel fayl. Birinchi qator sarlavha (qalin). Son son bo'lib yoziladi, matn esa matn: "=" bilan boshlangan ism formulaga aylanmaydi */
+export async function sheetXlsx(title: string, rows: (string | number)[][]): Promise<Buffer> {
+  const cell = (v: string | number, ref: string, head: boolean) => (typeof v === 'number'
+    ? `<c r="${ref}"><v>${v}</v></c>`
+    : `<c r="${ref}" t="inlineStr"${head ? ' s="1"' : ''}><is><t xml:space="preserve">${esc(v)}</t></is></c>`);
   const sheetRows = rows
-    .map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => `<c r="${colName(ci)}${ri + 1}" t="inlineStr"${ri === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${esc(v)}</t></is></c>`).join('') + '</row>')
+    .map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => cell(v, `${colName(ci)}${ri + 1}`, ri === 0)).join('') + '</row>')
     .join('');
   const zip = new JSZip();
   zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
@@ -107,14 +116,16 @@ export async function exportQuiz(format: ExportFormat, title: string, qs: Export
       body: qs.some(hasImages) ? new Readable().wrap(docxZip(title, qs).generateNodeStream({ type: 'nodebuffer', compression: 'DEFLATE' })) : await toDocx(title, qs),
       contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx',
     };
-    case 'xlsx': return { body: await toXlsx(title, qs), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' };
+    case 'xlsx': return { body: await toXlsx(title, qs), contentType: XLSX_TYPE, ext: 'xlsx' };
     case 'json': return { body: JSON.stringify({ title, questions: qs.map(({ images: _i, optionImages: _o, ...q }) => q) }, null, 2), contentType: 'application/json; charset=utf-8', ext: 'json' };
   }
 }
 
+export const fileBase = (title: string) => (title || 'test').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) || 'test';
+
 /** Content-Disposition uchun xavfsiz fayl nomi (ASCII zaxira + UTF-8). */
 export function contentDisposition(title: string, ext: string): string {
-  const base = (title || 'test').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) || 'test';
+  const base = fileBase(title);
   const ascii = base.replace(/[^\x20-\x7E]/g, '_');
   return `attachment; filename="${ascii}.${ext}"; filename*=UTF-8''${encodeURIComponent(base)}.${ext}`;
 }

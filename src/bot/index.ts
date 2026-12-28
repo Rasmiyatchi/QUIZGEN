@@ -20,7 +20,7 @@ import {
 import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
 import { track } from '../lib/events.ts';
 import { getReminder, setReminder } from '../lib/planner.ts';
-import { moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
+import { isClosed, moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
 import { PRICING_PLANS } from '../lib/plan-defaults.ts';
@@ -227,6 +227,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       if (room.count !== (wanted.count ?? null) || room.minutes !== (wanted.minutes ?? null)) {
         await say(ctx, { text: "Bu testning xonasi shu guruhda oldin ochilgan va unga odam kirgan. Reyting buzilmasligi uchun sozlamasi o'zgarmadi." });
       }
+      if (isClosed(room)) await say(ctx, { text: 'Bu testning xonasi shu guruhda yopilgan. Uni ochgan odam xona sahifasida muddatni uzaytirsa, yana natija qabul qilinadi.' });
       setRoomMessage(room.id, await say(ctx, buildRoom(room, { appUrl, botUsername: botUsername() })!));
       if (room.message_id) ctx.api.deleteMessage(ctx.chat!.id, room.message_id).catch(() => {});
     } catch (e) {

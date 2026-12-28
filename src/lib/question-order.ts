@@ -58,21 +58,48 @@ export function optionPerm(order: QuestionOrder | undefined | null, questionId: 
   return isPermutation(item?.perm, optionCount) ? item!.perm : identity(optionCount);
 }
 
-export function resolveOrder(questions: QuestionRecord[], order: QuestionOrder | undefined | null): AskedQuestion[] {
+/** Urinishdagi har bir savol: testdagi indeksi (-1: o'chirilgan) va variantlari ko'rsatilgan tartib */
+function* asked(questions: QuestionRecord[], order: QuestionOrder | undefined | null, byId = indexById(questions)): Generator<{ index: number; perm: number[] }> {
   const items: (OrderItem | number)[] = order?.length ? order : identity(questions.length);
-  const byId = new Map(questions.map((q, i) => [String(q.id), i]));
-  return items.map((item) => {
+  for (const item of items) {
     const index = typeof item === 'number' ? item : byId.get(item.id) ?? -1;
+    const n = questions[index]?.options.length;
+    // Urinish boshlangandan keyin variantlar soni tahrirlangan bo'lsa, eski perm mos kelmaydi — asl tartib
+    yield n === undefined ? { index: -1, perm: [] } : { index, perm: typeof item !== 'number' && isPermutation(item.perm, n) ? item.perm : identity(n) };
+  }
+}
+const indexById = (questions: QuestionRecord[]) => new Map(questions.map((q, i) => [String(q.id), i]));
+
+export function resolveOrder(questions: QuestionRecord[], order: QuestionOrder | undefined | null): AskedQuestion[] {
+  return [...asked(questions, order)].map(({ index, perm }) => {
     const question = questions[index];
     if (!question) return { index: -1, question: null, options: [], correct: -1 };
-    // Urinish boshlangandan keyin variantlar soni tahrirlangan bo'lsa, eski perm mos kelmaydi — asl tartib
-    const n = question.options.length;
-    const perm = typeof item !== 'number' && isPermutation(item.perm, n) ? item.perm : identity(n);
     return {
       index, question, options: perm.map((k) => question.options[k]), correct: perm.indexOf(question.correctAnswer),
       images: question.images, optionImages: question.optionImages && perm.map((k) => question.optionImages![k] ?? []),
     };
   });
+}
+
+/** Savol nechta odamga tushgan, nechtasi javobsiz qoldirgan va testdagi har bir variantni nechtasi tanlagan */
+export interface Tally { asked: number; blank: number; chosen: number[] }
+
+/** Ko'p urinishning javoblarini savollar bo'yicha yig'adi: add() har urinish uchun, tallies testdagi savollar tartibida */
+export function answerTally(questions: QuestionRecord[]) {
+  const byId = indexById(questions);
+  const tallies: Tally[] = questions.map((q) => ({ asked: 0, blank: 0, chosen: q.options.map(() => 0) }));
+  const add = (order: QuestionOrder | null, given: (number | null)[]) => {
+    let i = 0;
+    for (const { index, perm } of asked(questions, order, byId)) {
+      const shown = given[i++];
+      const t = tallies[index];
+      if (!t) continue;
+      t.asked++;
+      const option = typeof shown === 'number' ? perm[shown] : undefined;
+      if (option === undefined) t.blank++; else t.chosen[option]++;
+    }
+  };
+  return { tallies, add };
 }
 
 /** Javobga qo'shiladigan rasmlar. Rasmi yo'q savolda bu maydonlar bo'lmaydi */

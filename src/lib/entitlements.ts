@@ -53,6 +53,8 @@ export function publicPlanLimits() {
       maxQuizzes: e.max_quizzes,
       maxQuestions: e.max_questions,
       librarySaves: e.library_saves,
+      /** Xona tahlili shuncha kishigacha yechgan xonada ochiladi */
+      roomAnalysis: e.room_analysis_people,
       wrongOnly: e.wrong_only,
       flashcards: e.flashcards,
       editor: e.editor,
@@ -376,6 +378,18 @@ export function minimumPlanFor(feature: keyof PlanEntitlements): PaidPlanId {
     if (Array.isArray(v) ? v.length > 0 : Boolean(v)) return p;
   }
   return 'master';
+}
+
+/** Xona tahlili yopiq bo'lsa 402 javobining tanasi, ochiq bo'lsa null. people — xonada yechganlar soni */
+export function roomAnalysisLock(userId: string, people: number) {
+  const { plan, entitlements } = getEffectiveEntitlements(userId);
+  const limit = entitlements.room_analysis_people;
+  if (people <= limit) return null;
+  const need = (['start', 'pro', 'master'] as PaidPlanId[]).find((p) => PLAN_ENTITLEMENTS[p].room_analysis_people >= people);
+  return {
+    error: `Xona tahlili ${limit} kishigacha ochiq, bu xonada ${people} kishi yechdi.${need ? ` ${PRICING_PLANS[need].name} tarifida ochiladi.` : ''}`,
+    code: 'FEATURE_LOCKED', feature: 'room_analysis_people', limit, people, requiredPlan: need, currentPlan: plan, paywall: true,
+  };
 }
 
 export function requireFeature(feature: keyof PlanEntitlements, requiredPlan?: PaidPlanId) {

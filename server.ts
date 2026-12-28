@@ -170,7 +170,7 @@ import { starsPrices } from './src/services/payments/stars.ts';
 import { runReminders } from './src/services/reminders.ts';
 import { tellWrongAnswers } from './src/services/wrong-answers.ts';
 import { createNotesRouter } from './src/routes/notes.ts';
-import { resumeRooms, stopRooms } from './src/services/room-board.ts';
+import { closeRooms, resumeRooms, stopRooms } from './src/services/room-board.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
@@ -329,6 +329,9 @@ async function startServer() {
   const noteLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(300), keyGenerator: (req) => `u:${req.user!.uid}` });
   // Tayyor AI izohi limitdan yechilmaydi, shuning uchun bosishlar soni alohida chegaralanadi
   const explainLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
+
+  // v6/F5: xona tahlili hamma javobni qayta o'qiydi, Excel va yangi test ham shundan
+  const roomAnalysisLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(30), keyGenerator: (req) => `u:${req.user!.uid}` });
 
   // O'z limiti bor yoki limitsiz yo'llar: kirish, monitoring, Telegram va to'lov webhook'lari (ular imzo bilan himoyalangan)
   const OWN_LIMIT = /^\/(health|telegram\/webhook|auth\/(check-login-code|telegram-code|telegram-widget|tma)|payments\/(click(\/(prepare|complete))?|payme))\/?$/;
@@ -1692,7 +1695,7 @@ async function startServer() {
   app.use('/api/questions', createNotesRouter({ botToken: telegramBotToken, writeLimiter: noteLimiter, explainLimiter }));
   app.use('/api/share', createShareRouter({ botToken: telegramBotToken, appUrl: APP_URL }));
   // v5/F8: guruh xonasi, sessiya taqvimi, kunlik eslatma
-  app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken }));
+  app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken, analysisLimiter: roomAnalysisLimiter }));
   app.use('/api', createPlannerRouter({ botToken: telegramBotToken }));
   app.use('/api', createProgressRouter());
 
@@ -2035,6 +2038,7 @@ async function startServer() {
     timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
     // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov
     timers.push(setInterval(() => runReminders(telegramBotToken).catch((e) => console.warn('[Eslatma]', e.message)), 60_000));
+    timers.push(setInterval(() => { try { closeRooms(telegramBotToken); } catch (e: any) { console.warn('[Xona]', e.message); } }, 60_000));
     resumeRooms(telegramBotToken);
     // v6/F4: yangilanishdan oldingi urinishlar daftarga bo'laklab yoziladi, tugagach o'zi to'xtaydi
     stopCatchUp = startCatchUp();

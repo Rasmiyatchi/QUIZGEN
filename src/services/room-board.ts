@@ -5,7 +5,7 @@
  */
 import { getQuizCard } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
-import { getRoom, hardestQuestion, moveRooms, roomTop, setRoomMessage, staleRooms, type RoomRecord } from '../lib/rooms.ts';
+import { getRoom, hardestQuestion, justClosed, moveRooms, roomTop, setRoomMessage, staleRooms, type RoomRecord } from '../lib/rooms.ts';
 import { roomScreen, type Screen } from '../bot/cards.ts';
 
 export const ROOM_EDIT_MS = 30_000;
@@ -17,7 +17,7 @@ const waiting = new Map<string, NodeJS.Timeout>();
 /** Xona xabari. null — test o'chirilgan. */
 export function buildRoom(room: RoomRecord, opts: { appUrl?: string; botUsername?: string } = {}): Screen | null {
   const quiz = getQuizCard(room.quiz_id);
-  return quiz && roomScreen(quiz, { id: room.id, ...roomTop(room.id, ROOM_TOP), hardest: hardestQuestion(room), count: room.count, minutes: room.minutes }, { appUrl: env.APP_URL, ...opts });
+  return quiz && roomScreen(quiz, { id: room.id, ...roomTop(room.id, ROOM_TOP), hardest: hardestQuestion(room), count: room.count, minutes: room.minutes, closes_at: room.closes_at }, { appUrl: env.APP_URL, ...opts });
 }
 
 export function refreshRooms(botToken: string, ids: string[]): void {
@@ -73,6 +73,11 @@ async function update(botToken: string, id: string): Promise<void> {
 /** Server yonganda: oldingi ishga tushishda yangilanmay qolgan xabarlar */
 export function resumeRooms(botToken: string): void {
   refreshRooms(botToken, staleRooms());
+}
+
+/** Har daqiqada: muddati o'tgan xonaning xabariga "Yopilgan" yoziladi */
+export function closeRooms(botToken: string): void {
+  if (botToken) refreshRooms(botToken, justClosed());
 }
 
 export function stopRooms(): void {

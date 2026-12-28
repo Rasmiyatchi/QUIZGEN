@@ -24,7 +24,7 @@ interface Props {
   notify: (kind: 'success' | 'error', text: string) => void;
 }
 
-const LIMITS = [['ai_daily_limit', "AI so'rov, kuniga"], ['ai_explain_daily', 'AI izoh, kuniga'], ['max_questions', 'Bitta testda savol'], ['max_quizzes', "Testlar soni, fayl bo'yicha"], ['library_saves', 'Saqlangan testlar']] as const;
+const LIMITS = [['ai_daily_limit', "AI so'rov, kuniga"], ['ai_explain_daily', 'AI izoh, kuniga'], ['max_questions', 'Bitta testda savol'], ['max_quizzes', "Testlar soni, fayl bo'yicha"], ['library_saves', 'Saqlangan testlar'], ['room_analysis_people', 'Xona tahlili, kishigacha']] as const;
 const SWITCHES = [['editor', 'Tahrirlash'], ['flashcards', 'Kartochkalar'], ['wrong_only', 'Faqat xatolarni ishlash']] as const;
 const FORMATS = ['txt', 'docx', 'xlsx', 'json'] as const;
 

@@ -18,6 +18,8 @@ export interface PlanEntitlements {
   ai_daily_limit: number;
   /** AI izoh, kuniga (v6/F3.3). Admin AI izohni yoqmaguncha hech narsaga ta'sir qilmaydi */
   ai_explain_daily: number;
+  /** Xona tahlili: xonada shuncha kishigacha yechgan bo'lsa ochiladi (v6/F5) */
+  room_analysis_people: number;
   max_quizzes: number;
   max_questions: number;
   editor: boolean;
@@ -75,6 +77,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hemis_import: true,
       ai_daily_limit: 3,
       ai_explain_daily: 0,
+      room_analysis_people: 5,
       max_quizzes: 20,
       max_questions: 300,
       editor: false,
@@ -105,6 +108,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hemis_import: true,
       ai_daily_limit: 10,
       ai_explain_daily: 5,
+      room_analysis_people: 5,
       max_quizzes: 100,
       max_questions: 300,
       editor: false,
@@ -137,6 +141,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hemis_import: true,
       ai_daily_limit: 50,
       ai_explain_daily: 20,
+      room_analysis_people: 99999,
       max_quizzes: 500,
       max_questions: 500,
       editor: true,
@@ -166,6 +171,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hemis_import: true,
       ai_daily_limit: 300,
       ai_explain_daily: 40,
+      room_analysis_people: 99999,
       max_quizzes: 2000,
       max_questions: 1000,
       editor: true,

@@ -21,6 +21,8 @@ export interface PlanLimits {
   maxQuizzes: number;
   maxQuestions: number;
   librarySaves: number;
+  /** Xona tahlili shuncha kishigacha yechgan xonada ochiladi */
+  roomAnalysis: number;
   wrongOnly: boolean;
   flashcards: boolean;
   editor: boolean;

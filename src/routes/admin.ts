@@ -29,6 +29,7 @@ const entitlementsPatch = z
     hemis_import: z.boolean(),
     ai_daily_limit: z.number().int().min(0).max(100000),
     ai_explain_daily: z.number().int().min(0).max(100000),
+    room_analysis_people: z.number().int().min(0).max(100000),
     max_quizzes: z.number().int().min(1).max(1_000_000),
     max_questions: z.number().int().min(1).max(MAX_QUESTIONS_CEILING),
     editor: z.boolean(),

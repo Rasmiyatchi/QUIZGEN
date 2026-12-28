@@ -15,6 +15,7 @@ import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
+import { momentText } from '../../shared/tashkent.ts';
 import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
 import { temporaryText } from '../../shared/temporary.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
@@ -98,7 +99,9 @@ export function groupScreen(botUsername: string): Screen {
 
 // ---------- Guruh xonasi ----------
 
-type RoomSize = Partial<Pick<RoomRecord, 'count' | 'minutes'>>;
+type RoomSize = Partial<Pick<RoomRecord, 'count' | 'minutes' | 'closes_at'>>;
+/** Xonaning muddati (v6/F5). O'tgan bo'lsa, natija reytingga kirmasligi ko'rinib tursin */
+const deadlineLine = ({ closes_at: at }: RoomSize) => (!at ? '' : at > Date.now() ? `\nMuddat: ${momentText(at)} gacha` : `\n<b>Yopilgan</b>, muddat ${momentText(at)} da tugagan`);
 /** Savollar har kimda har xil tushadigan xona: buni guruhdagilar oldindan bilsin */
 const mixedLine = (total: number, { count }: RoomSize) => (count && count < total ? "\nSavollar har kimda har xil tushadi, soni bir xil." : '');
 
@@ -132,20 +135,21 @@ export function roomScreen(
   v: Pick<View, 'appUrl' | 'botUsername'>,
 ): Screen {
   const rest = room.people - room.top.length;
+  const closed = Boolean(room.closes_at && room.closes_at <= Date.now());
   const last = [rest > 0 && `Yana ${rest} kishi`, room.hardest && `Eng ko'p xato: ${room.hardest}-savol`].filter(Boolean).join('. ');
   return screen(
-    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(quiz.total_questions || 0, room.count, room.minutes)}, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}${mixedLine(quiz.total_questions || 0, room)}\n\n` +
+    `<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(quiz.total_questions || 0, room.count, room.minutes)}, ${room.people ? `${room.people} kishi yechdi` : 'hali hech kim yechmadi'}${mixedLine(quiz.total_questions || 0, room)}${deadlineLine(room)}\n\n` +
       (room.people
         ? `${room.top.map((p) => `${p.place}. ${escapeHtml(p.name)}: <b>${escapeHtml(percentText(p.percentage, p.underOne))}%</b>`).join('\n')}${last && `\n\n${last}`}`
-        : 'Reytingga har kimning birinchi imtihoni kiradi.'),
-    [[miniAppButton(`/room/${room.id}`, 'group', { text: 'Xonaga kirish', appUrl: v.appUrl, botUsername: v.botUsername })]],
+        : closed ? 'Reytingga hech kim kirmadi.' : 'Reytingga har kimning birinchi imtihoni kiradi.'),
+    [[miniAppButton(`/room/${room.id}`, 'group', { text: closed ? "Reytingni ko'rish" : 'Xonaga kirish', appUrl: v.appUrl, botUsername: v.botUsername })]],
   );
 }
 
 /** Mini App havolasi ishlamaydigan joyda guruhdagi tugma shu shaxsiy chatga olib keladi */
 export function roomDoorScreen(quiz: Pick<QuizRecord, 'title' | 'total_questions'>, room: { id: string } & RoomSize, v: View): Screen {
   const total = quiz.total_questions || 0;
-  return screen(`<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(total, room.count, room.minutes)}${mixedLine(total, room)}\n\nReytingga birinchi imtihoningiz kiradi.`, [[app(v, `/room/${room.id}`, 'Xonaga kirish')]]);
+  return screen(`<b>Guruh xonasi</b>\n${escapeHtml(quiz.title)}\n${examSize(total, room.count, room.minutes)}${mixedLine(total, room)}${deadlineLine(room)}${room.closes_at && room.closes_at <= Date.now() ? '' : '\n\nReytingga birinchi imtihoningiz kiradi.'}`, [[app(v, `/room/${room.id}`, 'Xonaga kirish')]]);
 }
 
 /** Guruhga ochib bo'lmaydigan test: nomi guruhga chiqmaydi */
