@@ -427,3 +427,21 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'lchov.** 100 000 izoh va 300 000 "Foydali" bilan 500 savolli natija sahifasining izohlari 10 ms, bitta savolniki 1 ms, 20 testli kabinet 5 ms.
 - **Eski test o'zgarmadi.**
 - **Sinaldi.** `m25-izoh` (23 ta), Playwright 390, 768 va 1440 px da hamda Mini App'da. AI soxta javob bilan sinaldi, haqiqiy Gemini kaliti bilan sinalmadi. Botning egasiga xabari haqiqiy Telegram'da yuborilmadi.
+
+## [DEC-038] Xona egasi uchun tahlil, muddat, Excel (v6/F5)
+- **Egasi kim.** `rooms.created_by`: guruhda xonani ochgan odam. Admin ham bu bo'limni ko'rmaydi. Guruhning yashirin admini ochgan xonada egasi yo'q; hech kim kirmagan bo'lsa, xonani qayta ochgan birinchi odam egasi bo'ladi, odam kirgan bo'lsa ega chiqmaydi.
+- **Muddat** (`closes_at`, bepul). Imtihon shu vaqtgacha **tugagan** bo'lsa reytingga kiradi, boshlangani hisobga olinmaydi. Kirgan natija hech qachon chiqib ketmaydi. Muddat uzaytirilsa yoki olib tashlansa, kechikkan natijalar ham kiradi. Yopiq xonaga yangi odam kirmaydi (409), testni esa yechaveradi: natijasi o'ziga ko'rinadi.
+- **"Yopilgan" xabari** daqiqada bir tekshiriladi va guruhdagi o'sha xabar tahrirlanadi. Yangi xabar yuborilmaydi.
+- **Kim nima deb javob bergani egasiga ham ko'rsatilmaydi**, faqat umumiy son. Egasidan boshqa ikki kishi yechmaguncha savollar bo'limi yopiq: aks holda umumiy son bitta odamning javobi bo'lib qoladi.
+- **To'g'ri javob chiqib ketmasin.** Egasining o'zi shu savollardan imtihon topshirayotgan bo'lsa yoki test unga yopiq bo'lsa, savollar berilmaydi, qolgan sonlar ko'rinadi.
+- **Foiz**: savol tushganlardan nechtasi noto'g'ri variantni tanlagan. Javobsiz qolgani alohida yoziladi (`hardestQuestion` dagi qoida bilan bir xil). Tartib `xato / (tushgan + 2)` bo'yicha: savollar har xil tushadigan xonada bir kishidan bittasi adashgan savol hammasidan oldinga o'tib ketmaydi.
+- **TZ'dan farq: hammasi SQL bilan emas.** Ro'yxat, o'rtacha va tugatmaganlar SQL'da. Eng qiyin savollar esa JavaScript'da: har urinishda variantlar boshqa tartibda va u `question-order.ts` da ochiladi, SQL'da ikkinchi nusxasi yozilsa, bir kun kelib ikkalasi farq qilardi. Javoblar 25 tadan o'qiladi, orasida server boshqa so'rovlarga javob beradi. AI yo'q.
+- **Hozirgi kalit bilan.** Egasi javobni tuzatgan bo'lsa (DEC-037), tahlil ham tuzaladi, reytingdagi ballar esa o'zgarmaydi.
+- **Chegara (Q3)**: `room_analysis_people` 5 / 5 / 99999 / 99999, yechganlar soni bo'yicha. Tahlil, Excel va yangi test shunga kiradi. Xona, reyting va muddat bepul. Admin panelda o'zgaradi. Bazadagi tariflarda bu maydon yo'q bo'lsa, shu qiymatlar olinadi.
+- **Excel**: ism-familiya, natija, vaqt, holati. Telegram ID va javoblar yo'q. Ism matn bo'lib yoziladi, `=` bilan boshlansa ham formula bo'lmaydi. Telegram ichida fayl yuklash har telefonda ishlamaydi, shuning uchun Mini App'da uni bot shaxsiy chatga yuboradi.
+- **"Xatolardan yangi test"** odatdagi `publish()` dan o'tadi: havola bilan ochiladi, testlar limitiga kiradi, rasmlar va izohlar ko'chadi. Xona ochgan odam test muallifi bo'lmasligi ham mumkin: u bu savol va javoblarni tahlilda baribir ko'radi.
+- **Maxfiylik.** Xonaga kirishdan oldin "Natijangizni xona egasi ko'radi" yoziladi, Maxfiylik sahifasi yangilandi. Shu yangilanishgacha kirganlar bu yozuvni ko'rmagan: ularning ismi va natijasi oldin ham guruhda ko'rinardi, yangisi familiya, sarflangan vaqt va tugatmagani.
+- **Migratsiya 020** bitta ustun qo'shadi. Eski, yangi, eski, yangi versiya bitta bazada navbat bilan yuritildi. Eski versiya muddatni bilmaydi: o'sha payt tugagan natijalar reytingga kiradi va qaytgandan keyin ham qoladi.
+- **O'lchov** (500 savolli test). 30 kishi 21 ms, 300 kishi 127 ms, 1000 kishi 470 ms, shundan bir urinishda ko'pi bilan 19 ms band qiladi. 20 000 xonadan yopiladiganini topish 3 ms.
+- **Eski test o'zgarmadi.**
+- **Sinaldi.** `m26-xona` (22 ta), `e2e/xona` 390, 768 va 1440 px da, Mini App'da bitta. Haqiqiy guruhdagi "Yopilgan" tahriri va botdan kelgan Excel haqiqiy Telegram'da sinalmadi.
