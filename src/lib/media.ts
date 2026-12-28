@@ -11,6 +11,7 @@ import path from 'node:path';
 import { getDatabase } from './db.ts';
 import { imageInfo } from './image-info.ts';
 import { inTransaction } from './entitlements.ts';
+import { reportError } from './error-report.ts';
 import { MAX_IMAGE_BYTES, type Img } from '../../shared/media.ts';
 
 const HOUR = 3600_000;
@@ -90,7 +91,7 @@ export async function registerImages(staged: (StagedImage | null)[], userId: str
         .forEach((im, k) => { out[i + k] = im; });
     }
   } catch (e: any) {
-    console.warn('[Rasm] joylanmadi:', e?.message || e);
+    reportError('Rasmlarni joylash', e);
   } finally {
     // Ko'chirilganlari allaqachon yo'q: faqat takror yoki joylanmagan rasmlar qoladi
     for (const im of staged) if (im) fs.rmSync(path.join(stagingDir(), im.temp), { force: true });

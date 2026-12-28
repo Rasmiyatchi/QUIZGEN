@@ -30,6 +30,7 @@ import { z } from 'zod';
 
 import { verifyTelegramWidgetAuth, verifyTelegramWebAppData } from './src/lib/telegram-auth.ts';
 import { 
+  DATA_DIR,
   initDatabase, 
   upsertUser, 
   createQuiz, 
@@ -108,7 +109,9 @@ import {
   exportUsersCsv,
   exportQuizzesCsv
 } from './src/lib/db.ts';
-import { giftText, sendTelegramMessage } from './src/services/telegram-bot.ts';
+import { giftText, sendTelegramMessage, canTellAdmins, tellAdmins } from './src/services/telegram-bot.ts';
+import { flushErrors, reportError, routeOf, serverError, startErrorReports } from './src/lib/error-report.ts';
+import { sendWeeklyReport } from './src/services/weekly-report.ts';
 import { prepareBot, launchBot, createWebhookHandler, botMode, stopBot } from './src/bot/index.ts';
 import { 
   createAccessToken, 
@@ -168,6 +171,7 @@ import { startCatchUp } from './src/lib/progress.ts';
 import { track } from './src/lib/events.ts';
 import { starsPrices } from './src/services/payments/stars.ts';
 import { runReminders } from './src/services/reminders.ts';
+import { CACHE_LIMITS, sweepCache } from './src/lib/file-cache.ts';
 import { tellWrongAnswers } from './src/services/wrong-answers.ts';
 import { createNotesRouter } from './src/routes/notes.ts';
 import { closeRooms, resumeRooms, stopRooms } from './src/services/room-board.ts';
@@ -216,7 +220,7 @@ const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
 function sendFileError(res: express.Response, err: any, fallbackStatus: number) {
   if (err instanceof FileParseError) return res.status(err.status).json({ error: err.message, code: err.code });
   // Kutubxona yoki Gemini xatosining matni odamga chiqmaydi, faqat logga
-  console.error('[File]', err?.stack || err);
+  reportError(routeOf(res.req), err);
   return res.status(fallbackStatus).json({ error: "Faylni qayta ishlab bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
 }
 
@@ -420,7 +424,7 @@ async function startServer() {
       // Telegram secret_token sarlavhasini yuboradi, grammY uni tekshiradi. Marshrut SPA/404 dan OLDIN ulanadi.
       app.post('/api/telegram/webhook', createWebhookHandler(tgBot));
     }
-    launchBot(tgBot, APP_URL).catch((e) => console.error('Bot ishga tushmadi:', e.message));
+    launchBot(tgBot, APP_URL).catch((e) => reportError('Bot ishga tushmadi', e));
   }
 
   // ===================================================
@@ -511,8 +515,7 @@ async function startServer() {
         subscription: sub
       });
     } catch (err: any) {
-      console.error("TMA auth error:", err);
-      res.status(500).json({ error: err.message || "TMA autentifikatsiyada xatolik" });
+      serverError(res, err, err.message || "TMA autentifikatsiyada xatolik");
     }
   });
 
@@ -570,8 +573,7 @@ async function startServer() {
         subscription: sub
       });
     } catch (err: any) {
-      console.error("Widget auth error:", err);
-      res.status(500).json({ error: err.message || "Autentifikatsiyada xatolik" });
+      serverError(res, err, err.message || "Autentifikatsiyada xatolik");
     }
   });
 
@@ -612,7 +614,7 @@ async function startServer() {
       res.cookie('access_token', newAccessToken, { httpOnly: true, secure: !isDev, sameSite: 'strict', path: '/', maxAge: 15 * 60 * 1000 });
       res.json({ success: true, accessToken: newAccessToken, subscription: sub, role });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -651,7 +653,7 @@ async function startServer() {
         expiresAt: rec.expires_at
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -700,7 +702,7 @@ async function startServer() {
         subscription: sub
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -749,7 +751,7 @@ async function startServer() {
     try {
       res.json({ success: true, ...getDashboard(req.user!.uid) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -759,7 +761,7 @@ async function startServer() {
       const entitlements = getEffectiveEntitlements(req.user!.uid);
       res.json({ success: true, entitlements });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -770,7 +772,7 @@ async function startServer() {
       const effective = getEffectiveEntitlements(req.user!.uid);
       res.json({ success: true, subscription: status, entitlements: effective });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -821,7 +823,7 @@ async function startServer() {
         }
         res.json({ success: true, user: result.user, order: result.order });
       } catch (err: any) {
-        res.status(500).json({ error: err.message });
+        serverError(res, err);
       }
     });
   }
@@ -832,7 +834,7 @@ async function startServer() {
       const orders = getUserOrders(req.user!.uid);
       res.json({ success: true, orders });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -874,7 +876,7 @@ async function startServer() {
       const co = await provider.createCheckout(order, `${APP_URL}/pricing?paid=1&order=${order.id}`);
       res.json({ success: true, ...co, redirectUrl: co.url });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -949,7 +951,7 @@ async function startServer() {
 
       res.json({ success: true, message: "Chek qabul qilindi. Tez orada administrator tomonidan tasdiqlanadi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -974,7 +976,7 @@ async function startServer() {
       }
       res.json({ success: true, message: "To'lov tasdiqlandi va obuna faollashtirildi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -988,7 +990,7 @@ async function startServer() {
       }
       res.json({ success: true, message: "Buyurtma rad etildi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1123,7 +1125,7 @@ async function startServer() {
       }
       res.json({ success: true, quiz: result.quiz, report: result.report });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1237,8 +1239,7 @@ async function startServer() {
       const parts = pub.parts!.length > 1 ? pub.parts!.map((p) => ({ id: p.id, label: p.label, review_count: p.review_count || 0 })) : undefined;
       res.json({ success: true, quiz: pub.quiz, parts, notice: pub.notice, truncated: Boolean(pub.truncated), maxQuestions: pub.max });
     } catch (err: any) {
-      console.error('Create quiz error:', err);
-      res.status(500).json({ error: err.message || 'Testni saqlashda xatolik' });
+      serverError(res, err, err.message || 'Testni saqlashda xatolik');
     }
   };
   app.post('/api/quizzes/manual', requireAuth, validateBody(quizCreateSchema), publishHandler);
@@ -1337,7 +1338,7 @@ async function startServer() {
       // S10 — to'g'ri javoblar faqat egasiga; yechuvchiga hech qachon (?mode=study ham ochmaydi)
       res.json({ success: true, quiz: sanitizeQuizForClient(quiz, canSeeAnswers(quiz, req.user)) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1350,7 +1351,7 @@ async function startServer() {
       }
       res.json({ success: true, quizzes: getPublicQuizzes().map((quiz) => libraryCard(quiz)) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1392,7 +1393,7 @@ async function startServer() {
       }
       res.json({ success: true, quiz: updated });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1409,7 +1410,7 @@ async function startServer() {
       // Flashcards — o'rganish rejimi (yechish emas): javoblar Pro+ foydalanuvchiga ruxsat etiladi
       res.json({ success: true, quiz: sanitizeQuizForClient(quiz, true) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1449,7 +1450,7 @@ async function startServer() {
       // Yarmida xato chiqsa ulanish uziladi: brauzer chala faylni butun deb saqlamaydi
       await pipeline(out.body, res).catch((e) => console.warn('[Eksport]', e?.message || e));
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1474,7 +1475,7 @@ async function startServer() {
       const kept = keepTemporary(uid);
       res.json({ success: true, message: "Test muvaffaqiyatli o'chirildi.", removed, ...(kept.length && { kept }) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1494,7 +1495,7 @@ async function startServer() {
       const quizzes = getUserQuizzes(req.user!.uid);
       res.json({ success: true, quizzes });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1506,7 +1507,7 @@ async function startServer() {
       const folders = getUserLibraryFolders(req.user!.uid);
       res.json({ success: true, saved, folders });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1537,7 +1538,7 @@ async function startServer() {
         .map((quiz) => libraryCard(quiz, req.user?.uid, saved));
       res.json({ success: true, quizzes, counts, total, page, pages: Math.max(1, Math.ceil(total / limit)), ...(section && { section }) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1551,7 +1552,7 @@ async function startServer() {
       const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 6, 1), 50);
       res.json({ success: true, featured: getFeaturedQuizzes(limit).map((quiz) => libraryCard(quiz)) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1563,7 +1564,7 @@ async function startServer() {
       const completed = attempts.filter(a => a.status !== 'in_progress').slice(0, 5);
       res.json({ success: true, inProgress, recentCompleted: completed });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1582,7 +1583,7 @@ async function startServer() {
       }
       res.json({ success: true, message: result.message });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1592,7 +1593,7 @@ async function startServer() {
       removeQuizFromLibrary(req.user!.uid, req.params.quizId);
       res.json({ success: true, message: "Kutubxonadan olib tashlandi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1602,7 +1603,7 @@ async function startServer() {
       const isSaved = isQuizSavedByUser(req.user!.uid, req.params.quizId);
       res.json({ success: true, isSaved });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1612,7 +1613,7 @@ async function startServer() {
       const folders = getUserLibraryFolders(req.user!.uid);
       res.json({ success: true, folders });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1626,7 +1627,7 @@ async function startServer() {
       const folder = createLibraryFolder(req.user!.uid, sanitizeString(name, 50), color);
       res.json({ success: true, folder });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1635,7 +1636,7 @@ async function startServer() {
       if (!deleteLibraryFolder(req.user!.uid, req.params.id)) return res.status(404).json({ error: 'Papka topilmadi.' });
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1651,7 +1652,7 @@ async function startServer() {
       }
       res.json({ success: true, quiz: sanitizeQuizForClient(quiz, canSeeAnswers(quiz, req.user)) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1677,7 +1678,7 @@ async function startServer() {
 
       res.json({ success: true, quiz: forked, message: "Testdan muvaffaqiyatli nusxa olindi!" });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1701,7 +1702,7 @@ async function startServer() {
             : "Shikoyatingiz qabul qilindi va moderatorlarga yuborildi."
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1735,7 +1736,7 @@ async function startServer() {
       const offset = Math.max(Math.trunc(Number(req.query.offset)) || 0, 0);
       res.json({ success: true, ...listAttempts(req.user!.uid, limit, offset) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1745,7 +1746,7 @@ async function startServer() {
       const stats = getUserStats(req.user!.uid);
       res.json({ success: true, stats });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1760,7 +1761,7 @@ async function startServer() {
       const leaderboard = getQuizLeaderboard(req.params.id, limit).map(({ user_id, ...row }) => ({ ...row, isMe: user_id === req.user?.uid }));
       res.json({ success: true, leaderboard });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1777,7 +1778,7 @@ async function startServer() {
       const stats = getAdminStats();
       res.json({ success: true, stats });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1817,7 +1818,7 @@ async function startServer() {
       const updatedEnt = getEffectiveEntitlements(req.params.id);
       res.json({ success: true, entitlements: updatedEnt, message: "Obuna muvaffaqiyatli berildi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1831,7 +1832,7 @@ async function startServer() {
 
       res.json({ success: true, message: "Obuna bekor qilindi." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1847,7 +1848,7 @@ async function startServer() {
       if (!banUser(req.params.id, reason || 'Qoidalarni buzganlik uchun', req.user!.uid)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
       res.json({ success: true, message: 'Foydalanuvchi bloklandi.' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1856,7 +1857,7 @@ async function startServer() {
       if (!unbanUser(req.params.id, req.user!.uid)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
       res.json({ success: true, message: 'Foydalanuvchi blokdan chiqarildi.' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1866,7 +1867,7 @@ async function startServer() {
       const broadcasts = getBroadcasts();
       res.json({ success: true, broadcasts });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1887,7 +1888,7 @@ async function startServer() {
       const reports = getReportedQuizzes();
       res.json({ success: true, reports });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1900,7 +1901,7 @@ async function startServer() {
       const success = resolveReport(req.params.id, action, req.user!.uid);
       res.json({ success });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1911,7 +1912,7 @@ async function startServer() {
       const success = featureQuiz(req.params.id, Boolean(isFeatured));
       res.json({ success });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1921,7 +1922,7 @@ async function startServer() {
       const success = hideQuiz(req.params.id, Boolean(isHidden));
       res.json({ success });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1931,7 +1932,7 @@ async function startServer() {
       const promos = getPromoCodes();
       res.json({ success: true, promos });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1950,7 +1951,7 @@ async function startServer() {
       addAuditLog(req.user!.uid, 'promo_create', 'promo', promo.id, { code: promo.code, type, value, planId, maxUses, expiresDays });
       res.json({ success: true, promo });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1961,7 +1962,7 @@ async function startServer() {
       addAuditLog(req.user!.uid, 'promo_delete', 'promo', req.params.id, { code });
       res.json({ success });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -1971,6 +1972,7 @@ async function startServer() {
       const { code, planId } = req.body;
       res.json(validatePromoCode(code, planId, req.user?.uid));
     } catch (err: any) {
+      reportError(routeOf(req), err);
       res.status(500).json({ valid: false, discountAmount: 0, message: err.message });
     }
   });
@@ -1990,7 +1992,7 @@ async function startServer() {
       res.setHeader('Content-Disposition', 'attachment; filename="quizgen_users.csv"');
       res.send(csv);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -2001,7 +2003,7 @@ async function startServer() {
       res.setHeader('Content-Disposition', 'attachment; filename="quizgen_quizzes.csv"');
       res.send(csv);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -2039,8 +2041,11 @@ async function startServer() {
       });
       return;
     }
+    // 4xx: buzuq so'rov yoki uzilgan yuklash. Bu serverning xatosi emas, adminga yozilmaydi
+    const status = Number(err?.status ?? err?.statusCode);
+    if (status >= 400 && status < 500) console.warn('[So\'rov]', err.message);
+    else reportError(routeOf(req), err);
     if (req.path.startsWith('/api/')) {
-       console.error("API Error:", err.message);
        res.status(500).json({ error: "Ichki server xatoligi." });
        return;
     }
@@ -2051,23 +2056,33 @@ async function startServer() {
   const timers: NodeJS.Timeout[] = [];
   let stopCatchUp = () => {};
   if (env.NODE_ENV !== 'test') {
+    // Bitta fon ishining xatosi boshqasini to'xtatmaydi
+    const job = (name: string, run: () => unknown) => { Promise.resolve().then(run).catch((e) => reportError(`Fon ishi: ${name}`, e)); };
     const tick = () => {
-      runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
-      tellWrongAnswers(telegramBotToken);
-      try {
+      job('obuna muddati', () => runSubscriptionCron(telegramBotToken));
+      job("o'zgargan javoblar xabari", () => tellWrongAnswers(telegramBotToken));
+      job('vaqtincha testlar', () => {
         const gone = dropTemporary();
         if (gone) console.log(`[Vaqtincha testlar] muddati o'tgan ${gone} tasi o'chirildi`);
-      } catch (e: any) { console.warn('[Vaqtincha testlar]', e.message); }
-      try {
+      });
+      job('ishlatilmagan rasmlar', () => {
         const swept = sweepMedia();
         sweepStaging();
         if (swept) console.log(`[Rasmlar] hech qaysi testda turmagan ${swept} tasi o'chirildi`);
-      } catch (e: any) { console.warn('[Rasmlar]', e.message); }
+      });
+      job('fayl keshi', async () => {
+        const swept = await sweepCache();
+        if (swept.files) console.log(`[Kesh] ${CACHE_LIMITS.unusedDays} kun ishlatilmagan ${swept.files} ta yozuv o'chirildi, ${Math.round(swept.bytes / 1024 ** 2)} MB joy bo'shadi`);
+      });
     };
     timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
     // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov
-    timers.push(setInterval(() => runReminders(telegramBotToken).catch((e) => console.warn('[Eslatma]', e.message)), 60_000));
-    timers.push(setInterval(() => { try { closeRooms(telegramBotToken); } catch (e: any) { console.warn('[Xona]', e.message); } }, 60_000));
+    timers.push(setInterval(() => {
+      job('kunlik eslatma', () => runReminders(telegramBotToken));
+      job('xonalarni yopish', () => closeRooms(telegramBotToken));
+      if (canTellAdmins()) job('haftalik hisobot', () => sendWeeklyReport());
+      void flushErrors();
+    }, 60_000));
     resumeRooms(telegramBotToken);
     // v6/F4: yangilanishdan oldingi urinishlar daftarga bo'laklab yoziladi, tugagach o'zi to'xtaydi
     stopCatchUp = startCatchUp();
@@ -2096,14 +2111,21 @@ async function startServer() {
   process.once('SIGINT', () => void shutdown('SIGINT'));
 }
 
-// F0.9 — tutilmagan promise rad etilishi jarayonni yiqitmaydi, faqat loglanadi
-process.on('unhandledRejection', (reason: any) => {
-  console.error('[unhandledRejection]', reason?.stack || reason);
-});
+// v6/F7.2 — kutilmagan xatolar adminga boradi. Oldingi ishga tushishda server yiqilgan bo'lsa, o'sha xabar shu yerda ketadi
+if (canTellAdmins()) {
+  startErrorReports({ file: path.join(DATA_DIR, 'xatolar.json'), send: tellAdmins });
+  void flushErrors();
+}
+// Xatodan keyin server yiqiladi va systemd uni qayta yoqadi: bu yerda faqat yozib qo'yiladi
+process.on('uncaughtExceptionMonitor', (e) => reportError('Server yiqildi va qayta yoqildi', e));
+
+// F0.9 — tutilmagan promise rad etilishi jarayonni yiqitmaydi, faqat yoziladi
+process.on('unhandledRejection', (reason) => reportError('Kutilmagan joyda chiqqan xato', reason));
 
 // Ishga tushishdagi xato (masalan, baza ochilmadi — F0.5) — darhol, nol bo'lmagan kod bilan chiqish
-startServer().catch((e) => {
-  console.error('Server ishga tushmadi:', e?.stack || e);
+startServer().catch(async (e) => {
+  reportError('Server ishga tushmadi', e);
+  await Promise.race([flushErrors(), new Promise((r) => setTimeout(r, 5000))]);
   process.exit(1);
 });
 

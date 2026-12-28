@@ -2,6 +2,7 @@
 import { wrongAnswersScreen } from '../bot/cards.ts';
 import { markBotBlocked } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
+import { reportError } from '../lib/error-report.ts';
 import { takeWrongNotices, WRONG_NOTICE_FROM } from '../lib/notes.ts';
 import { sendTelegramMessage } from './telegram-bot.ts';
 
@@ -18,7 +19,7 @@ export async function tellWrongAnswers(botToken: string, now = Date.now(), send:
       if (reply?.error_code === 403) markBotBlocked(n.userId);
     }
   } catch (e: any) {
-    console.warn('[Javob xato]', e?.message || e);
+    reportError("Fon ishi: o'zgargan javoblar xabari", e);
   }
   return sent;
 }

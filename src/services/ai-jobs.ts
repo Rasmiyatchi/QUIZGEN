@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { getDatabase } from '../lib/db.ts';
 import { getEffectiveEntitlements, consumeAiQuota, refundAiQuota } from '../lib/entitlements.ts';
 import { isAiEnabled, AI_DISABLED_MESSAGE } from '../lib/settings.ts';
+import { reportError } from '../lib/error-report.ts';
 import { generateQuestions, truncatedMessage, type AiQuestion } from './ai-generator.ts';
 import { AI_BUDGET_MESSAGE, AI_FAILED_MESSAGE, isAiBudgetExhausted, type Difficulty } from './ai.service.ts';
 
@@ -134,7 +135,7 @@ async function run(id: string) {
   }
   const final = rowToJob(db.prepare('SELECT * FROM ai_jobs WHERE id = ?').get(id));
   for (const h of hooks) {
-    try { await h(final); } catch (e: any) { console.warn('[AI job hook]', e?.message); }
+    try { await h(final); } catch (e: any) { reportError('AI testini odamga yetkazish', e); }
   }
 }
 

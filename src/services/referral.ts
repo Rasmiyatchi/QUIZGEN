@@ -1,6 +1,7 @@
 /** v6/F6 — Taklif qilgan odamga botdan xabar. Do'stning ismi yozilmaydi: u test yechganini boshqalar bilishini xohlamasligi mumkin. */
 import { sendTelegramMessage } from './telegram-bot.ts';
 import { qualifyFriend } from '../lib/referrals.ts';
+import { reportError } from '../lib/error-report.ts';
 import { PLAN_NAMES, REFERRAL } from '../lib/plan-defaults.ts';
 import { escapeHtml } from '../lib/security.ts';
 
@@ -20,6 +21,6 @@ export function friendFinished(botToken: string, friendId: string, attempt: { id
       : `<b>Taklifingiz bilan kelgan do'st birinchi testini yechdi.</b>\nYana ${friends - (counted % friends)} ta do'st, va sizga ${days} kunlik «${planName}» beriladi.`;
     sendTelegramMessage(botToken, referrerId, text).catch(() => {});
   } catch (err: any) {
-    console.error('[Taklif] do\'st hisoblanmadi:', err?.message || err);
+    reportError("Do'st taklifini hisoblash", err);
   }
 }

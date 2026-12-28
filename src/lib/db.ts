@@ -7,6 +7,7 @@ import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
 import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 import { track } from './events.ts';
+import { reportError } from './error-report.ts';
 import { listExams, solvedDays } from './planner.ts';
 import { getPlan, sealedDays } from './progress.ts';
 import { addDays, daysBetween, monday, SQL_TASHKENT, tashkentDay } from '../../shared/tashkent.ts';
@@ -184,7 +185,7 @@ export function generateId(): string {
   return crypto.randomUUID();
 }
 
-const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), 'data');
+export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), 'data');
 const SQLITE_DB_FILE = path.join(DATA_DIR, 'quizgen.db');
 
 function ensureDataDir() {
@@ -1558,6 +1559,7 @@ export function completeOrder(
     if (done.success) track('payment_done', order.user_id, { plan: order.plan, method: done.order?.payment_method });
     return done;
   } catch (err: any) {
+    reportError("To'lovni yakunlash", err);
     return { success: false, message: err.message };
   }
 }
@@ -1869,7 +1871,7 @@ export function addAuditLog(actorId: string, action: string, targetType: string,
       details ? JSON.stringify(details) : null
     );
   } catch (err: any) {
-    console.warn("addAuditLog xatosi:", err.message);
+    reportError('Admin amalini jurnalga yozish', err);
   }
 }
 
@@ -1947,7 +1949,7 @@ export function getAdminStats() {
       activeSubscriptions: activeSubs
     };
   } catch (err: any) {
-    console.warn("getAdminStats xatosi:", err.message);
+    reportError('Admin statistikasi', err);
     return empty;
   }
 }

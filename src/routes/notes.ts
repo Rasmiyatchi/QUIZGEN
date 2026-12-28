@@ -12,6 +12,7 @@ import { getAttempt, getAttemptQuiz, type AttemptRecord } from '../lib/db.ts';
 import { deleteNote, getNote, marksOf, markWrong, notesOf, notesOfOne, openQuestion, ownsQuestion, quizFlags, reportNote, runningExam, saveNote, unmarkWrong, voteNote, type Locked } from '../lib/notes.ts';
 import { optionPerm } from '../lib/question-order.ts';
 import { isExplainEnabled } from '../lib/settings.ts';
+import { serverError } from '../lib/error-report.ts';
 import { canExplain, explainQuestion } from '../services/explain.ts';
 import { tellWrongAnswers } from '../services/wrong-answers.ts';
 import { cleanNote, NOTE_REASONS, noteProblem, type NoteReason } from '../../shared/notes.ts';
@@ -144,7 +145,7 @@ export function createNotesRouter(opts: { botToken: string; writeLimiter: Reques
       if (r.ok === false) return res.status(r.status).json({ error: r.message, code: r.code, ...r.extra });
       res.json({ success: true, explanation: r.explanation });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 

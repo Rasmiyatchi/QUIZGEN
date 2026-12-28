@@ -5,6 +5,7 @@
  * Voqea yozilmay qolsa, foydalanuvchining ishi to'xtamaydi.
  */
 import { getDatabase } from './db.ts';
+import { reportError } from './error-report.ts';
 import { SQL_TASHKENT, TASHKENT_MS, addDays, tashkentDay } from '../../shared/tashkent.ts';
 
 export const EVENTS = ['file_upload', 'review_done', 'quiz_start', 'quiz_finish', 'room_join', 'paywall_view', 'payment_done'] as const;
@@ -16,7 +17,7 @@ export function track(name: EventName, userId: string | null, props?: Props): vo
     if (userId?.startsWith('demo_')) return;
     getDatabase().prepare('INSERT INTO events (name, user_id, props) VALUES (?, ?, ?)').run(name, userId, props ? JSON.stringify(props) : null);
   } catch (e: any) {
-    console.warn(`[Voqea] ${name}:`, e?.message || e);
+    reportError('Voqeani yozish', e);
   }
 }
 

@@ -9,6 +9,8 @@
  */
 import crypto from 'node:crypto';
 import { getDatabase } from './db.ts';
+import { inTransaction } from './entitlements.ts';
+import { DAY_MS } from '../../shared/tashkent.ts';
 import { PARSER_VERSION, type ParseReport } from './hemis-parser.ts';
 import { AI_PROMPT_VERSION } from '../services/ai.service.ts';
 import type { SkippedImages } from './file-extract.ts';
@@ -17,8 +19,11 @@ import { mergeDraft, type DraftQuestion, type ReviewDraft } from '../../shared/d
 type Kind = 'hemis' | 'ai';
 const VERSION: Record<Kind, string> = { hemis: `p${PARSER_VERSION}`, ai: `p${PARSER_VERSION}-a${AI_PROMPT_VERSION}` };
 
-/** Bitta natija va jami kesh chegarasi (disk 20 GB, zaxira nusxalar ham shu bazadan). To'lsa yangi fayl keshlanmaydi. */
-export const CACHE_LIMITS = { itemBytes: 512 * 1024, totalBytes: 200 * 1024 * 1024 };
+/**
+ * Bitta natija va jami kesh chegarasi (disk 20 GB, zaxira nusxalar ham shu bazadan). To'lsa yangi fayl keshlanmaydi,
+ * `unusedDays` kun ishlatilmagan yozuvlar esa o'chiriladi (v6/F7.4).
+ */
+export const CACHE_LIMITS = { itemBytes: 512 * 1024, totalBytes: 200 * 1024 * 1024, unusedDays: 60 };
 
 export interface CachedDraft {
   questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport;
@@ -73,4 +78,27 @@ export const saveCachedAi = (hash: string, r: CachedAi) => write(hash, 'ai', { q
 
 export function cacheStats(): { files: number; bytes: number } {
   return getDatabase().prepare('SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM file_cache').get() as any;
+}
+
+/**
+ * Kesh to'lganda eskirgan yozuvlarni o'chiradi. To'lmagan bo'lsa hech narsaga tegmaydi.
+ * Testlar va savollar o'z jadvallarida turadi: kesh o'chsa, o'sha fayl keyingi safar qaytadan o'qiladi, xolos.
+ */
+export async function sweepCache(now = Date.now(), batch = 10): Promise<{ files: number; bytes: number }> {
+  const gone = { files: 0, bytes: 0 };
+  if (cacheStats().bytes + CACHE_LIMITS.itemBytes <= CACHE_LIMITS.totalBytes) return gone;
+  const old = getDatabase().prepare('SELECT rowid AS id, bytes FROM file_cache WHERE last_used_at < ?').all(now - CACHE_LIMITS.unusedDays * DAY_MS) as { id: number; bytes: number }[];
+  const del = getDatabase().prepare('DELETE FROM file_cache WHERE rowid = ? AND last_used_at < ?');
+  for (let i = 0; i < old.length; i += batch) {
+    // Bo'laklar orasida server boshqa so'rovlarga javob beradi
+    if (i) await new Promise((r) => setImmediate(r));
+    inTransaction(() => {
+      for (const row of old.slice(i, i + batch)) {
+        if (!Number(del.run(row.id, now - CACHE_LIMITS.unusedDays * DAY_MS).changes)) continue;
+        gone.files++;
+        gone.bytes += row.bytes;
+      }
+    });
+  }
+  return gone;
 }

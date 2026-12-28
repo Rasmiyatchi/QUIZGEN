@@ -51,6 +51,7 @@ import { getRoom, recordRoomResult, roomOfAttempt, roomSetup } from '../lib/room
 import { friendFinished } from '../services/referral.ts';
 import { refreshRooms } from '../services/room-board.ts';
 import { sendTelegramMessage } from '../services/telegram-bot.ts';
+import { serverError } from '../lib/error-report.ts';
 import { ASK_FROM, MAX_MINUTES, MAX_TOGETHER, minutesFor, withoutRange, type ExamSetup } from '../../shared/exam.ts';
 import { toDrill } from '../../shared/progress.ts';
 import { percentText } from '../../shared/percent.ts';
@@ -314,7 +315,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         file: parts.length > 1 ? { ids: parts.map((p) => p.id), title: togetherTitle(parts), total: parts.reduce((s, p) => s + p.total_questions!, 0) } : null,
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -339,7 +340,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       const asked = resolveOrder(quiz.questions || [], active.question_order);
       res.json({ success: true, hasActive: true, attempt: publicAttempt(active), questions: asked.map(publicQuestion), feedback: studyFeedback(active, quiz), mistaken: mistakenAt(active, asked) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -508,8 +509,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         mistaken: mistakenAt(attempt, asked),
       });
     } catch (err: any) {
-      console.error('Create attempt error:', err);
-      res.status(500).json({ error: err.message || 'Urinish yaratishda xatolik' });
+      serverError(res, err, err.message || 'Urinish yaratishda xatolik');
     }
   });
 
@@ -527,7 +527,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       updateAttemptAnswers(attempt.id, answersGiven, timeSpentSeconds);
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -555,7 +555,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
 
       res.json({ success: true, ...feedbackFor(asked, chosenOption) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 
@@ -580,8 +580,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
       if (!result) return res.status(404).json({ error: 'Test savollari topilmadi.' });
       res.json({ success: true, ...result });
     } catch (err: any) {
-      console.error('Finish attempt error:', err);
-      res.status(500).json({ error: err.message || 'Urinishni yakunlashda xatolik' });
+      serverError(res, err, err.message || 'Urinishni yakunlashda xatolik');
     }
   });
 
@@ -624,7 +623,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
         },
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      serverError(res, err);
     }
   });
 

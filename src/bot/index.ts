@@ -9,9 +9,10 @@
  * Karta tanlangan bo'lsa, chatga kelgan rasm to'lov cheki hisoblanadi (receipt).
  * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
-import { Bot, GrammyError, InlineKeyboard, webhookCallback, type Context } from 'grammy';
+import { Bot, GrammyError, HttpError, InlineKeyboard, webhookCallback, type Context } from 'grammy';
 import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
+import { reportError } from '../lib/error-report.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
 import {
   getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getQuizCard, getUserOrders, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
@@ -66,6 +67,14 @@ function registerJobHook() {
       await jobBot.api.sendMessage(job.chat_id, `${escapeHtml(publicJobError(job) || 'AI test tuza olmadi.')}\nBu so'rov limitingizdan yechilmadi.`, html);
     }
   });
+}
+
+/** Telegramning kundalik rad javoblari (bot bloklangan, tugma eskirgan, tarmoq uzilgan) serverning xatosi emas: jurnalda qoladi, adminga yozilmaydi. */
+const ROUTINE = /query is too old|not modified|message to (?:edit|delete|be replied|copy)|message can't be|chat not found|not enough rights|have no rights|PEER_ID_INVALID/i;
+export function reportBotError(where: string, e: unknown): void {
+  const routine = e instanceof HttpError || (e instanceof GrammyError && (e.error_code !== 400 || ROUTINE.test(e.description)));
+  if (routine) console.warn(`[${where}]`, (e as Error).message);
+  else reportError(where, e);
 }
 
 /** Eski versiyadagi pastki klaviatura yozuvlari. Klaviatura endi yuborilmaydi, lekin odamlarning telefonida turibdi va ishlashi kerak. */
@@ -176,7 +185,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     try {
       await next();
     } catch (e: any) {
-      console.error(`[Bot] ${ctx.update.update_id}-xabar:`, e?.stack || e);
+      reportBotError('Bot: xabarga javob', e);
       if (ctx.message || ctx.callbackQuery) await ctx.reply(SIMPLE_ERROR).catch(() => {});
     }
   });
@@ -356,7 +365,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
         ? `<b>Chek qabul qilindi.</b>\n${escapeHtml(PRICING_PLANS[order.plan].name)}, ${orderPrice(order)}\n\nAdministrator tekshirgach tarif ochiladi, shu yerga yozamiz.`
         : escapeHtml(r.message) });
     } catch (e: any) {
-      console.error('[Bot] chek:', e?.message);
+      reportBotError('Bot: chekni qabul qilish', e);
       await say(ctx, { text: "Rasmni yuklab bo'lmadi. Yana bir marta yuboring." });
     }
   }
@@ -394,7 +403,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     } catch (e: any) {
       // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
       const known = e instanceof FileParseError;
-      if (!known) console.error('[Bot] fayl:', e?.stack || e);
+      if (!known) reportBotError("Bot: faylni o'qish", e);
       const reason = !known ? "Faylni o'qib bo'lmadi. Qayta yuboring yoki boshqa fayl tanlang."
         : e.code === 'PARSE_BUSY' ? "Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring." : escapeHtml(e.message);
       await update({ text: `${label}\n\n${reason}` });
@@ -692,7 +701,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   });
 
   bot.catch((err) => {
-    console.error('[Bot] xatolik:', err.error instanceof Error ? err.error.message : err.error);
+    reportBotError('Bot: xabarga javob', err.error);
   });
 
   return bot;
@@ -753,7 +762,7 @@ export async function launchBot(bot: Bot, appUrl: string): Promise<void> {
     console.log('Telegram bot: webhook rejimi');
   } else {
     await bot.api.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
-    bot.start({ allowed_updates: [...ALLOWED_UPDATES], onStart: () => console.log('Telegram bot: polling rejimi') }).catch((e) => console.warn("[Bot] polling to'xtadi:", e.message));
+    bot.start({ allowed_updates: [...ALLOWED_UPDATES], onStart: () => console.log('Telegram bot: polling rejimi') }).catch((e) => reportError("Bot to'xtab qoldi", e));
   }
 }
 

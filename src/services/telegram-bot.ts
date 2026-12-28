@@ -71,6 +71,15 @@ export async function sendTelegramMessage(botToken: string, chatId: number | str
   }
 }
 
+/** Server haqidagi xabarlar faqat haqiqiy saytdan ketadi: sinov nusxasi adminni bezovta qilmaydi */
+export const canTellAdmins = () => env.isProduction && Boolean(env.TELEGRAM_BOT_TOKEN) && env.ADMIN_TELEGRAM_IDS.length > 0;
+
+/** Hamma adminga bitta xabar. true: kamida bittasiga yetdi */
+export async function tellAdmins(text: string): Promise<boolean> {
+  const replies = await Promise.all(env.ADMIN_TELEGRAM_IDS.map((id) => sendTelegramMessage(env.TELEGRAM_BOT_TOKEN || '', id, text)));
+  return replies.some((r) => r?.ok);
+}
+
 /** Faylni odamning shaxsiy chatiga yuboradi. false: bot unga yoza olmadi (bloklagan yoki botni hali ochmagan) */
 export async function sendTelegramFile(botToken: string, chatId: string, file: { name: string; body: Buffer; type: string }, caption: string): Promise<boolean> {
   if (!botToken) return false;

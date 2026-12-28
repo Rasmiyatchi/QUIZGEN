@@ -22,6 +22,7 @@ import { validateBody } from '../lib/validate.ts';
 import { contentDisposition, fileBase, sheetXlsx, XLSX_TYPE } from '../services/export.ts';
 import { QuizCreationService } from '../services/quiz-creation.service.ts';
 import { refreshRooms } from '../services/room-board.ts';
+import { serverError } from '../lib/error-report.ts';
 import { sendTelegramFile } from '../services/telegram-bot.ts';
 import { underOne } from '../../shared/percent.ts';
 import { DAY_MS, momentText } from '../../shared/tashkent.ts';
@@ -165,8 +166,7 @@ export function createRoomsRouter({ botToken, analysisLimiter = free }: { botTok
         },
       });
     } catch (err: any) {
-      console.error('[Xona tahlili]', err);
-      res.status(500).json({ error: "Tahlilni tuzib bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
+      serverError(res, err, "Tahlilni tuzib bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
     }
   });
 
@@ -184,8 +184,7 @@ export function createRoomsRouter({ botToken, analysisLimiter = free }: { botTok
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.send(body);
     } catch (err: any) {
-      console.error('[Xona Excel]', err);
-      res.status(500).json({ error: "Faylni tayyorlab bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
+      serverError(res, err, "Faylni tayyorlab bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
     }
   });
   /** Telegram ichida fayl yuklab olish hamma telefonda ham ishlamaydi: o'sha fayl bot bilan shaxsiy chatga boradi */
@@ -198,8 +197,7 @@ export function createRoomsRouter({ botToken, analysisLimiter = free }: { botTok
       if (!sent) return res.status(502).json({ error: "Bot sizga fayl yubora olmadi. Botni oching, /start bosing va qayta urinib ko'ring.", code: 'BOT_BLOCKED' });
       res.json({ success: true });
     } catch (err: any) {
-      console.error('[Xona Excel]', err);
-      res.status(500).json({ error: "Faylni tayyorlab bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
+      serverError(res, err, "Faylni tayyorlab bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
     }
   });
 
@@ -228,8 +226,7 @@ export function createRoomsRouter({ botToken, analysisLimiter = free }: { botTok
       if (!made.success) return res.status(made.quizLimit ? 402 : 400).json({ error: made.message, ...(made.quizLimit && { code: 'QUIZ_LIMIT_EXCEEDED', paywall: true }) });
       res.json({ success: true, quiz: { id: made.quiz!.id, title: made.quiz!.title, total: made.quiz!.total_questions } });
     } catch (err: any) {
-      console.error('[Xonadan yangi test]', err);
-      res.status(500).json({ error: "Testni tuzib bo'lmadi. Birozdan keyin qayta urinib ko'ring." });
+      serverError(res, err, "Testni tuzib bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
     }
   });
 

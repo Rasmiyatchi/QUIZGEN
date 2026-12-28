@@ -10,6 +10,7 @@
  */
 import { createBroadcast, getBroadcastRecipients, markBotBlocked, updateBroadcast, type BroadcastSegment } from '../lib/db.ts';
 import { escapeHtml } from '../lib/security.ts';
+import { reportError } from '../lib/error-report.ts';
 
 export const BROADCAST_PER_SECOND = 25;
 /** Telegram xabar chegarasi */
@@ -102,7 +103,7 @@ export function startBroadcast(opts: { adminId: string; message: string; segment
   const broadcast = createBroadcast(opts.adminId, message, segment, recipients.length);
   const done = deliverAll(broadcast.id, recipients, escapeHtml(message), opts.botToken).finally(() => { active = null; });
   active = done;
-  done.catch((e) => console.error('[Broadcast]', e));
+  done.catch((e) => reportError('Xabarnoma yuborish', e));
   return { ok: true, broadcast, done };
 }
 

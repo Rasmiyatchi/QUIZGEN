@@ -8,6 +8,7 @@ import { env } from './env.ts';
 import { WorkerPool, PoolBusyError, PoolTimeoutError, PoolCrashError } from './worker-pool.ts';
 import { detectFileKind, type FileContent, type FileKind, type ImageOptions } from './file-extract.ts';
 import { checkFileMagicBytes } from './security.ts';
+import { reportError } from './error-report.ts';
 
 /** HTTP javobiga aylantiriladigan, foydalanuvchiga ko'rsatiladigan xato. */
 export class FileParseError extends Error {
@@ -88,7 +89,10 @@ export async function extractFileContent(buffer: Buffer, fileName: string, mimeT
   } catch (e: any) {
     if (e instanceof PoolBusyError) throw new FileParseError(PARSE_BUSY_MESSAGE, 429, 'PARSE_BUSY');
     if (e instanceof PoolTimeoutError) throw new FileParseError(PARSE_TIMEOUT_MESSAGE, 422, 'PARSE_TIMEOUT');
-    if (e instanceof PoolCrashError) throw new FileParseError(PARSE_CRASH_MESSAGE, 422, 'PARSE_FAILED');
+    if (e instanceof PoolCrashError) {
+      reportError("Fayl o'qiydigan jarayon yiqildi", e);
+      throw new FileParseError(PARSE_CRASH_MESSAGE, 422, 'PARSE_FAILED');
+    }
     // Kutubxona xatosining matni (pdf-parse, mammoth) foydalanuvchiga chiqmaydi, faqat logga
     console.warn(`[File parse] ${kind}:`, e?.message || e);
     throw new FileParseError(PARSE_FAILED_MESSAGE, 400, 'PARSE_FAILED');

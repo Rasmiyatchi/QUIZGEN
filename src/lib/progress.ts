@@ -15,6 +15,7 @@ import { ASK_FROM, MAX_TOGETHER } from '../../shared/exam.ts';
 import { CELL, cellState, DRILL_SIZE, groupGoal, GROUP_STEPS, STREAK_MIN, type Plan, type Task } from '../../shared/progress.ts';
 import { SEAL_MIN_QUESTIONS, SEALS, type SealId } from '../../shared/seals.ts';
 import { dayStart, tashkentDay } from '../../shared/tashkent.ts';
+import { reportError } from './error-report.ts';
 
 /** Birinchi marta to'lgan katak */
 export const XP_CELL = 5;
@@ -132,7 +133,7 @@ export function startCatchUp(pauseMs = 100): () => void {
   const step = () => {
     try {
       if (catchUpStep()) { steps++; timer = setTimeout(step, pauseMs); } else if (steps) console.log(`[Daftar] eski urinishlar yozildi, ${steps} qadam`);
-    } catch (e: any) { console.warn('[Daftar]', e.message); }
+    } catch (e: any) { reportError('Fon ishi: daftar', e); }
   };
   timer = setTimeout(step, 5000);
   return () => clearTimeout(timer);

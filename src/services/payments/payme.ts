@@ -21,6 +21,7 @@ import {
   PaymeTxRecord
 } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
+import { reportError } from '../../lib/error-report.ts';
 
 /** Payme xato xabarlari ru/uz/en da bo'lishi shart. -31050..-31099 — buyurtma (account) xatolari. */
 function E(code: number, ru: string, uz: string, en: string, data?: string) {
@@ -109,7 +110,7 @@ export async function handlePaymeRpc(req: PaymeRpcRequest): Promise<PaymeRpcResp
         return { jsonrpc: '2.0', id, error: PAYME_ERRORS.METHOD_NOT_FOUND };
     }
   } catch (err: any) {
-    console.error("Payme RPC Error:", err);
+    reportError('Payme so\'rovi', err);
     return { jsonrpc: '2.0', id, error: { ...PAYME_ERRORS.INTERNAL_ERROR, data: err.message } };
   }
 }
