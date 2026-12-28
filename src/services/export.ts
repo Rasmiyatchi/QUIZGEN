@@ -33,28 +33,30 @@ export function toHemisTxt(qs: ExportQuestion[]): string {
 
 /** Word o'lchovi: 1 dyuym = 914400, 1 piksel (96 dpi) = 9525. Rasm varaq enidan chiqmaydi, variantniki kichikroq */
 const INCH = 914_400;
-function drawing({ w, h }: Img, linkId: string, n: number, maxInches: number): string {
+function drawing({ w, h }: Img, linkId: string, n: number, maxInches: number, alt: string): string {
   const scale = Math.min(1, (maxInches * INCH) / (w * 9525), (7 * INCH) / (h * 9525));
   const size = `cx="${Math.max(1, Math.round(w * 9525 * scale))}" cy="${Math.max(1, Math.round(h * 9525 * scale))}"`;
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent ${size}/><wp:docPr id="${n}" name="Rasm ${n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="Rasm ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${linkId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent ${size}/><wp:docPr id="${n}" name="Rasm ${n}" descr="${alt}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="Rasm ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${linkId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 
 function docxZip(title: string, qs: ExportQuestion[]): JSZip {
   const links = new Map<string, string>();
   let drawn = 0;
   // Rasm matn bilan bitta abzatsda: fayl qayta yuklansa, o'sha savol yoki variantga tushadi
-  const p = (label: string, text: string, images: Img[] = [], bold = false, maxInches = 6) => {
+  const p = (label: string, text: string, images: Img[] = [], alt = 'Savol rasmi', bold = false, maxInches = 6) => {
     const present = images.filter((im) => mediaPath(im.file));
     const pictures = present.map((im) => {
       if (!links.has(im.file)) links.set(im.file, `rId${links.size + 1}`);
-      return drawing(im, links.get(im.file)!, ++drawn, maxInches);
+      return drawing(im, links.get(im.file)!, ++drawn, maxInches, alt);
     });
+    // Savolning rasmi matn ostida, variantniki harfi yonida
+    if (pictures.length && alt === 'Savol rasmi') pictures.unshift('<w:r><w:br/></w:r>');
     return `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${esc(`${label} ${present.length === images.length ? textBeside(text, images) : text}`)}</w:t></w:r>${pictures.join('')}</w:p>`;
   };
   let body = `<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t xml:space="preserve">${esc(title)}</w:t></w:r></w:p>`;
   qs.forEach((q, i) => {
     body += p(`${i + 1}.`, q.question, q.images);
-    q.options.forEach((o, k) => { body += p(`${L[k]})`, o, q.optionImages?.[k], k === q.correctAnswer, 3); }); // to'g'ri javob qalin
+    q.options.forEach((o, k) => { body += p(`${L[k]})`, o, q.optionImages?.[k], `${L[k]} variant rasmi`, k === q.correctAnswer, 3); }); // to'g'ri javob qalin
     body += `<w:p/>`;
   });
   const zip = new JSZip();

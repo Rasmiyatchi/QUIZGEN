@@ -5,6 +5,8 @@
 import './helpers/private-db.ts';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -131,6 +133,84 @@ describe('F3 — tungi zaxira', () => {
     const r = await nightlyBackup(opts({ chatId: undefined }));
     assert.deepEqual([r.ok, r.sent, calls.length], [true, false, 0]);
     assert.match(r.message, /faqat shu serverda/);
+  });
+
+  // v6/F2, F7.1 — rasm va cheklar haftada bir marta
+  const put = (name: string, size: number, minutesAgo = 60) => {
+    const file = path.join(dataDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const bytes = randomBytes(size);
+    fs.writeFileSync(file, bytes);
+    const t = new Date(Date.now() - minutesAgo * 60_000);
+    fs.utimesSync(file, t, t);
+    return bytes;
+  };
+  const archives = () => calls.filter((c) => c.name?.endsWith('.tar'));
+  /** Kanaldan olingan arxivlar yangi serverda ochiladi: RUNBOOK dagi buyruqning o'zi */
+  const restored = (list: Call[]) => {
+    const dir = tmp('tiklash');
+    for (const c of list) {
+      fs.writeFileSync(path.join(dir, c.name!), c.bytes!);
+      execFileSync('tar', ['-xf', c.name!], { cwd: dir });
+      fs.rmSync(path.join(dir, c.name!));
+    }
+    return Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile())
+      .map((f) => [f.replaceAll('\\', '/'), fs.readFileSync(path.join(dir, f))]));
+  };
+  const nextWeek = () => { const t = new Date(Date.now() - 7 * DAY); fs.utimesSync(path.join(dataDir, 'backups', 'yuborilgan-fayllar.vaqti'), t, t); calls = []; };
+
+  test('rasm va cheklar haftada bir marta, faqat yangilari ketadi va arxivdan tiklanadi', async () => {
+    const files: Record<string, Buffer> = {};
+    for (const n of ['media/a1.png', 'media/a2.jpg', 'media/a3.webp', 'proofs/c1.jpg', 'proofs/c2.png']) files[n] = put(n, 9000);
+    put('media/new/chala.png', 500);
+    put('media/yozilmoqda.png.tmp', 500);
+    put('proofs/hozirgina.jpg', 500, 0);
+    const r = await nightlyBackup(opts({ partBytes: 31_000 }));
+    assert.deepEqual([r.ok, calls[0].name], [true, path.basename(r.file!)], 'avval baza ketadi');
+    assert.match(r.message, /5 ta yangi fayl/);
+    assert.ok(archives().length > 1 && archives().every((c) => c.bytes!.length <= 31_000), "har arxiv o'zi butun va chegaraga sig'adi");
+    assert.deepEqual(restored(archives()), files);
+    assert.deepEqual(backups().filter((f) => /\.tar/.test(f)), [], 'arxiv serverda qolmaydi');
+
+    calls = [];
+    await nightlyBackup(opts());
+    assert.equal(archives().length, 0, 'shu haftada ikkinchi marta emas');
+
+    nextWeek();
+    fs.utimesSync(path.join(dataDir, 'proofs/hozirgina.jpg'), new Date(0), new Date(0));
+    await nightlyBackup(opts());
+    assert.deepEqual(Object.keys(restored(archives())), ['proofs/hozirgina.jpg'], 'oldin yozilayotgan chek endi ketadi');
+    nextWeek();
+    const late = put('media/b1.gif', 700);
+    fs.rmSync(path.join(dataDir, 'media/a1.png'));
+    await nightlyBackup(opts());
+    assert.deepEqual(restored(archives()), { 'media/b1.gif': late });
+    assert.ok(!fs.readFileSync(path.join(dataDir, 'backups', 'yuborilgan-fayllar.txt'), 'utf8').includes('a1.png'));
+  });
+
+  test("rasmlar yo'lda uzilsa, ertasi kuni qolgani ketadi", async () => {
+    const names = ['media/a1.png', 'media/a2.png', 'media/a3.png'];
+    for (const n of names) put(n, 9000);
+    let refuse = true;
+    reply = (n) => (refuse && n === 3 ? { ok: false, error_code: 400, description: 'chat not found' } : { ok: true });
+    const small = { partBytes: 21_000 };
+    const r = await nightlyBackup(opts(small));
+    assert.deepEqual([r.ok, r.sent], [false, true]);
+    assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.chat], ['sendMessage', '777']);
+    assert.match(calls.at(-1)!.text, /Baza zaxirasi kanalga yuborildi .+ rasm va cheklar esa yuborilmadi/);
+    const first = Object.keys(restored([archives()[0]]));
+    refuse = false;
+    calls = [];
+    assert.equal((await nightlyBackup(opts(small))).ok, true);
+    assert.deepEqual([...first, ...Object.keys(restored(archives()))].sort(), names);
+  });
+
+  test("juda ko'p rasm bir necha kechaga bo'linadi", async () => {
+    for (let i = 0; i < 5; i++) put(`media/a${i}.png`, 9000);
+    const few = { partBytes: 21_000, archivesPerNight: 2 };
+    const counts: number[] = [];
+    for (let night = 0; night < 4; night++) { calls = []; await nightlyBackup(opts(few)); counts.push(archives().length); }
+    assert.deepEqual(counts, [2, 2, 1, 0]);
   });
 
   test("BACKUP_CHAT_ID: bo'sh yoki raqam bo'ladi", () => {

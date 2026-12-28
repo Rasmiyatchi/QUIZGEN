@@ -6,6 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { buildDocx, p, picture, pRuns, run } from './helpers/docx.ts';
 import { gif, jpeg, png, webp } from './helpers/images.ts';
 import { api, demoLogin, startTestServer, type TestServer } from './helpers/server.ts';
@@ -180,6 +181,19 @@ describe('Word faylidagi rasm savolga tushadi', () => {
       assert.deepEqual(saveImage(fresh(), user), { error: 'full' });
       assert.ok('image' in saveImage(fresh(), newUser()));
     } finally { MEDIA_LIMITS.unsavedBytes = limit; }
+  });
+
+  test("kichik fayldan chiqqan juda katta rasmlar diskni to'ldira olmaydi", async () => {
+    const heavy = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`r${i}`, [`b${i}.png`, png(30 + i, 30, [i, 200, 9], 900_000)] as [string, Buffer]]));
+    const loose = await buildDocx(Object.keys(heavy).map((k, i) => pRuns([run(`${i + 1}. Rasmda nima bor?`), picture(k)]) + answers('B')).join(''), false, heavy);
+    const packed = await (await JSZip.loadAsync(loose)).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    assert.ok(packed.length < 100_000 && loose.length > 5_000_000);
+    const user = newUser();
+    const d = await QuizCreationService.draftFromFile(packed, 'bomba.docx', undefined, { userId: user });
+    assert.deepEqual([d.questions.length, d.review.length], [0, 6]);
+    assert.match(d.notice!, /6 ta rasm qo'shilmadi/);
+    const whole = await QuizCreationService.draftFromFile(loose, 'oddiy.docx', undefined, { userId: user });
+    assert.equal(whole.questions.filter((q) => q.images?.length).length, 6);
   });
 
   test("kesh: ikkinchi odam ham rasmlari bilan oladi, rasm o'chib ketgan bo'lsa fayl qaytadan o'qiladi", async () => {

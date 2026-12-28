@@ -77,17 +77,25 @@ function register(im: Omit<StagedImage, 'temp'>, userId: string, place: (target:
   return { file, w: im.w, h: im.h };
 }
 
-/** Fayldan o'qilgan rasmlar. Disk yoki baza xatosida hammasi null: savollarning matni baribir saqlanadi */
-export function registerImages(staged: (StagedImage | null)[], userId: string): (Img | null)[] {
-  if (!staged.some(Boolean)) return staged.map(() => null);
+/** Fayldan o'qilgan rasmlar. Disk yoki baza xatosida joylanmagani null: savollarning matni baribir saqlanadi */
+export async function registerImages(staged: (StagedImage | null)[], userId: string): Promise<(Img | null)[]> {
+  const out: (Img | null)[] = staged.map(() => null);
+  const STEP = 20;
   try {
-    return inTransaction(() => staged.map((im) => im && register(im, userId, (target) => fs.renameSync(path.join(stagingDir(), im.temp), target))));
+    for (let i = 0; i < staged.length; i += STEP) {
+      // 200 ta faylni birdan ko'chirish boshqa so'rovlarni kuttirib qo'yadi
+      if (i) await new Promise((r) => setImmediate(r));
+      const part = staged.slice(i, i + STEP);
+      inTransaction(() => part.map((im) => im && register(im, userId, (target) => fs.renameSync(path.join(stagingDir(), im.temp), target))))
+        .forEach((im, k) => { out[i + k] = im; });
+    }
   } catch (e: any) {
     console.warn('[Rasm] joylanmadi:', e?.message || e);
-    return staged.map(() => null);
   } finally {
+    // Ko'chirilganlari allaqachon yo'q: faqat takror yoki joylanmagan rasmlar qoladi
     for (const im of staged) if (im) fs.rmSync(path.join(stagingDir(), im.temp), { force: true });
   }
+  return out;
 }
 
 /** Muharrirdan yuklangan bitta rasm */

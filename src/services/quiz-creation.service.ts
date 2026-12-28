@@ -189,8 +189,9 @@ export class QuizCreationService {
     if (aiCached) return { success: false, hash, questions: [], review: [], report: empty, aiCached };
 
     const withImages = kind === 'docx' && userId;
+    // Haqiqiy PNG va JPEG arxivda deyarli siqilmaydi: kichik fayldan juda katta rasm chiqsa, u diskni to'ldirish uchun yasalgan
     const { text, found } = withImages
-      ? await extractFileContent(buffer, fileName, mimeType, { dir: stagingDir(), room: mediaRoom(userId), maxCount: MEDIA_LIMITS.perFile, maxBytes: MEDIA_LIMITS.imageBytes })
+      ? await extractFileContent(buffer, fileName, mimeType, { dir: stagingDir(), room: Math.min(mediaRoom(userId), buffer.length * 4), maxCount: MEDIA_LIMITS.perFile, maxBytes: MEDIA_LIMITS.imageBytes })
       : { text: await QuizCreationService.extractTextFromFile(buffer, fileName, mimeType), found: undefined };
     if (!text) {
       return { success: false, hash, questions: [], review: [], report: { ...empty, warnings: ["Fayl bo'sh"] }, message: "Fayldan matn ajratib bo'lmadi." };
@@ -198,7 +199,7 @@ export class QuizCreationService {
     let skipped = found?.skipped;
     let images: (PlacedImage | null)[] | undefined;
     if (found) {
-      const saved = registerImages(found.images, userId!);
+      const saved = await registerImages(found.images, userId!);
       images = saved.map((image, i) => image && { ...image, altered: found.images[i]!.altered });
       const lost = found.images.filter((x, i) => x && !saved[i]).length;
       if (lost) skipped = { ...skipped!, full: skipped!.full + lost };
