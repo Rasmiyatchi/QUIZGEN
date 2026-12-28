@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Flag, Info, LayoutGrid, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { AnswerState } from '../components/ui/AnswerOption';
@@ -31,6 +31,8 @@ interface QuizViewProps {
   checking: boolean;
   hint: string;
   note: string | null;
+  /** O'rganishda javobdan keyin: talaba izohi yoki AI izohi */
+  help?: ReactNode;
   flagged: boolean;
   /** Bu savolda oldin adashgan */
   mistaken: boolean;
@@ -113,6 +115,7 @@ export default function QuizView(p: QuizViewProps) {
           </div>
         )}
       </div>
+      {p.help}
 
       {!native && <Button variant="outline" aria-pressed={p.flagged} onClick={p.onFlag} className="w-full"><Flag className={cn('size-4.5', p.flagged && 'fill-marker')} aria-hidden="true" />{flagLabel}</Button>}
 

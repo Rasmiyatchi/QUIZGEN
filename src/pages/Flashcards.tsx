@@ -6,6 +6,7 @@ import { cn } from '../lib/utils';
 import { useHaptic, useMainButton, useNoVerticalSwipes, useSecondaryButton } from '../tma/hooks';
 import { isTma } from '../tma/sdk';
 import PageLoading from '../components/PageLoading';
+import { AnswerNote } from '../components/QuestionHelp';
 import Paywall from '../components/Paywall';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
@@ -59,6 +60,8 @@ export default function Flashcards() {
   const [error, setError] = useState<ApiError | null>(null);
   const [at, setAt] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  /** Shu kartochkaning javobi ochilganmi: izoh shundan keyin so'raladi */
+  const [opened, setOpened] = useState(false);
   const [offline, setOffline] = useState(false);
   const [front, back] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   /** Yuborilmagan baholar. Keyingi kartochka javobni kutib o'tirmaydi. */
@@ -71,6 +74,7 @@ export default function Flashcards() {
     setData(null);
     setAt(0);
     setFlipped(false);
+    setOpened(false);
     try { setData(await api('GET', `${url}/session`)); } catch (e) { setError(e as ApiError); }
   }, [api, url]);
   useEffect(() => { load(); }, [load]);
@@ -114,6 +118,7 @@ export default function Flashcards() {
     if (!card) return;
     const next = !flipped;
     setFlipped(next);
+    if (next) setOpened(true);
     window.requestAnimationFrame(() => (next ? back : front).current?.focus({ preventScroll: true }));
   };
   const grade = (g: Grade) => {
@@ -123,6 +128,7 @@ export default function Flashcards() {
     flush();
     haptic.impact(g === 'again' ? 'light' : 'medium');
     setFlipped(false);
+    setOpened(false);
     setAt(at + 1);
     window.scrollTo(0, 0);
     window.requestAnimationFrame(() => front.current?.focus({ preventScroll: true }));
@@ -197,7 +203,7 @@ export default function Flashcards() {
           <Segments at={at} total={cards.length} label="Ko'rilgan kartochkalar" />
         </div>
 
-        <div className="mt-5 flex grow px-4 perspective-[1600px] sm:min-h-[430px] sm:grow-0 sm:px-0" onClick={(e) => { if (!window.getSelection()?.toString() && !(e.target as HTMLElement).closest('button')) flip(); }}>
+        <div className="mt-5 flex grow px-4 perspective-[1600px] sm:min-h-[430px] sm:grow-0 sm:px-0" onClick={(e) => { if (!window.getSelection()?.toString() && !(e.target as HTMLElement).closest('button, a')) flip(); }}>
           {/* key: yangi kartochka aylanib emas, darhol savol tomoni bilan chiqadi (javobi ko'rinib qolmaydi) */}
           <div key={at} className={cn('grid grow cursor-pointer transition-transform duration-500 transform-style-3d', flipped && 'rotate-y-180')}>
             <Face ref={front} hidden={flipped} label={`Kartochka ${at + 1}`} aside={card.isNew ? 'yangi' : 'takror'}>
@@ -211,6 +217,7 @@ export default function Flashcards() {
               {(answer || !images) && <p className={cn(big(answer), 'text-green')}>{answer}</p>}
               <Pictures images={images} alt="Javob rasmi" size="option" className="justify-center" />
               {card.explanation && <p className="max-w-[56ch] text-ink-2">{card.explanation}</p>}
+              {opened && <AnswerNote q={card} className="w-full max-w-[56ch]" />}
             </Face>
           </div>
         </div>

@@ -244,6 +244,47 @@ test("rasmli savol: bosilsa oynada ochiladi, Telegram'ning orqaga tugmasi oynani
   await expect(page.getByRole('button', { pressed: true }).filter({ has: page.getByRole('img', { name: 'C variant rasmi' }) })).toHaveCount(1);
 });
 
+test("izoh: natijada yoziladi, oynani Telegram'ning orqaga tugmasi yopadi, o'rganishda javobdan keyin chiqadi", async ({ page }) => {
+  const id = newId(), t = tg(page), quiz = seed(id);
+  await open(page, id, { theme: 'dark', path: `/quiz/${quiz}` });
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    await answer(page, i + 1, wrong);
+    await expect(t.main).toHaveText(i < QUESTIONS.length - 1 ? 'Keyingi savol' : 'Yakunlash');
+    await t.main.click();
+  }
+  await expect(page).toHaveURL(/\/result\//);
+  const list = page.getByRole('region', { name: 'Savollar', exact: true }), first = list.getByRole('listitem').filter({ hasText: QUESTIONS[0][0] });
+  await first.getByRole('button', { name: 'Izoh yozish' }).click();
+  // Oyna turganda asosiy tugma yo'q, "orqaga" sahifani emas, oynani yopadi
+  const box = page.getByRole('dialog');
+  await expect(t.main).toBeHidden();
+  await t.back.dispatchEvent('click');
+  await expect(box).toHaveCount(0);
+  await expect(page).toHaveURL(/\/result\//);
+  await first.getByRole('button', { name: 'Izoh yozish' }).click();
+  await box.getByRole('textbox').fill("Ikki bo'lmacha, ikki qorincha.");
+  await box.getByRole('button', { name: 'Saqlash' }).click();
+  await expect(first).toContainText("Ikki bo'lmacha, ikki qorincha.");
+  // O'z testi: "Javob xato" dan keyin tuzatish sahifasi
+  await first.getByRole('button', { name: 'Javob xato' }).click();
+  await box.getByRole('button', { name: "To'g'ri javob variantlarda yo'q" }).click();
+  await noSideScroll(page);
+  await box.getByRole('button', { name: 'Belgilash' }).click();
+  await first.getByRole('link', { name: 'Javobni tuzatish' }).click();
+  const block = page.getByRole('region', { name: 'Javobi xato deyilgan savollar' });
+  await expect(block).toContainText("1 kishi: to'g'ri javob variantlarda yo'q");
+  await noSideScroll(page);
+  await block.getByRole('button', { name: "Hozirgi javob to'g'ri" }).click();
+  await expect(block).toContainText('Javob joyida qoldi.');
+
+  await page.goto(`/quiz/${quiz}?mode=study`);
+  await expect(page.getByText('SAVOL № 1')).toBeVisible();
+  await expect(page.getByText("Ikki bo'lmacha")).toHaveCount(0);
+  await answer(page, 1, (right) => right);
+  await expect(page.getByText("Ikki bo'lmacha")).toBeVisible();
+  await noSideScroll(page);
+});
+
 test('kartochka: "Bilaman" va "Yana ko\'rsat"', async ({ page }) => {
   const id = newId(), quiz = seed(id), t = tg(page);
   await open(page, id);

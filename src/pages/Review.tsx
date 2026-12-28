@@ -9,6 +9,7 @@ import { cn } from '../lib/utils';
 import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
+import ReportedAnswers, { type Reported } from '../components/ReportedAnswers';
 import ShareQuiz from '../components/ShareQuiz';
 import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
@@ -38,6 +39,8 @@ interface Data {
   quiz: { id: string; title: string; slug: string; visibility: string; /** Vaqtincha saqlangan test shu paytda o'chadi, ms */ expires_at?: number };
   total: number;
   items: Item[];
+  /** Yechganlar "Javob xato" degan savollar */
+  reported: Reported[];
 }
 
 const SEPARATOR = /^\s*(\+{3,}|={3,})\s*$/;
@@ -73,7 +76,7 @@ export default function Review() {
         ...d.answered.map((q: any) => item(q, { answer: q.correctAnswer })),
         ...(d.removed || []).map((q: any) => item(q, { removed: true })),
       ].sort((a, b) => a.position - b.position);
-      setData({ quiz: d.quiz, total: d.totalInFile, items });
+      setData({ quiz: d.quiz, total: d.totalInFile, items, reported: d.reported || [] });
       setAt(Math.max(0, items.findIndex(waits)));
     } catch (e) {
       setError(e as ApiError);
@@ -106,7 +109,7 @@ export default function Review() {
   }
   if (!data) return <PageLoading />;
 
-  const { quiz, total, items } = data;
+  const { quiz, total, items, reported } = data;
   const active = items[at];
 
   // Ekranda darhol o'zgaradi, saqlanmasa eski holatiga qaytadi
@@ -150,6 +153,7 @@ export default function Review() {
               {media.length ? [...media, open.answer > 0 && `${open.answer} ta savolda to'g'ri javob aniq emas, uni belgilang.`].filter(Boolean).join(' ')
                 : left ? "Bu savollarda faylning o'zida to'g'ri javob aniq emas. Bir marta belgilang, butun guruh to'g'ri variantni yodlaydi."
                 : removed ? `Tekshirib bo'ldingiz. ${removed} ta savol testdan olib tashlandi, pastda qaytarsa bo'ladi.`
+                : reported.length ? `Yechganlar ${reported.length} ta savolda javobni xato dedi. Javob o'zi o'zgarmaydi, pastda ko'rib chiqing.`
                 : items.length ? "Siz belgilagan javoblar saqlandi. Xato bosgan bo'lsangiz, pastda o'zgartirsa bo'ladi."
                 : "Har bir savolda to'g'ri javob belgilangan ekan. Boshlasangiz bo'ladi."}
             </p>
@@ -169,6 +173,10 @@ export default function Review() {
               ))}
             </div>
           </nav>
+        )}
+
+        {reported.length > 0 && (
+          <ReportedAnswers quizId={quiz.id} list={reported} onDecided={(id, answer) => setData((d) => d && { ...d, items: d.items.map((x) => (x.id === id && x.answer !== null ? { ...x, answer } : x)) })} />
         )}
 
         {active && (

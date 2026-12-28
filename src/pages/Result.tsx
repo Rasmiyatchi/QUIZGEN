@@ -13,6 +13,7 @@ import { shareInTelegram } from '../tma/share';
 import BackLink from '../components/BackLink';
 import Notebook from '../components/Notebook';
 import PageLoading from '../components/PageLoading';
+import { QuestionHelp, useResultNotes } from '../components/QuestionHelp';
 import { ReminderNote } from '../components/Reminder';
 import { RoomPlace, type Place } from '../components/RoomPlace';
 import { NewSeals } from '../components/Seals';
@@ -43,12 +44,14 @@ interface Attempt {
   percentage: number;
   time_spent_seconds: number;
   answers_given: number[];
+  /** Yakunlangan paytdagi xatolar: javob keyin tuzatilganini bilish uchun */
+  wrong_questions?: { question_id?: string; correctAnswer: number }[];
   /** Hamma savol emas yoki vaqti ko'proq: test reytingiga kirmaydi */
   partial?: true;
   setup?: ExamSetup & { quizIds?: string[] };
   room_id?: string;
 }
-interface Question extends WithImages { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
+interface Question extends WithImages { id?: string; quiz_id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
 interface Quiz { id: string; title: string; slug?: string; visibility?: string; ticket?: number | null; /** Vaqtincha saqlangan test shu paytda o'chadi, ms */ expires_at?: number; questions: Question[] }
 
 /** Baho so'zi: 12 tadan 10 ta va 7 ta chegarasi foizda */
@@ -79,6 +82,9 @@ export default function Result() {
   const [error, setError] = useState<ApiError | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState(false);
+  // Admin birovning natijasini ochsa, uning o'rniga izoh yozmaydi va belgi qo'ymaydi
+  const isMine = Boolean(data && data.attempt.user_id === user?.uid);
+  const help = useResultNotes(resultId, isMine);
 
   const load = useCallback(async () => {
     setError(null);
@@ -111,6 +117,9 @@ export default function Result() {
   const rows = quiz.questions.map((q, i) => ({ q, n: i + 1, mine: attempt.answers_given[i] ?? -1 }));
   const wrong = rows.filter((r) => r.mine !== r.q.correctAnswer);
   const visible = showAll ? rows : wrong;
+  // Javob natijadan keyin tuzatilgan bo'lsa, ball eski qoladi. Buni aytmasak, ball bilan ro'yxat bir-biriga to'g'ri kelmaydi
+  const was = attempt.wrong_questions?.every((w) => w.question_id) ? new Map(attempt.wrong_questions.map((w) => [w.question_id, w.correctAnswer])) : null;
+  const fixedLater = (r: (typeof rows)[number]) => Boolean(was && r.q.id && (was.has(r.q.id) ? was.get(r.q.id) !== r.q.correctAnswer : r.mine !== r.q.correctAnswer));
   // Sozlama bilan yechilgan imtihon boshlash oynasidan qaytadan tuziladi: oxirgi tanlov u yerda turadi
   const { drill, from, to, quizIds = [] } = attempt.setup || {};
   const again = mixed ? '/mistakes'
@@ -152,6 +161,7 @@ export default function Result() {
   const list = (
     <section aria-label="Savollar" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6.5 pb-3.5 sm:px-7.5">
       <h2 className="mb-3 text-[22px] leading-snug font-extrabold">{showAll ? `Hamma savollar: ${rows.length}` : wrong.length ? `Qaytariladigan savollar: ${wrong.length}` : "Xato yo'q"}</h2>
+      {Boolean(help?.waiting) && <p className="mb-3 text-ink-2 print:hidden">Shu savollar bor imtihoningiz hali yakunlanmagan. Izohlar u yakunlangach ochiladi.</p>}
       <ol>
         {visible.map(({ q, n, mine }) => {
           const right = mine === q.correctAnswer;
@@ -166,7 +176,9 @@ export default function Result() {
                     {!right && (mine === -1 ? <span className="min-w-0 text-red line-through"><span className="sr-only">Sizning javobingiz: </span>javobsiz</span> : <Given q={q} k={mine} />)}
                     <Given q={q} k={q.correctAnswer} right />
                   </div>
+                  {fixedLater({ q, n, mine }) && <p className="mt-1 text-ink-3">Bu savolning javobi keyin tuzatilgan, ball o'zgarmagan.</p>}
                   {q.explanation && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink-2">{q.explanation}</p>}
+                  {isMine && q.id && <QuestionHelp q={q} attemptId={attempt.id} all={help} />}
                 </div>
               </div>
             </li>

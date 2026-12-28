@@ -9,6 +9,7 @@ import QuizView from '../tma/QuizView';
 import { isTma } from '../tma/sdk';
 import ExamSetup, { setupUrl, type SetupInfo, type SetupSource } from '../components/ExamSetup';
 import PageLoading from '../components/PageLoading';
+import { AnswerNote } from '../components/QuestionHelp';
 import { useToast } from '../components/Toast';
 import type { AnswerState } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
@@ -369,10 +370,13 @@ export default function Quiz() {
     : mine === -1 ? "To'g'ri javoblar yakunda ochiladi." : "Yakunlaguncha javobni almashtirsangiz bo'ladi.";
   const note = shown?.explanation && !PLAIN.has(shown.explanation) ? shown.explanation : null;
 
+  // Javob ochilgach: eng foydali talaba izohi yoki AI izohi. Imtihonda bu yer doim bo'sh
+  const help = shown && !checking && current.id ? <AnswerNote key={current.id} q={{ ...current, id: String(current.id), correctAnswer: shown.correctAnswer, explanation: note ?? undefined }} /> : null;
+
   const page = isTma() ? (
     <QuizView
       title={run.title} mode={mode} drill={drill && DRILL_NAMES[drill]} question={current} at={at} total={total} done={done} cells={cells} mine={mine}
-      stateOf={stateOf} revealed={Boolean(shown)} checking={checking} hint={hint} note={note} flagged={flags[at]}
+      stateOf={stateOf} revealed={Boolean(shown)} checking={checking} hint={hint} note={note} help={help} flagged={flags[at]}
       mistaken={run.mistaken.includes(at)} offline={progress.state === 'offline'}
       time={study ? null : { text: clock(left ?? spent), low: left !== null && left <= 60 }}
       onPick={pick} onGo={go} onFlag={flag} onFinish={askFinish} onStart={quizId && !drill ? askStart : undefined} onSetup={canSetup ? openSetup : undefined} redraw={redraw}
@@ -452,6 +456,7 @@ export default function Quiz() {
               <p>{hint}</p>
               {note && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink">{note}</p>}
             </div>
+            {help}
           </Ticket>
           <div className="mt-6.5 flex justify-between gap-3.5">
             <Button variant="outline" onClick={() => go(at - 1)} disabled={at === 0}>Oldingi</Button>

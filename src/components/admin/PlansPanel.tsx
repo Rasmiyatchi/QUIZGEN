@@ -24,7 +24,7 @@ interface Props {
   notify: (kind: 'success' | 'error', text: string) => void;
 }
 
-const LIMITS = [['ai_daily_limit', "AI so'rov, kuniga"], ['max_questions', 'Bitta testda savol'], ['max_quizzes', "Testlar soni, fayl bo'yicha"], ['library_saves', 'Saqlangan testlar']] as const;
+const LIMITS = [['ai_daily_limit', "AI so'rov, kuniga"], ['ai_explain_daily', 'AI izoh, kuniga'], ['max_questions', 'Bitta testda savol'], ['max_quizzes', "Testlar soni, fayl bo'yicha"], ['library_saves', 'Saqlangan testlar']] as const;
 const SWITCHES = [['editor', 'Tahrirlash'], ['flashcards', 'Kartochkalar'], ['wrong_only', 'Faqat xatolarni ishlash']] as const;
 const FORMATS = ['txt', 'docx', 'xlsx', 'json'] as const;
 
@@ -32,6 +32,7 @@ const FORMATS = ['txt', 'docx', 'xlsx', 'json'] as const;
 export default function PlansPanel({ authFetch, notify }: Props) {
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
+  const [explain, setExplain] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [resetting, setResetting] = useState<PlanRow | null>(null);
 
@@ -39,7 +40,9 @@ export default function PlansPanel({ authFetch, notify }: Props) {
     const [p, a] = await Promise.all([authFetch('/api/admin/plans'), authFetch('/api/admin/settings/ai')]);
     if (!p.ok || !a.ok) throw new Error();
     setPlans((await p.json()).plans);
-    setAiEnabled((await a.json()).enabled);
+    const ai = await a.json();
+    setAiEnabled(ai.enabled);
+    setExplain(Boolean(ai.explain));
   };
   useEffect(() => {
     load().catch(() => notify('error', "Tariflarni yuklab bo'lmadi"));
@@ -85,6 +88,16 @@ export default function PlansPanel({ authFetch, notify }: Props) {
     setSaving(null);
   };
 
+  const toggleExplain = async () => {
+    setSaving('explain');
+    const res = await post('/api/admin/settings/ai-explain', 'POST', { enabled: !explain }).catch(() => null);
+    if (res?.ok) {
+      setExplain(!explain);
+      notify('success', explain ? "AI izoh o'chirildi" : 'AI izoh yoqildi');
+    } else notify('error', "Sozlamani o'zgartirib bo'lmadi");
+    setSaving(null);
+  };
+
   const card = 'rounded-card border border-line bg-paper p-5';
   const label = 'block text-[15px] font-semibold text-ink';
   const input = cn(field, 'mt-1 px-3 py-2');
@@ -98,6 +111,14 @@ export default function PlansPanel({ authFetch, notify }: Props) {
           <p className="text-[15px] text-ink-2">O'chirilsa, sayt va botda AI test tuzish to'xtaydi. Fayl yuklash va qo'lda yaratish ishlayveradi.</p>
         </div>
         {aiEnabled !== null && <Button size="sm" variant="outline" loading={saving === 'ai'} onClick={toggleAi}>{aiEnabled ? "AI ni o'chirish" : 'AI ni yoqish'}</Button>}
+      </div>
+
+      <div className={cn(card, 'flex flex-wrap items-center justify-between gap-4')}>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold text-ink">Savolga AI izoh {aiEnabled !== null && <Status of={!explain ? ["O'chirilgan", 'plain'] : aiEnabled ? ['Yoqilgan', 'good'] : ["AI o'chiq, ishlamaydi", 'wait']} />}</h2>
+          <p className="text-[15px] text-ink-2">Talaba izohi yo'q savolda, faqat bosilganda yoziladi. Bir xil savolga bir marta pul ketadi, keyin hammaga tayyori ko'rinadi. Xarajati umumiy kunlik AI budjetidan.</p>
+        </div>
+        {aiEnabled !== null && <Button size="sm" variant="outline" loading={saving === 'explain'} onClick={toggleExplain}>{explain ? "AI izohni o'chirish" : 'AI izohni yoqish'}</Button>}
       </div>
 
       <AiUsagePanel authFetch={authFetch} />

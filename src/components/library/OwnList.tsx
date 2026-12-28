@@ -113,6 +113,7 @@ export default function OwnList({ tab, q }: { tab: 'mine' | 'saved'; q: string }
           <p>{mine ? `${quiz.ticket_no ? `${String(quiz.ticket_no).padStart(2, '0')}-chipta, ` : ''}${WHO[quiz.visibility] || WHO.private}` : about(quiz)}</p>
           {mine && quiz.expires_at && <p className="mt-1 font-semibold text-ink">{temporaryShort(quiz.expires_at)}</p>}
           {mine && Boolean(quiz.review_count) && solvable && <Link to={`/review/${quiz.id}`} className="flex min-h-11 items-center font-semibold text-ink underline underline-offset-3">{quiz.review_count} ta savolni tekshiring</Link>}
+          {mine && Boolean(quiz.reported_count) && <Link to={`/review/${quiz.id}`} className="flex min-h-11 items-center font-semibold text-ink underline underline-offset-3">{quiz.reported_count} ta savolda javob xato deyilgan</Link>}
           {!mine && folders.length > 0 && (
             <label className="mt-2 flex items-center gap-2.5">Papka
               <select value={quiz.folder_id || ''} disabled={busy} onChange={(e) => move(quiz, e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-line bg-paper px-3 font-semibold text-ink">

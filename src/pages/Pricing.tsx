@@ -109,6 +109,7 @@ export default function Pricing() {
     ['Xatolarim', (_, l) => yes(l?.wrongOnly)],
     ['Kartochkalar va muharrir', (_, l) => yes(l?.flashcards && l?.editor)],
     ['AI bilan test, kuniga', (_, l) => `${l?.aiPerDay ?? 0} ta`],
+    ...(limits.free?.explainPerDay === undefined ? [] : [['Savolga AI izoh, kuniga', (_: unknown, l?: PlanLimits) => (l?.explainPerDay ? `${l.explainPerDay} ta` : "yo'q")] as [string, (c: (typeof cols)[number], l?: PlanLimits) => string]]),
     ['Eksport', (_, l) => (l?.exportFormats || []).map((f) => FORMATS[f] || f).join(', ') || "yo'q"],
     ["Saqlanadigan fayl va testlar, ko'pi bilan", (_, l) => `${l?.maxQuizzes ?? 0} ta`],
     ["Bitta testda savol, ko'pi bilan", (_, l) => `${l?.maxQuestions ?? 0} ta`],

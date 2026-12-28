@@ -16,6 +16,8 @@ export interface PlanInfo {
 
 export interface PlanLimits {
   aiPerDay: number;
+  /** Faqat admin AI izohni yoqqan bo'lsa keladi */
+  explainPerDay?: number;
   maxQuizzes: number;
   maxQuestions: number;
   librarySaves: number;
