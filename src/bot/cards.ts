@@ -184,6 +184,14 @@ export function planScreen(p: Plan, v: View): Screen {
   );
 }
 
+/** Yechganlar javobini xato degan savollar (v6/F3.1). from: shuncha odam bir savolni belgilagan */
+export function wrongAnswersScreen(r: { quizId: string; title: string; questions: number }, from: number, v: View): Screen {
+  return screen(
+    `<b>${r.questions} ta savolda javob xato bo'lishi mumkin</b>\n${escapeHtml(short(r.title, 80))}\n\nKamida ${from} kishi boshqa variantni to'g'ri deb belgiladi. Javob o'zi o'zgarmaydi: ko'rib chiqing va kerak bo'lsa tuzating.`,
+    [[app(v, `/create?review=${r.quizId}`, 'Tekshirish')]],
+  );
+}
+
 // ---------- To'lov bo'yicha yordam ----------
 
 export const orderPrice = (o: OrderRecord) => (o.payment_method === 'stars' ? `${o.stars_amount} Stars` : formatSom(o.amount));

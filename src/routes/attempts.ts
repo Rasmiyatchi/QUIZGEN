@@ -21,7 +21,7 @@ import { escapeHtml } from '../lib/security.ts';
 import { getEffectiveEntitlements, requireFeature, inTransaction } from '../lib/entitlements.ts';
 import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { openMistakes, resolveMistakes, listOpenMistakes, MISTAKES_PER_SESSION, type MistakeKey } from '../lib/mistakes.ts';
-import { inRange, pickQuestions, seenCounts } from '../lib/exam-setup.ts';
+import { FINISH_GRACE_MS, inRange, pickQuestions, seenCounts } from '../lib/exam-setup.ts';
 import { awardSeals, filledIn, pickToday, recordAttempt, sealsOf } from '../lib/progress.ts';
 import { buildOrder, publicQuestion, resolveOrder, shownImages, type QuestionOrder } from '../lib/question-order.ts';
 import {
@@ -53,9 +53,6 @@ import { sendTelegramMessage } from '../services/telegram-bot.ts';
 import { ASK_FROM, MAX_MINUTES, MAX_TOGETHER, minutesFor, withoutRange, type ExamSetup } from '../../shared/exam.ts';
 import { toDrill } from '../../shared/progress.ts';
 import { percentText } from '../../shared/percent.ts';
-
-/** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
-export const FINISH_GRACE_MS = 30_000;
 
 export interface GradeResult {
   score: number;

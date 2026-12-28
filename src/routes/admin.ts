@@ -14,7 +14,8 @@ import {
 import { MAX_QUESTIONS_CEILING, PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, realFeatures, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { usageReport } from '../lib/events.ts';
-import { isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
+import { getSetting, isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
+import { getReportedNotes, resolveNote } from '../lib/notes.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
 import { giftText, sendTelegramMessage } from '../services/telegram-bot.ts';
@@ -27,6 +28,7 @@ const entitlementsPatch = z
   .object({
     hemis_import: z.boolean(),
     ai_daily_limit: z.number().int().min(0).max(100000),
+    ai_explain_daily: z.number().int().min(0).max(100000),
     max_quizzes: z.number().int().min(1).max(1_000_000),
     max_questions: z.number().int().min(1).max(MAX_QUESTIONS_CEILING),
     editor: z.boolean(),
@@ -69,7 +71,8 @@ function listPlans() {
     badge: r.badge,
     popular: Boolean(r.popular),
     features: realFeatures(r.features),
-    entitlements: JSON.parse(r.entitlements),
+    // Keyin qo'shilgan maydon bazadagi yozuvda bo'lmasligi mumkin: amaldagi qiymati ko'rsatiladi
+    entitlements: { ...PLAN_ENTITLEMENTS[r.id], ...JSON.parse(r.entitlements) },
   }));
 }
 
@@ -210,7 +213,7 @@ export function createAdminRouter(opts: { botToken: string }): Router {
 
   // ---------- AI o'chirgich ----------
   router.get('/settings/ai', (_req, res) => {
-    res.json({ success: true, enabled: isAiEnabled() });
+    res.json({ success: true, enabled: isAiEnabled(), explain: getSetting('ai_explain_enabled') === 'true' });
   });
   const aiSwitchSchema = z.object({ enabled: z.boolean() });
   router.post('/settings/ai', validateBody(aiSwitchSchema), (req, res) => {
@@ -218,6 +221,23 @@ export function createAdminRouter(opts: { botToken: string }): Router {
     setSetting('ai_enabled', enabled ? 'true' : 'false', actor(req));
     addAuditLog(actor(req), enabled ? 'ai_enable' : 'ai_disable', 'settings', 'ai_enabled');
     res.json({ success: true, enabled });
+  });
+
+  // Savolga AI izohi (v6/F3.3): standart holatda o'chiq
+  router.post('/settings/ai-explain', validateBody(aiSwitchSchema), (req, res) => {
+    const { enabled } = req.body as z.infer<typeof aiSwitchSchema>;
+    setSetting('ai_explain_enabled', enabled ? 'true' : 'false', actor(req));
+    addAuditLog(actor(req), enabled ? 'ai_explain_enable' : 'ai_explain_disable', 'settings', 'ai_explain_enabled');
+    res.json({ success: true, enabled });
+  });
+
+  // ---------- Izohlardan shikoyat (v6/F3.2) ----------
+  router.get('/note-reports', (_req, res) => {
+    res.json({ success: true, notes: getReportedNotes() });
+  });
+  router.post('/note-reports/:noteId/resolve', validateBody(z.object({ action: z.enum(['dismiss', 'delete']) })), (req, res) => {
+    if (!resolveNote(req.params.noteId, req.body.action, actor(req))) return res.status(404).json({ error: 'Izoh topilmadi: muallifi o\'chirgan bo\'lishi mumkin.' });
+    res.json({ success: true });
   });
 
   // ---------- AI xarajati (v5/F2.7) ----------

@@ -8,7 +8,7 @@
  */
 import type { Request, Response, NextFunction } from 'express';
 import { getDatabase, getUser, upsertUser, generateId, addAuditLog, keepTemporary } from './db.ts';
-import { isAiEnabled, AI_DISABLED_MESSAGE } from './settings.ts';
+import { isAiEnabled, isExplainEnabled, AI_DISABLED_MESSAGE } from './settings.ts';
 import { tashkentDay } from '../../shared/tashkent.ts';
 import {
   PRICING_PLANS,
@@ -44,9 +44,12 @@ export interface EffectiveEntitlements {
  * ular hali hech narsani cheklamaydi, sahifada va'daga aylanib qolmasin.
  */
 export function publicPlanLimits() {
+  const explain = isExplainEnabled();
   return Object.fromEntries(
     Object.entries(PLAN_ENTITLEMENTS).map(([id, e]) => [id, {
       aiPerDay: e.ai_daily_limit,
+      // Yoqilmagan imkoniyat tariflar sahifasida ko'rinmaydi
+      ...(explain && { explainPerDay: e.ai_explain_daily }),
       maxQuizzes: e.max_quizzes,
       maxQuestions: e.max_questions,
       librarySaves: e.library_saves,
@@ -85,10 +88,13 @@ export function inTransaction<T>(fn: () => T): T {
 // ---------------------------------------------------------------------------
 // AI kvotasi
 // ---------------------------------------------------------------------------
-export function getDailyAiUsage(userId: string): number {
+/** Kunlik hisob alohida yuradigan AI ishlari: test tuzish va savolga izoh */
+export type AiFeature = 'ai_generation' | 'ai_explain';
+
+export function getDailyAiUsage(userId: string, feature: AiFeature = 'ai_generation'): number {
   const row = getDatabase()
-    .prepare(`SELECT count FROM usage_counters WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
-    .get(userId, tashkentDay()) as { count: number } | undefined;
+    .prepare('SELECT count FROM usage_counters WHERE user_id = ? AND feature = ? AND day = ?')
+    .get(userId, feature, tashkentDay()) as { count: number } | undefined;
   return row ? row.count : 0;
 }
 
@@ -96,23 +102,23 @@ export function getDailyAiUsage(userId: string): number {
  * Kvotani ATOMIK sarflaydi: bitta INSERT..ON CONFLICT DO UPDATE ... WHERE count < limit.
  * Qaytaradi: sarflangan kun (qaytarish uchun kerak) yoki null (limit tugagan).
  */
-export function consumeAiQuota(userId: string, limit: number): string | null {
+export function consumeAiQuota(userId: string, limit: number, feature: AiFeature = 'ai_generation'): string | null {
   if (limit <= 0) return null;
   const day = tashkentDay();
   const res = getDatabase()
     .prepare(`
-      INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, 'ai_generation', ?, 1)
+      INSERT INTO usage_counters (id, user_id, feature, day, count) VALUES (?, ?, ?, ?, 1)
       ON CONFLICT(user_id, feature, day) DO UPDATE SET count = count + 1 WHERE count < ?
     `)
-    .run(generateId(), userId, day, limit);
+    .run(generateId(), userId, feature, day, limit);
   return Number(res.changes) === 1 ? day : null;
 }
 
 /** AI xatosida kvotani qaytaradi (hech qachon 0 dan pastga tushmaydi). */
-export function refundAiQuota(userId: string, day: string): void {
+export function refundAiQuota(userId: string, day: string, feature: AiFeature = 'ai_generation'): void {
   getDatabase()
-    .prepare(`UPDATE usage_counters SET count = MAX(count - 1, 0) WHERE user_id = ? AND feature = 'ai_generation' AND day = ?`)
-    .run(userId, day);
+    .prepare('UPDATE usage_counters SET count = MAX(count - 1, 0) WHERE user_id = ? AND feature = ? AND day = ?')
+    .run(userId, feature, day);
 }
 
 /** Moslik: eski nom. */

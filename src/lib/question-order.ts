@@ -52,6 +52,12 @@ function isPermutation(perm: unknown, n: number): perm is number[] {
   return Array.isArray(perm) && perm.length === n && new Set(perm).size === n && perm.every((v) => Number.isInteger(v) && v >= 0 && v < n);
 }
 
+/** perm[k]: ko'rsatilgan k-variant testda nechanchi. Savol tartibda yo'q yoki eski bo'lsa, asl tartib */
+export function optionPerm(order: QuestionOrder | undefined | null, questionId: string, optionCount: number): number[] {
+  const item = (order as (OrderItem | number)[] | undefined)?.find((o): o is OrderItem => typeof o !== 'number' && o.id === questionId);
+  return isPermutation(item?.perm, optionCount) ? item!.perm : identity(optionCount);
+}
+
 export function resolveOrder(questions: QuestionRecord[], order: QuestionOrder | undefined | null): AskedQuestion[] {
   const items: (OrderItem | number)[] = order?.length ? order : identity(questions.length);
   const byId = new Map(questions.map((q, i) => [String(q.id), i]));

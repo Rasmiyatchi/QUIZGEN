@@ -16,6 +16,8 @@ export type PaidPlanId = Exclude<PlanId, 'free'>;
 export interface PlanEntitlements {
   hemis_import: boolean;
   ai_daily_limit: number;
+  /** AI izoh, kuniga (v6/F3.3). Admin AI izohni yoqmaguncha hech narsaga ta'sir qilmaydi */
+  ai_explain_daily: number;
   max_quizzes: number;
   max_questions: number;
   editor: boolean;
@@ -72,6 +74,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
     entitlements: {
       hemis_import: true,
       ai_daily_limit: 3,
+      ai_explain_daily: 0,
       max_quizzes: 20,
       max_questions: 300,
       editor: false,
@@ -101,6 +104,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
     entitlements: {
       hemis_import: true,
       ai_daily_limit: 10,
+      ai_explain_daily: 5,
       max_quizzes: 100,
       max_questions: 300,
       editor: false,
@@ -132,6 +136,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
     entitlements: {
       hemis_import: true,
       ai_daily_limit: 50,
+      ai_explain_daily: 20,
       max_quizzes: 500,
       max_questions: 500,
       editor: true,
@@ -160,6 +165,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
     entitlements: {
       hemis_import: true,
       ai_daily_limit: 300,
+      ai_explain_daily: 40,
       max_quizzes: 2000,
       max_questions: 1000,
       editor: true,

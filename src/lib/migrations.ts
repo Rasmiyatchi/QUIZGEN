@@ -744,6 +744,66 @@ function migrate018Media(db: any) {
   `);
 }
 
+/**
+ * 19 — v6/F3: "Javob xato" belgilari, talaba izohlari va AI izohi keshi.
+ *
+ * Faqat yangi jadvallar. Avvalgi versiya ularni bilmaydi va ishlayveradi (rollback). Izohlardan shikoyat `quiz_reports` ga
+ * yozilmaydi: u yerdagi yozuvlar soni testni kutubxonadan yashiradi.
+ * question_reports.option_index — variantning testdagi (aralashmagan) o'rni; NULL — to'g'risi variantlar orasida yo'q.
+ * question_reports.status — open: egasini kutmoqda, kept: egasi javobni qoldirgan, fixed: javob yoki variantlar o'zgargan.
+ */
+function migrate019Notes(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS question_reports (
+      question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      quiz_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      option_index INTEGER,
+      status TEXT NOT NULL DEFAULT 'open',
+      notified_at INTEGER,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (question_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_question_reports_quiz ON question_reports(quiz_id, status);
+
+    CREATE TABLE IF NOT EXISTS question_notes (
+      id TEXT PRIMARY KEY,
+      question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'visible',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      UNIQUE (question_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS note_votes (
+      note_id TEXT NOT NULL REFERENCES question_notes(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (note_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS note_reports (
+      note_id TEXT NOT NULL REFERENCES question_notes(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (note_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_note_reports_pending ON note_reports(status) WHERE status = 'pending';
+
+    CREATE TABLE IF NOT EXISTS explanations (
+      content_hash TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      verdict TEXT NOT NULL,
+      model TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -763,6 +823,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 16, name: 'exam_setup', up: migrate016ExamSetup },
   { version: 17, name: 'question_progress', up: migrate017Progress },
   { version: 18, name: 'question_media', up: migrate018Media },
+  { version: 19, name: 'question_notes', up: migrate019Notes },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

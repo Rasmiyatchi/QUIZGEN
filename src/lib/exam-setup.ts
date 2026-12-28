@@ -4,6 +4,9 @@
 import { shuffled } from './question-order.ts';
 import type { ExamSetup } from '../../shared/exam.ts';
 
+/** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
+export const FINISH_GRACE_MS = 30_000;
+
 /** Savol shu odamga necha marta tushgani: { savolId: son }. Tashlab ketilgan (o'chirilgan) urinish sanalmaydi. */
 export function seenCounts(db: any, userId: string, quizIds: string[]): Map<string, number> {
   const rows = db.prepare(`

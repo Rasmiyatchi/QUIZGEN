@@ -126,6 +126,8 @@ export interface QuizRecord {
   questions?: QuestionRecord[];
   /** Javobi hali belgilanmagan savollar soni (faqat egasiga ko'rsatiladi) */
   review_count?: number;
+  /** Yechganlar "Javob xato" degan savollar soni. Faqat o'z testlari ro'yxatida */
+  reported_count?: number;
   author_name?: string;
   created_at?: string;
   /** Chipta raqami: egasining nechanchi testi */
@@ -348,14 +350,41 @@ export function getReviewQuestions(quizId: string): (QuestionRecord & { position
 }
 
 /**
- * Egasi noaniq savolning javobini belgilaydi. Faqat o'qishda noaniq deb topilgan savollar uchun (review_reason bor):
- * qolgan savollarni o'zgartirish Muharrir huquqini talab qiladi. Xato bosilsa, qayta belgilash mumkin.
+ * Yechganlar "Javob xato" degan savollar, egasi hali ko'rmaganlari (v6/F3.1). Eng ko'p odam belgilagani birinchi.
+ * suggested[k] — k-variantni to'g'ri deganlar soni, none — "to'g'risi variantlarda yo'q" deganlar.
+ */
+export function getReportedQuestions(quizId: string): (QuestionRecord & { position: number; suggested: number[]; none: number; people: number })[] {
+  const marks = dbInstance.prepare("SELECT question_id, option_index FROM question_reports WHERE quiz_id = ? AND status = 'open'").all(quizId) as { question_id: string; option_index: number | null }[];
+  if (!marks.length) return [];
+  const rows = dbInstance.prepare(`
+    SELECT * FROM (SELECT q.*, ROW_NUMBER() OVER (ORDER BY q.order_num, q.rowid) AS position FROM questions q WHERE q.quiz_id = ?)
+    WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(needs_review, 0) = 0
+  `).all(quizId, JSON.stringify([...new Set(marks.map((m) => m.question_id))])) as any[];
+  return withImages(rows.map((r) => {
+    const own = marks.filter((m) => m.question_id === r.id);
+    const q = mapQuestion(r);
+    return { ...q, position: r.position, suggested: q.options.map((_, k) => own.filter((m) => m.option_index === k).length), none: own.filter((m) => m.option_index === null).length, people: own.length };
+  })).sort((a, b) => b.people - a.people || a.position - b.position);
+}
+/** "Javob xato" belgilarini yopadi. changed: javob yoki variantlar o'zgardi, eski belgilar endi boshqa narsa haqida */
+const closeReports = (questionId: string, changed: boolean) =>
+  dbInstance.prepare(`UPDATE question_reports SET status = ? WHERE question_id = ?${changed ? '' : " AND status = 'open'"}`).run(changed ? 'fixed' : 'kept', questionId);
+/** Egasini kutayotgan "Javob xato" savollari soni (q — quizzes) */
+const REPORTED_COUNT = "(SELECT COUNT(DISTINCT w.question_id) FROM question_reports w WHERE w.quiz_id = q.id AND w.status = 'open')";
+
+/**
+ * Egasi savolning javobini belgilaydi. Faqat o'qishda noaniq deb topilgan (review_reason bor) yoki yechganlar "Javob xato" degan
+ * savollar uchun: qolganlarini o'zgartirish Muharrir huquqini talab qiladi. Xato bosilsa, qayta belgilash mumkin.
+ * Avvalgi javobning o'zi yuborilsa, "Javob xato" belgilari ko'rib chiqilgan bo'ladi.
  */
 export function setReviewAnswer(quizId: string, questionId: string, correctAnswer: number): 'ok' | 'not_found' | 'bad_option' {
-  const row = dbInstance.prepare('SELECT options FROM questions WHERE id = ? AND quiz_id = ? AND review_reason IS NOT NULL').get(questionId, quizId) as any;
+  const row = dbInstance.prepare(`
+    SELECT options, correct_answer FROM questions q WHERE id = ? AND quiz_id = ? AND (review_reason IS NOT NULL OR EXISTS (SELECT 1 FROM question_reports r WHERE r.question_id = q.id))
+  `).get(questionId, quizId) as any;
   if (!row) return 'not_found';
   if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= JSON.parse(row.options).length) return 'bad_option';
   dbInstance.prepare('UPDATE questions SET correct_answer = ?, needs_review = 0 WHERE id = ?').run(correctAnswer, questionId);
+  closeReports(questionId, row.correct_answer !== correctAnswer);
   recountQuestions(quizId);
   return 'ok';
 }
@@ -472,6 +501,14 @@ export function getAttemptQuiz(attempt: Pick<AttemptRecord, 'quiz_id' | 'user_id
   return { id: attempt.quiz_id, user_id: attempt.user_id, title, time_limit_minutes: 0, total_questions: rows.length, questions: withImages(rows.map(mapQuestion)) };
 }
 
+/** Bitta yechiladigan savol, testining egasi va holati bilan */
+export function getQuestion(id: string): (QuestionRecord & { owner_id: string; quiz_status: string | null }) | null {
+  const row = dbInstance.prepare(`
+    SELECT q.*, z.user_id AS owner_id, z.status AS quiz_status FROM questions q JOIN quizzes z ON z.id = q.quiz_id WHERE q.id = ? AND COALESCE(q.needs_review, 0) = 0
+  `).get(id) as any;
+  return row ? { ...withImages([mapQuestion(row)])[0], owner_id: row.owner_id, quiz_status: row.quiz_status } : null;
+}
+
 // Testdagi savollarni alohida olish (quiz bilan birgalikda emas)
 export function getQuizQuestions(quizId: string): QuestionRecord[] {
   return answerableQuestions(quizId);
@@ -488,7 +525,7 @@ export function listQuestionIds(quizIds: string[]): { id: string; quiz_id: strin
 export function getUserQuizzes(userId: string): QuizRecord[] {
 
   return dbInstance.prepare(`
-    SELECT q.*, (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count
+    SELECT q.*, (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count, ${REPORTED_COUNT} AS reported_count
     FROM quizzes q WHERE q.user_id = ? AND ${NOT_DELETED} ORDER BY q.created_at DESC, q.rowid DESC
   `).all(userId) as QuizRecord[];
 }
@@ -538,7 +575,8 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
     `).run(quizData.title || null, quizData.subject || null, quizData.time_limit_minutes ?? null, isPublic, isPublic, isPublic, id);
 
     if (questions) {
-      const rows = dbInstance.prepare('SELECT id, needs_review FROM questions WHERE quiz_id = ? ORDER BY order_num ASC, rowid ASC').all(id) as any[];
+      const rows = dbInstance.prepare('SELECT id, needs_review, options, correct_answer FROM questions WHERE quiz_id = ? ORDER BY order_num ASC, rowid ASC').all(id) as any[];
+      const was = new Map<string, any>(rows.map((r) => [r.id, r]));
       const old = new Set<string>(rows.filter((r) => !r.needs_review).map((r) => r.id));
       const update = dbInstance.prepare('UPDATE questions SET question_text = ?, options = ?, correct_answer = ?, explanation = ? WHERE id = ?');
       const insert = dbInstance.prepare('INSERT INTO questions (question_text, options, correct_answer, explanation, id, quiz_id) VALUES (?, ?, ?, ?, ?, ?)');
@@ -551,6 +589,7 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
         const known = Boolean(q.id && old.delete(q.id));
         const questionId = known ? q.id! : `${id}_${generateId()}`;
         (known ? update.run(...values, questionId) : insert.run(...values, questionId, id));
+        if (known && (was.get(questionId).options !== values[1] || was.get(questionId).correct_answer !== q.correctAnswer)) closeReports(questionId, true);
         if (q.images || q.optionImages) {
           if (known) dropImages.run(questionId);
           writeImages(questionId, q);
@@ -1202,7 +1241,7 @@ export function getDashboard(userId: string, limit = 20) {
       FROM attempts WHERE user_id = ? AND status IN ('completed', 'expired') AND mode <> 'retry_wrong' AND scope = 'quiz'
     )
     SELECT q.id, q.title, q.slug, q.visibility, q.ticket_no, q.total_questions, q.expires_at, last.percentage, last.score, COUNT(*) OVER () AS all_count,
-           (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count,
+           (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id AND x.needs_review = 1) AS review_count, ${REPORTED_COUNT} AS reported_count,
            EXISTS (SELECT 1 FROM rooms r WHERE r.quiz_id = q.id) AS has_room
     FROM quizzes q LEFT JOIN last ON last.quiz_id = q.id AND last.n = 1
     WHERE q.user_id = ? AND ${QUIZ_NOT_DELETED}
@@ -1253,6 +1292,7 @@ export function getDashboard(userId: string, limit = 20) {
       ticket: r.ticket_no,
       total: r.total_questions,
       reviewCount: r.review_count,
+      ...(r.reported_count > 0 && { reportedCount: r.reported_count }),
       percentage: r.percentage === null ? null : Math.round(r.percentage),
       ...underOne(r.percentage, r.score),
       mistakes: byQuiz[r.id] || 0,
@@ -1844,7 +1884,7 @@ export function getAdminStats() {
       aiUsageToday: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day = ?`, tashkentDay()),
       aiUsage7d: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day >= ?`, addDays(tashkentDay(), -7)),
       pendingOrders: one(`SELECT count(*) AS c FROM orders WHERE status = 'pending_review'`),
-      openReports: one(`SELECT count(*) AS c FROM quiz_reports WHERE status = 'pending'`),
+      openReports: one(`SELECT (SELECT count(*) FROM quiz_reports WHERE status = 'pending') + (SELECT count(*) FROM note_reports WHERE status = 'pending') AS c`),
       activeSubscriptions: activeSubs
     };
   } catch (err: any) {

@@ -90,6 +90,7 @@ import {
   bulkGrantSubscriptions,
   getBroadcasts,
   recoverBroadcasts,
+  getReportedQuestions,
   getReviewQuestions,
   setReviewAnswer,
   setReviewRemoved,
@@ -167,6 +168,8 @@ import { startCatchUp } from './src/lib/progress.ts';
 import { track } from './src/lib/events.ts';
 import { starsPrices } from './src/services/payments/stars.ts';
 import { runReminders } from './src/services/reminders.ts';
+import { tellWrongAnswers } from './src/services/wrong-answers.ts';
+import { createNotesRouter } from './src/routes/notes.ts';
 import { resumeRooms, stopRooms } from './src/services/room-board.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
@@ -321,6 +324,11 @@ async function startServer() {
     legacyHeaders: false,
     keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip || ''),
   });
+
+  // v6/F3: izoh, "Foydali", shikoyat va "Javob xato". O'z faylidagi xatolarni ketma-ket belgilab chiqadigan odamga ham yetadi
+  const noteLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(300), keyGenerator: (req) => `u:${req.user!.uid}` });
+  // Tayyor AI izohi limitdan yechilmaydi, shuning uchun bosishlar soni alohida chegaralanadi
+  const explainLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
 
   // O'z limiti bor yoki limitsiz yo'llar: kirish, monitoring, Telegram va to'lov webhook'lari (ular imzo bilan himoyalangan)
   const OWN_LIMIT = /^\/(health|telegram\/webhook|auth\/(check-login-code|telegram-code|telegram-widget|tma)|payments\/(click(\/(prepare|complete))?|payme))\/?$/;
@@ -1266,6 +1274,10 @@ async function startServer() {
       // Egasi belgilab bo'lganlari: sahifa qayta ochilganda ham ko'rinadi va o'zgartirsa bo'ladi
       answered: read.filter((q) => !q.needsReview && !q.removed).map(card),
       removed: read.filter((q) => q.removed).map(card),
+      // Yechganlar "Javob xato" degan savollar (v6/F3.1)
+      reported: getReportedQuestions(quiz.id).map((q) => ({
+        id: q.id, question: q.question, options: q.options, correctAnswer: q.correctAnswer, position: q.position, suggested: q.suggested, none: q.none, people: q.people, ...shownImages(q),
+      })),
     });
   });
   const reviewDone = (req: express.Request, res: express.Response, before: { id: string; review_count?: number }, extra: object) => {
@@ -1677,6 +1689,7 @@ async function startServer() {
 
   // 6.1–6.6. Urinishlar (yaratish, davom ettirish, javoblar, yakunlash, natija) — src/routes/attempts.ts
   app.use('/api/attempts', createAttemptsRouter({ botToken: telegramBotToken }));
+  app.use('/api/questions', createNotesRouter({ botToken: telegramBotToken, writeLimiter: noteLimiter, explainLimiter }));
   app.use('/api/share', createShareRouter({ botToken: telegramBotToken, appUrl: APP_URL }));
   // v5/F8: guruh xonasi, sessiya taqvimi, kunlik eslatma
   app.use('/api/rooms', createRoomsRouter({ botToken: telegramBotToken }));
@@ -2008,6 +2021,7 @@ async function startServer() {
   if (env.NODE_ENV !== 'test') {
     const tick = () => {
       runSubscriptionCron(telegramBotToken).catch((e) => console.warn('[Subscription Cron Error]:', e.message));
+      tellWrongAnswers(telegramBotToken);
       try {
         const gone = dropTemporary();
         if (gone) console.log(`[Vaqtincha testlar] muddati o'tgan ${gone} tasi o'chirildi`);

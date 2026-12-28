@@ -25,6 +25,11 @@ export function isAiEnabled(): boolean {
   return getSetting('ai_enabled', 'true') !== 'false';
 }
 
+/** AI izoh (v6/F3.3). Standart: o'chiq. AI ning o'zi o'chirilgan yoki kalit yo'q bo'lsa, bu ham ishlamaydi. */
+export function isExplainEnabled(): boolean {
+  return getSetting('ai_explain_enabled', 'false') === 'true' && isAiEnabled() && Boolean(env.GEMINI_API_KEY);
+}
+
 export interface PaymentCard { number: string; holder: string; bank: string; enabled: boolean }
 
 /** Karta admin panelda kiritiladi. Hali kiritilmagan bo'lsa, `.env` dagi qiymat ishlaydi. */
