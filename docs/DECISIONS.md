@@ -409,3 +409,21 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'zgargan test** (talab ataylab o'zgargan). `m17-bot-look`: katta faylga "Rasmlarni olib tashlab, qayta saqlang" deb javob berilardi. Endi rasm kerak, shuning uchun "Word'da rasmlarni siqing yoki faylni ikkiga bo'ling" deyiladi. Boshqa test o'zgarmadi.
 - **O'lchov.** Productiondagidek 384 MB heap bilan, 200 rasmli fayl: 5 MB da 129 MB, 20 MB da 187 MB, ikki odam birdan 20 MB dan yuklaganda 243 MB xotira. Asosiy oqim 70 ms dan ko'p to'xtamadi. Windows'da o'lchandi, haqiqiy serverda emas.
 - **Sinaldi.** `m24-rasm` (31 ta) va `m13-deploy` da zaxira hamda tiklash (3 ta). Playwright: yuklash, tekshirish, yechish, natija va muharrir 390, 768 va 1440 px da, Mini App'da Telegram'ning "Orqaga" tugmasi bilan. Eksport qilingan fayl haqiqiy Word 16 da ochildi. Ekranlar ikkala mavzuda ko'rildi. Haqiqiy Telegram kanaliga arxiv yuborib sinalmadi.
+
+## [DEC-037] "Javob xato" belgisi, talaba izohi va AI izohi (v6/F3)
+- **Kimga ochiq.** Izoh javobni oshkor qiladi, shuning uchun har so'rov bitta joydan (`openQuestion`, `src/lib/notes.ts`) o'tadi. Ochiq: test egasiga, savolni yechib bo'lganga, o'rganishda shu savolga javob berganga va kartochkasi ochiq odamga. Savol odamning ketayotgan imtihonida tursa, hech kimga ochilmaydi (403), test egasiga ham, eski natijadan ham. O'rganish rejimi imtihon emas.
+- **Kim yozadi.** Testni yakunlagan odam va test egasi. Bitta savolga bitta izoh. Matn o'zgartirilsa, "Foydali" belgilari o'chadi: ular eski matnga berilgan.
+- **Ism ko'rsatilmaydi.** Test ommaviy bo'lishi mumkin. Faqat "Talaba izohi", "Test egasining izohi" yoki "Sizning izohingiz" deyiladi. Muallifni admin ko'radi.
+- **Shikoyat alohida jadvalda** (`note_reports`), lekin admin panelda o'sha navbatda. `quiz_reports` ga yozilsa, uchta shikoyat izohni emas, testning o'zini yashirardi, eski versiyaga qaytilganda ham. Admin olib tashlagan izoh o'rniga muallif shu savolga qayta yozolmaydi.
+- **"Javob xato".** Belgi testdagi asl variant raqami bilan saqlanadi: variantlar har kimda boshqa tartibda tushgan bo'lsa ham bitta variantga yig'iladi. "To'g'ri javob variantlarda yo'q" ham tanlanadi. Test egasi javobni qoldirsa, o'sha odam qayta belgilay olmaydi, "Test egasi javobni tekshirgan" deb ko'radi.
+- **Egasi bepul tuzatadi.** Boshqa savollarni o'zgartirish Muharrir huquqini talab qiladi. Belgilangan savolning faqat javobini egasi tarifidan qat'i nazar tuzatadi: fayldagi xato hamma yechganga zarar.
+- **Eski ball o'zgarmaydi.** Natija ro'yxati hozirgi javob bilan chiqadi, shuning uchun bunday savol ostida "javobi keyin tuzatilgan, ball o'zgarmagan" deyiladi.
+- **Bot xabari.** Kamida uch kishi (egasining o'zi sanalmaydi) bitta savolni belgilasa. Bitta testga kuniga bitta xabar, savollari birga.
+- **AI izohi odatda o'chiq.** Admin panel, "Tariflar va AI". Limit alohida: `ai_explain_daily` 0 / 5 / 20 / 40 (TZ, Q2), panelda o'zgaradi. AI test limitiga tegilmadi. Tariflar sahifasida bu qator faqat AI izoh yoqilganda chiqadi.
+- **Bir xil savol — bitta chaqiruv.** Kalit savol matni, saralangan variantlar va belgilangan javobdan olinadi: boshqa testda, boshqa tartibda ham tayyori chiqadi. Tayyor izoh limitdan yechilmaydi va bepul tarifda ham ko'rinadi, lekin yangisini bepul tarif yozdirmaydi. Javob tuzatilsa, izoh qayta yoziladi.
+- **Qachon taklif qilinmaydi.** Talaba izohi yoki faylning o'z izohi bor savolda va rasmli savolda (model rasmni ko'rmaydi).
+- **Harf emas, variant matni.** TZ'dagi "Faylda B belgilangan" o'rniga "Faylda «Ribosoma» belgilangan": variantlar aralashadi, natija sahifasida harf ko'rinmaydi.
+- **Migratsiya 019** beshta jadval qo'shadi. Bitta bazada yangi, eski, yangi versiya navbat bilan yuritildi: eski versiya o'qidi, tuzatdi va o'chirdi, qaytganda izohlar joyida edi. Bitta farq: admin panelda tarif yangi maydon bilan saqlangan bo'lsa, eski versiyaning paneli o'sha tarifni saqlay olmaydi (400), yangi versiyaga qaytguncha.
+- **O'lchov.** 100 000 izoh va 300 000 "Foydali" bilan 500 savolli natija sahifasining izohlari 10 ms, bitta savolniki 1 ms, 20 testli kabinet 5 ms.
+- **Eski test o'zgarmadi.**
+- **Sinaldi.** `m25-izoh` (23 ta), Playwright 390, 768 va 1440 px da hamda Mini App'da. AI soxta javob bilan sinaldi, haqiqiy Gemini kaliti bilan sinalmadi. Botning egasiga xabari haqiqiy Telegram'da yuborilmadi.

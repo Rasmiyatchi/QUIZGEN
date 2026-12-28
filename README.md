@@ -58,6 +58,7 @@ Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create`
 ### 6. 📚 Kutubxona va yechish (M6)
 * Mening testlarim / saqlanganlar / ommaviy (qidiruv, kategoriya, saralash), papkalar, fork, shikoyat, ulashish (`/q/slug`, `t.me/<bot>?startapp=slug`). **Yopiq test faqat egasiga.**
 * Yechish serverda: urinish, javoblarni oraliq saqlash (boshqa qurilmada davom ettirish), ball serverda, **yechish paytida to'g'ri javob klientga yuborilmaydi**, taymer tugaganda javoblar yo'qolmaydi. Rejimlar: o'rganish, imtihon, xatolar.
+* **Izoh va xato javob** (`src/lib/notes.ts`): natijada "Javob xato" belgisi va talaba izohi, javobni faqat test egasi tuzatadi. Imtihon tugamaguncha izoh berilmaydi. AI izohi odatda o'chiq, bir xil savolga bir marta yoziladi.
 * **Katak daftar** (`question_progress`, `src/lib/progress.ts`): har savol bitta katak, ikki xil kunda ketma-ket to'g'ri topilsa to'ladi. Imtihoniga test bog'langan odamda kabinetda kunlik reja va vazifalar chiqadi. Hisobning hammasi bazada, AI ishlatilmaydi.
 
 ### 7. 🌐 Web / Mini App (M7)

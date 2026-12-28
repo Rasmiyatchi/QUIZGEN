@@ -196,6 +196,13 @@ cd /opt/quizgen/current && sudo -u quizgen env NODE_ENV=production DATA_DIR=/var
 
 "Model topilmadi" chiqsa, javobda `.env` ning qaysi qatorini nimaga almashtirish yozilgan. Saytda birinchi marta shunday xato chiqsa, bot adminga ham xuddi shu xabarni yuboradi (kuniga bir marta).
 
+### Savolga AI izoh
+
+Odatda o'chiq. Admin panelda "Tariflar va AI" bo'limidan yoqiladi, kunlik limit shu yerda har tarifga alohida yoziladi. Avval yuqoridagi AI tekshiruvi o'tsin.
+
+- Xarajat umumiy kunlik budjetdan (`AI_DAILY_BUDGET_USD`) ketadi. Budjet tugasa, izoh ham, AI test ham ertagacha to'xtaydi.
+- Yozilgan izohlar bazada qoladi. Bitta savolning izohi noto'g'ri bo'lsa, test egasi yoki talaba o'z izohini yozsa kifoya: AI izohi o'sha savolda boshqa taklif qilinmaydi.
+
 ## 7. Kalit oshkor bo'lsa
 
 | Kalit | Nima qilish |
