@@ -50,8 +50,10 @@ Web, Telegram bot va Mini App **bitta hisob va bitta ma'lumotlar bazasi** bilan 
 * To'lov: **qo'lda (karta+chek)**, **Payme** (JSON-RPC), **Click** (md5), **Telegram invoice**, **Telegram Stars** (standart holatda o'chiq). Karta raqami va Stars narxlari admin panelda, "To'lov" bo'limida. Buyurtmani faqat server hodisasi "paid" qiladi; summa tiyinda tekshiriladi.
 
 ### 5. Telegram bot (grammY, webhook)
-Bitta ish — bitta xabar: tugma bosilsa o'sha xabar yangilanadi. Fayl yuborilsa, u o'qiladi va darhol havola orqali ochiladigan testga aylanadi, xabarda `Imtihonni boshlash`, `Botda 10 ta savol` (`sendPoll`), `Guruhga yuborish` va javobi belgilanmagan savollarni tuzatish tugmasi turadi.
+Bitta ish — bitta xabar: tugma bosilsa o'sha xabar yangilanadi. Fayl yuborilsa, u o'qiladi va darhol havola orqali ochiladigan testga aylanadi, xabarda `Imtihonni boshlash`, `Telegram quizi`, `Guruhga yuborish` va javobi belgilanmagan savollarni tuzatish tugmasi turadi.
 Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create` matndan, mavzudan (AI), savolma-savol yoki uzatilgan so'rovnomalardan test tuzadi, `/cancel` to'xtatadi. Holat bazada. Web va bot bitta `QuizCreationService`dan foydalanadi. Matn va tugmalar `src/bot/cards.ts` da. To'lov bo'yicha murojaat: `/paysupport`.
+
+**Telegram quizi** (`src/bot/chat-solve.ts`, `poll.ts`, holati `src/lib/bot-quiz.ts`). Test savollari shaxsiy chatga so'rovnoma bo'lib keladi. Savol soni, har savolga vaqt va qaysi savollar bitta xabarda tanlanadi. Uzun yoki rasmli savol avval to'liq xabar bo'lib tushadi. `/stop` natijani chiqaradi. Vaqtli quizda ikki savol javobsiz qolsa, u to'xtab turadi. Server qayta yonsa, o'sha savoldan davom etadi. Imtihon reytingiga kirmaydi.
 
 **Guruh xonasi.** "Guruh xonasi ochish" botni guruhga qo'shadi va u yerga xona xabarini yuboradi: birinchi 5 o'rin, qatnashchilar soni, eng ko'p xato qilingan savol raqami. Natija kelganda xabar yangilanadi. Reytingga birinchi imtihon kiradi. Xonani ochgan odam muddat qo'yadi, eng qiyin savollar va tugatmaganlarni ko'radi, natijalarni Excel qilib oladi (`src/lib/room-analysis.ts`). **Sessiya taqvimi** va **kunlik eslatma** (bugungi reja, reja bo'lmasa 10 ta ochiq xato, odam o'zi yoqadi) kabinetda va Mini App'da.
 
@@ -162,12 +164,13 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m14-design` | eski uslub va emoji qaytmasligi, sahifalar alohida yuklanishi, `/ui` productionga kirmasligi, bundle hisobi |
 | `m15-screens` | chipta raqami, xatolar daftari, kabinet, kutubxona filtrlari, tarif limitlari, muharrir savollarni yo'qotmasligi |
 | `m16-tma` | startapp havolalari, Telegram mavzusi, tugmalar va hook'larning tozalanishi, natija bo'limlari, ulashish, `?tma=mock` productionga kirmasligi |
-| `m17-bot-look` | botda bitta ish — bitta xabar, fayl holatlari, 10 ta savol, guruhga yuborish, matnda emoji va va'da yo'qligi |
+| `m17-bot-look` | botda bitta ish — bitta xabar, fayl holatlari, Telegram quizi tugmasi, guruhga yuborish, matnda emoji va va'da yo'qligi |
 | `m18-groups` | guruh xonasi va reyting, 30 soniyalik yangilanish, taqvim, kunlik eslatma, Stars, `/paysupport`, 3 ta shikoyat, voronka |
 | `m23-oyin` | katak daftar, imtihongacha reja, kunlik vazifalar, XP faqat yangi katak uchun, dam olish kuni, muhrlar, guruh maqsadi, eski urinishlarni ko'chirish |
 | `m26-xona` | xona muddati va "Yopilgan", tahlil faqat xonani ochgan odamga, tarif chegarasi, Excel, eng qiyin savollardan yangi test, kechikkan natija |
 | `m27-osish` | taklif havolasi, do'st qachon hisoblanishi, mukofot va bekor qilish, OTM va fan bo'limlari, fayl izi, takror testlar bitta ko'rinishi |
 | `m28-ishonch` | xato haqida xabar (bir soatda bir marta, matnsiz, yiqilishdan keyin ham), haftalik hisobot, 60 kunlik kesh, cookie bilan sessiya |
+| `m29-tg-quiz` | uzun va rasmli savol to'liq chiqishi, sozlash, vaqt, `/stop`, to'xtab turish va davom etish, qayta yonish, 429, xatolar va reyting o'zgarmasligi |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |

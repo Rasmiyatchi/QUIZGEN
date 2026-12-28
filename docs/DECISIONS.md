@@ -478,3 +478,24 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Narxi.** Kirgan odam sahifani yangilaganda birinchi so'rovlar sessiya tiklanishini kutadi (bitta qisqa so'rov). Bu yangilanishda hech kim qayta kirmaydi: cookie'lar oldindan bor. Lekin shundan **oldingi** versiyaga qaytilsa, saytdagi hamma qayta kirishi kerak bo'ladi.
 - **O'zgargan testlar.** `e2e/admin`, `izoh`, `oqim`, `osish`, `rasm`, `xona`: sessiyani `localStorage` ga token yozib ochardi, talab esa aynan shuni olib tashlaydi. Endi `e2e/kirish.ts` haqiqiy kirishdagidek ikkita cookie qo'yadi. Tekshiruvlarining o'zi o'zgarmadi. Server testlaridan birortasi o'zgarmadi.
 - **Sinaldi.** `m28-ishonch` (26 ta), `e2e/sessiya` 390, 768 va 1440 px da, Mini App'da ikkita yangi. Xato xabari va hisobot haqiqiy Telegram'ga yuborilmadi.
+
+## [DEC-041] Telegram quizi: hamma savol sig'adi, shaxsiy chatda to'liq quiz (v6/F8.1 va F8.2)
+- **Tartib.** Topshiriq `docs/TZ_V6_QUIZ.md`. Guruhdagi jonli quiz (F8.3) egasi tasdiqlagandan keyin. Shuning uchun natijada `Guruhda o'ynash` tugmasi hali yo'q: bosilganda hech narsa ochilmasdi. `live_games`, `live_answers` jadvallari va `bot_polls.game_id` ham F8.3 bilan keladi.
+- **Tekshirildi.** TZ'dagi son to'g'ri: 1197 savolning 1092 tasi so'rovnomaga sig'adi, 105 tasi sig'masdi. Endi hammasi chiqadi, eng uzuni 671 belgi.
+- **Savolning uch ko'rinishi** (`src/bot/poll.ts`). Sig'sa so'rovnomaning o'zi, bitta rasmi ham shuning ichida. Uzun matn, bir nechta rasm yoki rasmli variantda avval to'liq matn, ostidan variantlari harf bo'lgan so'rovnoma. 4096 belgidan yoki 12 variantdan ko'pi olinmaydi, soni oxirida aytiladi.
+- **Izoh** so'rovnomada 200 belgigacha. Uzuni "To'liq izoh ilovada." bilan tugaydi: kesilgani yashirilmaydi.
+- **`description` ishlatilmadi.** Bot API 9.6 dan bor, 1024 belgi. TZ uni haqiqiy telefonda qulay ko'rinsa olishni aytadi, bu esa hali ko'rilmagan. Hozir alohida xabar ketadi. Variant ichidagi rasm ham API'da bor (10.0), lekin TZ rasmlarni xabarda berishni aytadi.
+- **Holat bitta jadvalda** (`bot_quizzes`, migratsiya 22): qaysi savolda, qaysi qismi yuborilgan, keyingi qadam vaqti. Server qayta yonsa, taymer o'sha joydan davom etadi. Taymer bitta, har soniyada, faqat vaqti kelgan qatorlarni o'qiydi.
+- **Uzilishlar.** 429 da `retry_after` kutiladi, tarmoq xatosida 5 soniyadan keyin qayta yuboriladi, uzun matn ikki marta kelmaydi. Telegram bitta savolni rad etsa, u "faqat ilovada" deb sanaladi, ketma-ket uchtasini rad etsa, quiz to'xtab turadi.
+- **Natija so'ralgan savollardan.** 50 tadan 18 tasida to'xtagan odam natijani 18 tadan ko'radi, urinishda ham shu 18 tasi qoladi. Birorta javob bo'lmasa, urinish saqlanmaydi. Javobsiz savol alohida sanaladi va `Xatolarim` ga tushmaydi.
+- **To'xtab turish.** Vaqtli quizda ketma-ket ikki javobsiz savoldan keyin. `Davom etish` ikkalasini ham qaytadan so'raydi.
+- **Kechikkan javob olinadi.** Vaqti o'tgan so'rovnomani Telegram'ning o'zi yopadi. Demak javob vaqtida berilgan, serverga kech yetgan.
+- **`Yangilari`** hali ko'rilmagan savollar, **`Xatolarim`** ochiq xatolar (tarif qoidasi o'zgarmadi). `Xatolarim` quizida to'g'ri topilgan savol ro'yxatdan chiqadi, aks holda o'sha savollar qayta-qayta kelardi. Oddiy quizda avvalgidek chiqmaydi.
+- **Bir odamda bitta quiz.** Yangisi boshlansa, eskisi shu joyida yakunlanadi va javoblari saqlanadi. Sozlash oynasi buni oldindan aytadi.
+- **Eski xabarlar.** Suhbatda qolgan `Botda 10 ta savol` tugmasi avvalgidek 10 ta savol beradi. Yangilanish paytida ochiq turgan eski quiz birinchi javobda yangi tartibga o'tadi.
+- **Orqaga qaytish.** Bitta bazada eski va yangi versiya olti marta almashtirildi, har safar quiz o'rtasida: savollar uzilmadi. Bu sinov bitta xatoni topdi: eski versiya jadvaldagi o'rinni surmagani uchun quiz qotib qolardi, tuzatildi. Eski versiyada vaqt yurmaydi, quiz javob kelgandagina davom etadi.
+- **Tezlik** (1197 savolli test, Windows): sozlash oynasi 10 ms, boshlash 42 ms, javobdan keyingi savolgacha 14 ms, to'xtatish 48 ms. Telegram'ning o'z vaqti kirmagan.
+- **Voronka o'zgarmadi.** `tg_quiz_start` va `tg_quiz_finish` hodisalari yoziladi, admin paneldagi qadamlarga qo'shilmadi.
+- **O'zgargan testlar** (talab ataylab o'zgargan). `m17-bot-look` va `m4-bot`: tugma nomi va u ochadigan sozlash oynasi, uzun savol endi tashlab yuborilmaydi, to'liq matni bilan keladi. `m24-rasm`: faqat test nomi. TZ yangi testni `m28` deb ataydi, bu raqam F7 da band bo'lgan, shuning uchun `m29-tg-quiz`.
+- **Yo'lakay tuzatildi** (quizga aloqasi yo'q, F3 dan beri bor). Egasi javobni tuzatganda "Tuzatildi" yozuvi server javobidan oldin chiqardi. Endi saqlanguncha "Saqlanmoqda…" turadi. `e2e/izoh` shu sabab ba'zan yiqilardi, test o'zgarmadi.
+- **Sinalmadi.** Haqiqiy Telegram: rasmli so'rovnomaning eski ilovalardagi ko'rinishi, uzun savolning telefondagi ko'rinishi, vaqtli quiz.
