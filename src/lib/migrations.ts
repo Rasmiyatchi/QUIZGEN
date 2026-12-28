@@ -823,6 +823,7 @@ function migrate020RoomDeadline(db: any) {
  *  - users.ref_code: taklif havolasidagi tasodifiy kod, birinchi so'ralganda yoziladi.
  *  - referrals: bitta do'st bitta qator. qualified_at: birinchi testini tugatgan vaqti (ms), cancelled_at: admin hisobdan chiqargan.
  *  - referral_rewards: berilgan mukofotlar. subscription_id: qaysi obunaga qo'shilgani, bekor qilinganda kunlar shundan olinadi.
+ *    until_ms: obuna boshidan mukofot kunlari tugaguncha. Undan keyin sotib olingan kunlar shu obunaning davomida turadi.
  */
 function migrate021Growth(db: any) {
   tryExec(db, 'ALTER TABLE quizzes ADD COLUMN university TEXT');
@@ -867,6 +868,7 @@ function migrate021Growth(db: any) {
       subscription_id TEXT NOT NULL,
       plan_id TEXT NOT NULL,
       days INTEGER NOT NULL,
+      until_ms INTEGER,
       created_at INTEGER NOT NULL,
       revoked_at INTEGER,
       days_taken INTEGER

@@ -447,6 +447,29 @@ describe("Do'st taklif qilish", () => {
     assert.deepEqual([referralOf(referrer).rewards, left(referrer)], [1, 0]);
   });
 
+  test("mukofotdan keyin sotib olingan kunlar bekor qilinganda to'liq qoladi, qaytarib yana bekor qilinsa ham", () => {
+    const referrer = newUser();
+    for (let i = 0; i < friends; i++) friend(referrer);
+    const pass = (d: number) => run('UPDATE subscriptions SET starts_at = starts_at - ?, expires_at = expires_at - ? WHERE user_id = ?', d * DAY, d * DAY, referrer);
+    pass(3);
+    activateSubscription(referrer, 'start', { customDays: 30 });
+    assert.equal(left(referrer), days - 3 + 30);
+    // Uch kuni ishlatib bo'lingan: qolgani olinadi, to'langan 30 kun joyida
+    assert.deepEqual(setCancelled(referrer, true, 'test').settled.takenBack, [{ days: days - 3, of: days }]);
+    assert.equal(left(referrer), 30);
+    assert.equal(setCancelled(referrer, false, 'test').settled.given, 1);
+    assert.equal(left(referrer), 30 + days - 3);
+    assert.deepEqual(setCancelled(referrer, true, 'test').settled.takenBack, [{ days: days - 3, of: days - 3 }]);
+    assert.equal(left(referrer), 30);
+    // Mukofot kunlari o'tib ketgandan keyin faqat to'langani qoladi: undan hech narsa olinmaydi
+    const second = newUser();
+    for (let i = 0; i < friends; i++) friend(second);
+    activateSubscription(second, 'start', { customDays: 30 });
+    run('UPDATE subscriptions SET starts_at = starts_at - ?, expires_at = expires_at - ? WHERE user_id = ?', (days + 1) * DAY, (days + 1) * DAY, second);
+    assert.deepEqual(setCancelled(second, true, 'test').settled.takenBack, [{ days: 0, of: days }]);
+    assert.equal(left(second), 29);
+  });
+
   test('kunlarni qaytarib olish: navbatdagi obuna suriladi, tugagan yoki yopilganidan hech narsa olinmaydi', () => {
     const uid = newUser();
     const start = activateSubscription(uid, 'pro', { customDays: 10 }).subscription!;

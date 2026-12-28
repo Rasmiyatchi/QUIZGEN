@@ -36,7 +36,7 @@ export default function InviteFriends({ className }: { className?: string }) {
           <p className="max-w-[62ch] text-ink-2">
             {over
               ? `Mukofotlarning hammasini oldingiz: ${r.rewards} marta ${r.days} kundan «${r.planName}». Havolangiz ishlayveradi, lekin yangi mukofot bermaydi.`
-              : `${r.friends} ta do'stingiz shu havola bilan birinchi marta kirib, bittadan test yechsa, sizga ${r.days} kunlik «${r.planName}» beriladi. Mukofot ko'pi bilan ${r.max} marta beriladi. Oldin kirgan hisoblar sanalmaydi.`}
+              : `${r.friends} ta do'stingiz shu havola bilan birinchi marta kirib, bittadan test yechsa, sizga ${r.days} kunlik «${r.planName}» beriladi. Mukofot ko'pi bilan ${r.max} marta beriladi. Oldin kirgan hisob va deyarli javobsiz topshirilgan test sanalmaydi.`}
           </p>
           <p className="mt-2 font-mono text-[15px] break-all text-ink-3 select-all">{link}</p>
           <div className="mt-3 flex flex-wrap gap-2.5">

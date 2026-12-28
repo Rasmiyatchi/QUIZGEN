@@ -43,7 +43,7 @@ const countFriends = (referrerId: string): { counted: number; waiting: number } 
   `).get(referrerId) as any;
   return { counted: Number(r.counted), waiting: Number(r.waiting) };
 };
-interface Reward { id: string; user_id: string; subscription_id: string; plan_id: PaidPlanId; days: number; created_at: number; revoked_at: number | null; days_taken: number | null }
+interface Reward { id: string; user_id: string; subscription_id: string; plan_id: PaidPlanId; days: number; until_ms: number | null; created_at: number; revoked_at: number | null; days_taken: number | null }
 const rewardsOf = (userId: string) => getDatabase().prepare('SELECT * FROM referral_rewards WHERE user_id = ? ORDER BY created_at DESC, rowid DESC').all(userId) as unknown as Reward[];
 const earned = (counted: number) => Math.min(REFERRAL.max, Math.floor(counted / REFERRAL.friends));
 
@@ -57,27 +57,29 @@ function settle(referrerId: string, by?: string): Settled {
     const res = activateSubscription(referrerId, REFERRAL.plan, { source: 'referral', customDays: days, grantedBy: by, note: "Do'st taklif qilgani uchun" });
     if (!res.success) throw new Error(res.message);
     result.scheduled ||= res.subscription!.mode === 'scheduled';
-    return res.subscription!.id;
+    return { subscription: res.subscription!.id, until: res.subscription!.expires_at - res.subscription!.starts_at };
   };
   inTransaction(() => {
     const rewards = rewardsOf(referrerId);
     const active = rewards.filter((r) => !r.revoked_at);
-    const revoked = rewards.filter((r) => r.revoked_at);
+    // Eng yangisi birinchi olinadi, eng eskisi birinchi qaytadi: kunlar obunada mukofotlar tartibida turadi
+    const revoked = rewards.filter((r) => r.revoked_at).reverse();
     const due = earned(countFriends(referrerId).counted) - active.length;
     for (let i = 0; i < due; i++) {
       const old = revoked[i];
       if (old) {
-        const subscription = old.days_taken ? give(old.days_taken) : old.subscription_id;
-        db.prepare('UPDATE referral_rewards SET revoked_at = NULL, days_taken = NULL, subscription_id = ? WHERE id = ?').run(subscription, old.id);
+        const again = old.days_taken ? { ...give(old.days_taken), days: old.days_taken } : { subscription: old.subscription_id, until: old.until_ms, days: old.days };
+        db.prepare('UPDATE referral_rewards SET revoked_at = NULL, days_taken = NULL, subscription_id = ?, until_ms = ?, days = ? WHERE id = ?').run(again.subscription, again.until, again.days, old.id);
         if (old.days_taken) result.given++;
       } else {
-        db.prepare('INSERT INTO referral_rewards (id, user_id, subscription_id, plan_id, days, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(generateId(), referrerId, give(REFERRAL.days), REFERRAL.plan, REFERRAL.days, Date.now());
+        const fresh = give(REFERRAL.days);
+        db.prepare('INSERT INTO referral_rewards (id, user_id, subscription_id, plan_id, days, until_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(generateId(), referrerId, fresh.subscription, REFERRAL.plan, REFERRAL.days, fresh.until, Date.now());
         result.given++;
       }
     }
     for (const extra of active.slice(0, Math.max(0, -due))) {
-      const days = takeBackDays(extra.subscription_id, extra.days, 'Taklif mukofoti bekor qilindi');
+      const days = takeBackDays(extra.subscription_id, extra.days, 'Taklif mukofoti bekor qilindi', extra.until_ms);
       db.prepare('UPDATE referral_rewards SET revoked_at = ?, days_taken = ? WHERE id = ?').run(Date.now(), days, extra.id);
       result.takenBack.push({ days, of: extra.days });
     }

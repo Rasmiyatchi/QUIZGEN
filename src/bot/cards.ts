@@ -378,7 +378,7 @@ export function inviteScreen(v: View): Screen {
   if (!link) return screen("Taklif havolasi hozircha tayyor emas. Keyinroq qayta urinib ko'ring.", [[back('view_status')]]);
   return screen(
     `<b>Do'st taklif qilish</b>\n\n` +
-      `${r.friends} ta do'stingiz shu havola bilan birinchi marta kirib, bittadan test yechsa, sizga ${r.days} kunlik «${escapeHtml(r.planName)}» beriladi. Mukofot ko'pi bilan ${r.max} marta beriladi.\n\n` +
+      `${r.friends} ta do'stingiz shu havola bilan birinchi marta kirib, bittadan test yechsa, sizga ${r.days} kunlik «${escapeHtml(r.planName)}» beriladi. Mukofot ko'pi bilan ${r.max} marta beriladi. Oldin kirgan hisob va deyarli javobsiz topshirilgan test sanalmaydi.\n\n` +
       `Test yechgan do'stlar: ${r.counted}\n${r.waiting ? `Kirgan, hali yechmagan: ${r.waiting}\n` : ''}Olingan mukofot: ${r.rewards}\n\n${escapeHtml(link)}`,
     [[{ text: "Do'stga yuborish", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(INVITE_TEXT)}` }], [back('view_status')]],
   );

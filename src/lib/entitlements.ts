@@ -310,15 +310,17 @@ export function activateSubscription(userId: string, planId: PaidPlanId, options
 
 /**
  * Shu obunaga ilgari qo'shilgan kunlarni qaytarib oladi (bekor qilingan taklif mukofoti). Qaytaradi: nechta kun olindi.
- * O'tib ketgan kunlar olinmaydi. Obuna tugagan yoki yuqori tarifga o'tib yopilgan bo'lsa 0: kunlari endi boshqa obunada.
+ * O'tib ketgan kunlar olinmaydi. untilMs: obuna boshidan shu kunlar tugaguncha; undan keyin sotib olingan kunlarga tegilmaydi. Obuna tugagan yoki yuqori tarifga o'tib yopilgan bo'lsa 0: kunlari endi boshqa obunada.
  */
-export function takeBackDays(subscriptionId: string, days: number, note: string): number {
+export function takeBackDays(subscriptionId: string, days: number, note: string, untilMs?: number | null): number {
   const db = getDatabase();
   const now = Date.now();
   const { taken, userId } = inTransaction(() => {
     const sub = db.prepare("SELECT * FROM subscriptions WHERE id = ? AND status IN ('active', 'scheduled') AND expires_at > ?").get(subscriptionId, now) as SubRow | undefined;
     if (!sub) return { taken: 0, userId: null };
-    const left = Math.min(days * DAY_MS, sub.expires_at - Math.max(now, sub.starts_at));
+    const end = Math.min(sub.expires_at, untilMs ? sub.starts_at + untilMs : sub.expires_at);
+    const left = Math.min(days * DAY_MS, end - Math.max(now, sub.starts_at));
+    if (left <= 0) return { taken: 0, userId: null };
     const ends = sub.expires_at - left;
     const over = ends <= Math.max(now, sub.starts_at);
     db.prepare("UPDATE subscriptions SET expires_at = ?, status = CASE WHEN ? THEN 'cancelled' ELSE status END, note = COALESCE(note || ' | ', '') || ? WHERE id = ?").run(ends, over ? 1 : 0, note, sub.id);
