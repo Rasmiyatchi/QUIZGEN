@@ -14,14 +14,15 @@ import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts'
 import { refCode, referralOf } from '../lib/referrals.ts';
 import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
-import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor } from '../../shared/exam.ts';
+import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor, type PickOrder } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
 import { momentText } from '../../shared/tashkent.ts';
 import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
 import { temporaryText } from '../../shared/temporary.ts';
 import { INVITE_TEXT } from '../../shared/start-param.ts';
 import { groupButton, keyboardRows, miniAppButton, miniAppLink, roomInviteUrl, type ChatType } from './buttons.ts';
-import { botQuestionCount } from './poll.ts';
+import { BOT_QUESTIONS, canAsk, QUIZ_COUNTS, QUIZ_SECONDS } from './poll.ts';
+import { SAMPLE_ID } from './sample.ts';
 
 export interface Screen {
   text: string;
@@ -87,7 +88,7 @@ export function helpScreen(v: View): Screen {
   return screen(
     `<b>Yordam</b>\n\nTest faylini yuboring (${FORMATS}), imtihonga aylantirib beraman.\n\n` +
       `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n` +
-      `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish\n/paysupport: to'lov bo'yicha yordam`,
+      `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish\n/stop: Telegram quizini to'xtatish\n/paysupport: to'lov bo'yicha yordam`,
     [[cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")]],
   );
 }
@@ -216,14 +217,14 @@ export function paySupportScreen(v: View, canWrite: boolean): Screen {
 
 // ---------- Testlar ----------
 
-/** Test kartasidagi asosiy tugmalar: yechish, botda mashq, guruhga yuborish */
+/** Test kartasidagi asosiy tugmalar: yechish, Telegram quizi, guruhga yuborish */
 function solveRows(quiz: QuizRecord, v: View, share = true): any[][] {
   const ready = Boolean(quiz.total_questions);
-  const inBot = ready && (v.chatType ?? 'private') === 'private' ? botQuestionCount(quiz) : 0;
+  const inBot = ready && (v.chatType ?? 'private') === 'private' && quiz.questions?.some(canAsk);
   return [
     [ready && app(v, `/quiz/${quiz.id}`, 'Imtihonni boshlash')],
     [
-      inBot > 0 && cb(`Botda ${inBot} ta savol`, `q:chat:${quiz.id}`),
+      inBot && cb('Telegram quizi', `t:s:${quiz.id}`),
       // Yopiq testni guruhdagilar ocholmaydi
       share && ready && quiz.visibility !== 'private' && groupButton(quiz, v.botUsername),
     ],
@@ -318,6 +319,88 @@ export function shareScreen(quiz: QuizRecord, v: View): Screen {
   );
 }
 
+// ---------- Telegram quizi (v6/F8.2) ----------
+
+/** count 0: hammasi, seconds 0: vaqtsiz */
+export interface QuizSetup { count: number; seconds: number; pick: PickOrder }
+/** Har tanlovga nechta savol tushadi. active: boshlangan, hali tugamagan quiz */
+export interface QuizChoices { random: number; unseen: number; weak: number; weakOpen: boolean; active: { id: string; title: string; at: string } | null }
+
+const PICKS: Record<PickOrder, string> = { random: 'Aralash', unseen: 'Yangilari', weak: 'Xatolarim' };
+/** Tanlovda birorta savol yo'q */
+export const NO_PICK: Record<PickOrder, string> = {
+  random: "Bu testda savol yo'q.",
+  unseen: 'Yangi savol qolmadi: hammasi sizga bir martadan tushgan.',
+  weak: "Bu testda ochiq xatoyingiz yo'q.",
+};
+export const weakClosedText = () => `Xatolar ustida ishlash ${planWith((e) => e.wrong_only)}. Ko'rish: /tariflar`;
+
+/** Tanlov tugmaning o'zida turadi: eski xabardagi tugma ham, server qayta yongandan keyin ham ishlaydi */
+const setupData = (kind: 's' | 'go' | 're', quizId: string, s: QuizSetup) => `t:${kind}:${quizId}:${s.count}:${s.seconds}:${s.pick[0]}`;
+export function parseSetup([count, seconds, pick]: string[]): QuizSetup {
+  const known = <T,>(list: T[], value: T, standard: T) => (list.includes(value) ? value : standard);
+  return {
+    count: known([0, ...QUIZ_COUNTS], count ? Number(count) : BOT_QUESTIONS, BOT_QUESTIONS),
+    seconds: known(QUIZ_SECONDS, Number(seconds), 0),
+    pick: (Object.keys(PICKS) as PickOrder[]).find((p) => p[0] === pick) ?? 'random',
+  };
+}
+
+/** Sozlash: bitta xabar, tugma bosilsa shu joyda yangilanadi */
+export function quizSetupScreen(quiz: Pick<QuizRecord, 'id' | 'title'>, s: QuizSetup, c: QuizChoices): Screen {
+  const size = c[s.pick];
+  // Tanlangani belgi bilan ko'rinadi. Son shu tanlovda bori bilan solishtiriladi, tanlovning o'zi esa saqlanib qoladi
+  const all = !s.count || s.count >= size;
+  const choice = (text: string, on: boolean, change: Partial<QuizSetup>) => cb(on ? `✓ ${text}` : text, setupData('s', quiz.id, { ...s, ...change }));
+  return screen(
+    `<b>Telegram quizi</b>\n${escapeHtml(quiz.title)}\n${c.random} savol. Hali tushmagani ${c.unseen} ta, xatolaringiz ${c.weak} ta.\n\n` +
+      `Savollar shu chatga bittadan keladi, javobi darrov ko'rinadi. To'xtatish: /stop` +
+      (c.active ? `\n\nTugamagan quizingiz bor: «${escapeHtml(short(c.active.title, 60))}», ${c.active.at}. Yangisini boshlasangiz, u shu joyida yakunlanadi, javoblari saqlanadi.` : ''),
+    [
+      size > QUIZ_COUNTS[0] ? [...QUIZ_COUNTS.filter((n) => n < size).map((n) => choice(String(n), s.count === n, { count: n })), choice(`Hammasi (${size})`, all, { count: 0 })] : [],
+      QUIZ_SECONDS.map((n) => choice(n ? `${n} s` : 'Vaqtsiz', s.seconds === n, { seconds: n })),
+      (Object.keys(PICKS) as PickOrder[]).map((p) => choice(PICKS[p], s.pick === p, { pick: p })),
+      [cb('Boshlash', setupData('go', quiz.id, s))],
+      [c.active && cb(`Davom etish: ${c.active.at}`, `t:on:${c.active.id}`), quiz.id === SAMPLE_ID ? back('s:sample') : back(`b:q:${quiz.id}`)],
+    ],
+  );
+}
+
+/** Boshlandi: sozlash xabari shunga aylanadi, savollar ostidan keladi */
+export function quizBegunScreen(title: string, total: number, seconds: number): Screen {
+  return screen(`<b>Telegram quizi</b>\n${escapeHtml(title)}\n${total} savol, ${seconds ? `har biriga ${seconds} soniya` : 'vaqtsiz'}\n\nTo'xtatish: /stop`);
+}
+
+export function quizPausedScreen(r: { id: string; why: string; at: string; title: string }): Screen {
+  return screen(`<b>${r.why} ${r.at}.</b>\n${escapeHtml(r.title)}`, [[cb('Davom etish', `t:on:${r.id}`), cb('Yakunlash', `t:end:${r.id}`)]]);
+}
+
+interface QuizResult {
+  quizId: string; title: string; score: number; total: number;
+  /** Vaqtida javob berilmagan */
+  blank: number;
+  wrong: number;
+  /** "18/50": erta to'xtagan */
+  stopped: string | null;
+  appOnly: number;
+  again: QuizSetup | null;
+}
+/** Quizdan keyingi yagona xulosa */
+export function quizResultScreen(r: QuizResult, appUrl: string): Screen {
+  const notes = [
+    r.stopped && `To'xtatildi: ${r.stopped}`,
+    r.total > 0 && r.blank > 0 && `Javobsiz: ${r.blank}`,
+    r.appOnly > 0 && `${r.appOnly} ta savol faqat ilovada`,
+  ].filter(Boolean);
+  return screen(
+    `<b>${r.total ? `${r.total} tadan ${r.score} tasi to'g'ri` : "Javob berilmagani uchun natija yo'q"}</b>\n${escapeHtml(r.title)}${notes.map((n) => `\n${n}`).join('')}`,
+    [
+      [r.again && r.wrong > 0 && miniAppButton(`/quiz/${r.quizId}?mode=retry_wrong`, 'private', { text: 'Xatolarni yechish', appUrl })],
+      [r.again && cb('Yana boshlash', setupData('re', r.quizId, r.again))],
+    ],
+  );
+}
+
 const PAGE = 8;
 type ListItem = Pick<QuizRecord, 'id' | 'title' | 'total_questions' | 'review_count'>;
 
@@ -348,14 +431,16 @@ export function plansScreen(): Screen {
   );
 }
 
+/** Imkoniyat qaysi tarifdan ochiladi: "«Start» tarifida" */
+function planWith(has: (e: PlanEntitlements) => boolean): string {
+  const id = (['start', 'pro', 'master'] as const).find((k) => has(PLAN_ENTITLEMENTS[k]));
+  return id ? `«${PLAN_NAMES[id]}» tarifida` : 'yopiq';
+}
+
 export function accountScreen(uid: string, firstName?: string): Screen {
   const effective = getEffectiveEntitlements(uid);
   const ent = effective.entitlements;
-  const access = (has: (e: PlanEntitlements) => boolean) => {
-    if (has(ent)) return 'ochiq';
-    const id = (['start', 'pro', 'master'] as const).find((k) => has(PLAN_ENTITLEMENTS[k]));
-    return id ? `«${escapeHtml(PLAN_NAMES[id])}» tarifida` : 'yopiq';
-  };
+  const access = (has: (e: PlanEntitlements) => boolean) => (has(ent) ? 'ochiq' : escapeHtml(planWith(has)));
   const mine = countUserQuizzes(uid);
   return screen(
     `<b>${escapeHtml(firstName || 'Hisobim')}</b>\n\n` +

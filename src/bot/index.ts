@@ -5,7 +5,7 @@
  * Ustada odam matn yozsa, botning oldingi savoli o'chiriladi va keyingisi pastda chiqadi (`step`).
  * Fayl kelganda bitta xabar uch holatdan o'tadi: o'qilyapti, tekshirilyapti, test tayyor.
  *
- * Matnlar va tugmalar: cards.ts. Botda 10 ta savol: chat-solve.ts. Usta holati bazada (bot_sessions).
+ * Matnlar va tugmalar: cards.ts. Telegram quizi: chat-solve.ts. Usta holati bazada (bot_sessions).
  * Karta tanlangan bo'lsa, chatga kelgan rasm to'lov cheki hisoblanadi (receipt).
  * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
@@ -31,11 +31,11 @@ import { tooBigFile } from '../../shared/media.ts';
 import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
-import { startChatSolve, handlePollAnswer } from './chat-solve.ts';
+import { handlePollAnswer, quizChoices, resumeChatSolve, startChatSolve, stopChatSolve, type Host } from './chat-solve.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_TESTS, NOT_FOUND, orderPrice, partsScreen, paySupportScreen, plansScreen, quizScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
-  UNREADABLE, VISIBILITY_TEXT, type Screen, type View,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  UNREADABLE, VISIBILITY_TEXT, weakClosedText, type Screen, type View,
 } from './cards.ts';
 import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
@@ -114,6 +114,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   registerJobHook();
   // Token kimniki bo'lsa, nom ham o'shaniki: sozlamadagi nom boshqa botniki bo'lib qolsa, guruhdagi /start@bot buyrug'i javobsiz qolardi
   const botUsername = () => opts.username || (bot.isInited() ? bot.botInfo.username : env.TELEGRAM_BOT_USERNAME);
+
+  const quizHost: Host = { api: bot.api, token, appUrl };
 
   // ---------- yordamchilar ----------
   const uidOf = (ctx: Context) => String(ctx.from!.id);
@@ -274,6 +276,10 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   bot.command(['hisobim', 'status', 'profil'], answer((ctx) => accountScreen(uidOf(ctx), ctx.from!.first_name)));
   bot.command(['yordam', 'help'], answer((ctx) => helpScreen(viewOf(ctx))));
   bot.command('cancel', answer(() => ({ text: 'Bekor qilindi. Test uchun faylni shu yerga yuboring.' })));
+
+  bot.command('stop', async (ctx) => {
+    if (!(await stopChatSolve(quizHost, uidOf(ctx)))) await say(ctx, { text: "Hozir boshlangan quiz yo'q." });
+  });
 
   // To'lov bo'yicha murojaat: matni adminlarga boradi, 10 daqiqada bittadan ko'p emas
   const supportAt = new Map<string, number>();
@@ -563,8 +569,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       await ack(ctx);
       return void (await show(ctx, { text: NOT_FOUND }));
     }
-    // So'rovnoma alohida xabar: karta tugmalari bilan joyida qoladi
-    if (kind === 'chat') return void (await ack(ctx, (await startChatSolve(ctx.api, uid, id)) ?? undefined));
+    // Oldingi versiya xabarlaridagi "Botda 10 ta savol" va "Yana 10 ta savol": sozlamasiz boshlanadi
+    if (kind === 'chat') return void (await ack(ctx, (await startChatSolve(quizHost, uid, id)) ?? undefined));
     if (kind === 'share') {
       await ack(ctx);
       return void (await show(ctx, shareScreen(quiz, viewOf(ctx))));
@@ -579,6 +585,33 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await ack(ctx);
     setQuizVisibility(quiz.id, kind === 'pub' ? 'public' : 'unlisted');
     await show(ctx, card(ctx, getQuiz(quiz.id)!, kind === 'pub' ? "Test kutubxonaga qo'shildi." : 'Test kutubxonadan olindi. Havolasi ishlaydi.'));
+  });
+
+  // Telegram quizi: s — sozlash, go — shu xabardan boshlash, re — yana shunday quiz, on — davom etish, end — yakunlash
+  bot.callbackQuery(/^t:(s|go|re|on|end):/, async (ctx) => {
+    const uid = uidOf(ctx);
+    const [, kind, id, ...choice] = ctx.callbackQuery.data.split(':');
+    if (kind === 'on' || kind === 'end') {
+      // "To'xtatib turdim" xabarining ishi tugadi: pastda savol yoki natija chiqadi
+      await ctx.deleteMessage().catch(() => {});
+      const reason = kind === 'on' ? await resumeChatSolve(quizHost, uid, id) : (await stopChatSolve(quizHost, uid)) ? null : 'Bu quiz tugagan.';
+      return void (await ack(ctx, reason ?? undefined));
+    }
+    const setup = parseSetup(choice);
+    const quiz = getQuiz(id);
+    if (!quiz || !canViewQuiz(quiz, { uid })) {
+      await ack(ctx);
+      return void (await show(ctx, { text: NOT_FOUND }));
+    }
+    if (kind === 's') {
+      const choices = quizChoices(uid, quiz);
+      if (setup.pick === 'weak' && !choices.weakOpen) return void (await ack(ctx, weakClosedText()));
+      if (!choices[setup.pick]) return void (await ack(ctx, NO_PICK[setup.pick]));
+      await ack(ctx);
+      return void (await show(ctx, quizSetupScreen(quiz, setup, choices)));
+    }
+    const begun = kind === 'go' ? (total: number) => show(ctx, quizBegunScreen(quiz.title, total, setup.seconds)) : undefined;
+    await ack(ctx, (await startChatSolve(quizHost, uid, id, setup, begun)) ?? undefined);
   });
 
   bot.callbackQuery(/^b:/, async (ctx) => {
@@ -681,7 +714,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await legacy.onTelegramPaid(token, ctx.message);
   });
   bot.on('poll_answer', async (ctx) => {
-    await handlePollAnswer(ctx.api, token, appUrl, ctx.pollAnswer as any);
+    await handlePollAnswer(quizHost, ctx.pollAnswer as any);
   });
   bot.on('inline_query', async (ctx) => {
     await legacy.handleInlineQuery(token, appUrl, ctx.inlineQuery);

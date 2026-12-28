@@ -239,7 +239,7 @@ describe('Saqlangan testdagi rasmlar', () => {
     assert.deepEqual(Object.keys(publicQuestion(asked, 0)), ['id', 'quiz_id', 'question', 'options', 'order_num']);
   });
 
-  test("kartochka, nusxa va xatolar imtihonida ham rasm bor; bot rasmli savolni bermaydi", async () => {
+  test("kartochka, nusxa va xatolar imtihonida ham rasm bor; bot uni oddiy matnli savol deb bermaydi", async () => {
     const user = newUser();
     const quiz = getQuiz((await optionQuiz(user)).id)!;
     const [q] = quiz.questions!;

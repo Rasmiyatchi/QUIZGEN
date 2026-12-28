@@ -252,7 +252,7 @@ export function finalizeAttempt(
   return { attempt: completed && publicAttempt(completed), wrong_questions: g.wrong, gamification, grade: g };
 }
 
-/** Yakunlangan urinishdan "Xatolarim" daftarini yangilaydi: xato javoblar ochiladi, xatolar yoki reja mashqida to'g'ri topilgani yopiladi. */
+/** Yakunlangan urinishdan "Xatolarim" daftarini yangilaydi: xato javoblar ochiladi, xatolar (saytda yoki botda) yoki reja mashqida to'g'ri topilgani yopiladi. */
 function noteMistakes(attempt: AttemptRecord, quiz: QuizRecord, answers: number[]) {
   const wrong: MistakeKey[] = [];
   const right: MistakeKey[] = [];
@@ -261,7 +261,8 @@ function noteMistakes(attempt: AttemptRecord, quiz: QuizRecord, answers: number[
     (answers[i] === correct ? right : wrong).push({ quiz_id: question.quiz_id!, question_id: String(question.id) });
   });
   openMistakes(getDatabase(), attempt.user_id, wrong, attempt.mode === 'study' ? attempt.started_at : null);
-  if (attempt.mode === 'retry_wrong' || attempt.setup?.drill === 'today' || attempt.setup?.drill === 'cells') resolveMistakes(getDatabase(), attempt.user_id, right);
+  const practice = attempt.mode === 'retry_wrong' || attempt.setup?.drill === 'today' || attempt.setup?.drill === 'cells' || (attempt.scope === 'bot' && attempt.setup?.pick === 'weak');
+  if (practice) resolveMistakes(getDatabase(), attempt.user_id, right);
 }
 
 export function createAttemptsRouter(opts: { botToken: string }): Router {

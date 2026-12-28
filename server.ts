@@ -112,7 +112,8 @@ import {
 import { giftText, sendTelegramMessage, canTellAdmins, tellAdmins } from './src/services/telegram-bot.ts';
 import { flushErrors, reportError, routeOf, serverError, startErrorReports } from './src/lib/error-report.ts';
 import { sendWeeklyReport } from './src/services/weekly-report.ts';
-import { prepareBot, launchBot, createWebhookHandler, botMode, stopBot } from './src/bot/index.ts';
+import { prepareBot, launchBot, createWebhookHandler, botMode, getBot, stopBot } from './src/bot/index.ts';
+import { runQuizTimers } from './src/bot/chat-solve.ts';
 import { 
   createAccessToken, 
   createRefreshToken, 
@@ -2084,6 +2085,11 @@ async function startServer() {
       if (canTellAdmins()) job('haftalik hisobot', () => sendWeeklyReport());
       void flushErrors();
     }, 60_000));
+    // v6/F8.2: hamma Telegram quizining vaqti shu bitta siklda. Vaqti kelgani bo'lmasa bitta qisqa so'rov
+    timers.push(setInterval(() => {
+      const bot = getBot();
+      if (bot) job('Telegram quizi', () => runQuizTimers({ api: bot.api, token: telegramBotToken, appUrl: APP_URL }));
+    }, 1000));
     resumeRooms(telegramBotToken);
     // v6/F4: yangilanishdan oldingi urinishlar daftarga bo'laklab yoziladi, tugagach o'zi to'xtaydi
     stopCatchUp = startCatchUp();

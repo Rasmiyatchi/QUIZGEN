@@ -217,7 +217,7 @@ describe('/start', () => {
     const bot = makeBot();
     await say(bot, '/start');
     await press(bot, last(), 'Namuna test');
-    assert.deepEqual(labels(last()), ['Imtihonni boshlash', `Botda ${BOT_QUESTIONS} ta savol`, 'Orqaga']);
+    assert.deepEqual(labels(last()), ['Imtihonni boshlash', 'Telegram quizi', 'Orqaga']);
     assert.equal(button(last(), 'Imtihonni boshlash').web_app.url, `${APP}/quiz/${SAMPLE_ID}`);
     await pressData(bot, 's:sample', last().id);
     assert.equal((getDatabase().prepare('SELECT COUNT(*) AS c FROM quizzes WHERE id = ?').get(SAMPLE_ID) as any).c, 1);
@@ -240,7 +240,7 @@ describe('Fayl', () => {
     ]);
     assert.equal(seen().length, 1);
     assert.equal(times('deleteMessage'), 0);
-    assert.deepEqual(labels(last()), ['Imtihonni boshlash', 'Botda 2 ta savol', 'Guruhga yuborish', '1 savolni tuzatish']);
+    assert.deepEqual(labels(last()), ['Imtihonni boshlash', 'Telegram quizi', 'Guruhga yuborish', '1 savolni tuzatish']);
     assert.equal(button(last(), 'Imtihonni boshlash').web_app.url, `${APP}/quiz/${quiz.id}`);
     assert.equal(button(last(), '1 savolni tuzatish').web_app.url, `${APP}/create?review=${quiz.id}`);
     assert.equal(quiz.visibility, 'unlisted');
@@ -307,17 +307,14 @@ describe('Fayl', () => {
   });
 });
 
-describe('Botda 10 ta savol', () => {
-  const odd = [
-    question(101, { question: 'U'.repeat(301) }), question(102, { options: ['a', 'v'.repeat(101)] }),
-    question(103, { options: ['bir', 'bir', 'uch'] }), question(104, { options: ['a', ' '] }),
-  ];
-
-  test("sendPoll joriy Bot API bo'yicha; sig'magan savol o'rniga boshqasi; oxirida bitta xulosa", async () => {
-    const quiz = makeQuiz({ questions: [...odd, ...Array.from({ length: 12 }, (_, i) => question(i + 1, i === 0 ? { explanation: 'izoh '.repeat(100) } : {}))] });
+// v6/F8: "Botda 10 ta savol" o'rnida "Telegram quizi". Uzun va rasmli savollar, vaqt, to'xtatish: m29-tg-quiz
+describe('Telegram quizi', () => {
+  test("sendPoll joriy Bot API bo'yicha; oxirida bitta xulosa", async () => {
+    const quiz = makeQuiz({ questions: Array.from({ length: 12 }, (_, i) => question(i + 1, i === 0 ? { explanation: 'izoh '.repeat(100) } : {})) });
     const bot = makeBot();
     await pressData(bot, `b:q:${quiz.id}`, 1);
-    await press(bot, last(), `Botda ${BOT_QUESTIONS} ta savol`);
+    await press(bot, last(), 'Telegram quizi');
+    await press(bot, last(), 'Boshlash');
     const right: string[] = [];
     for (let i = 0; i < BOT_QUESTIONS; i++) {
       const polls = seen().filter((m) => m.poll);
@@ -356,7 +353,7 @@ describe('Botda 10 ta savol', () => {
     await vote(bot, first, (first.poll.correct_option_ids[0] + 1) % 4);
     await vote(bot, last(), last().poll.correct_option_ids[0]);
     assert.match(last().text, /2 tadan 2 tasi to'g'ri/);
-    assert.deepEqual(labels(last()), ['Yana 2 ta savol']);
+    assert.deepEqual(labels(last()), ['Yana boshlash']);
     assert.equal(times('sendPoll'), 2);
   });
 
@@ -375,10 +372,10 @@ describe('Botda 10 ta savol', () => {
   });
 
   test("birorta savoli sig'maydigan testda tugma yo'q, eski tugma bosilsa sababi aytiladi", async () => {
-    const quiz = makeQuiz({ questions: odd });
+    const quiz = makeQuiz({ questions: [question(1, { question: 'U'.repeat(4100) }), question(2, { options: Array.from({ length: 13 }, (_, i) => `v${i}`) })] });
     const bot = makeBot();
     await pressData(bot, `b:q:${quiz.id}`, 1);
-    assert.ok(!labels(last()).some((l) => /^Botda/.test(l)));
+    assert.ok(!labels(last()).includes('Telegram quizi'));
     await pressData(bot, `q:chat:${quiz.id}`, last().id);
     assert.equal(times('sendPoll'), 0);
     assert.match(calls.filter((c) => c.method === 'answerCallbackQuery').at(-1)!.body.text, /sig'maydi/);

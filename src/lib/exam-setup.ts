@@ -7,12 +7,15 @@ import type { ExamSetup } from '../../shared/exam.ts';
 /** Muddat tugagandan keyin ham oxirgi javoblarni qabul qilish uchun qo'shimcha vaqt */
 export const FINISH_GRACE_MS = 30_000;
 
-/** Savol shu odamga necha marta tushgani: { savolId: son }. Tashlab ketilgan (o'chirilgan) urinish sanalmaydi. */
+/**
+ * Savol shu odamga necha marta tushgani: { savolId: son }. Tashlab ketilgan (o'chirilgan) urinish sanalmaydi.
+ * Tugamagan Telegram quizida faqat yuborilgan savollar sanaladi: 1000 tasidan 5 tasi so'ralgan bo'lishi mumkin.
+ */
 export function seenCounts(db: any, userId: string, quizIds: string[]): Map<string, number> {
   const rows = db.prepare(`
     SELECT json_extract(o.value, '$.id') AS id, COUNT(*) AS n
-    FROM attempts a JOIN json_each(a.question_order) o
-    WHERE a.user_id = ? AND a.question_order IS NOT NULL
+    FROM attempts a JOIN json_each(a.question_order) o LEFT JOIN bot_quizzes b ON b.attempt_id = a.id
+    WHERE a.user_id = ? AND a.question_order IS NOT NULL AND (b.attempt_id IS NULL OR o.key <= b.current_index)
       AND (a.quiz_id IN (SELECT value FROM json_each(?)) OR a.scope IN ('bundle', 'mistakes'))
     GROUP BY 1
   `).all(userId, JSON.stringify(quizIds)) as any[];

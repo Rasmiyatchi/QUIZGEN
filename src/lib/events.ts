@@ -8,8 +8,11 @@ import { getDatabase } from './db.ts';
 import { reportError } from './error-report.ts';
 import { SQL_TASHKENT, TASHKENT_MS, addDays, tashkentDay } from '../../shared/tashkent.ts';
 
+/** Voronka qadamlari, tartibi bilan */
 export const EVENTS = ['file_upload', 'review_done', 'quiz_start', 'quiz_finish', 'room_join', 'paywall_view', 'payment_done'] as const;
-export type EventName = (typeof EVENTS)[number];
+/** Voronkaga kirmaydigan, faqat sanab boriladigan voqealar */
+type CountedName = 'tg_quiz_start' | 'tg_quiz_finish';
+export type EventName = (typeof EVENTS)[number] | CountedName;
 type Props = Record<string, string | number | boolean | null | undefined>;
 
 export function track(name: EventName, userId: string | null, props?: Props): void {

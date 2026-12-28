@@ -159,10 +159,10 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.deepEqual(quiz.questions!.map((q) => q.correctAnswer), [0, 1]);
     assert.equal(getSession(USER).state, 'idle', 'usta ochilmaydi');
     assert.match(lastText(), /1 ta savolda to'g'ri javob belgilanmagan/);
-    for (const part of ['/quiz/' + quiz.id, 'q:chat:' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
+    for (const part of ['/quiz/' + quiz.id, 't:s:' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
     // Qolgan amallar test kartasida
     await bot.handleUpdate(cbUpdate('b:q:' + quiz.id));
-    for (const part of ['/quiz/' + quiz.id, 'q:chat:' + quiz.id, 'q:share:' + quiz.id, '/editor/' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
+    for (const part of ['/quiz/' + quiz.id, 't:s:' + quiz.id, 'q:share:' + quiz.id, '/editor/' + quiz.id]) assert.ok(hasButton(sent('sendMessage').at(-1), part), part);
   });
 
   test("A) FAYL: noto'g'ri format va katta fayl rad etiladi", async () => {
@@ -356,7 +356,7 @@ describe('M4 — Telegram bot (grammY)', () => {
     assert.ok(gam.xp > 0, 'XP berilishi kerak');
   });
 
-  test("CHATDA YECHISH: yopiq test boshqa foydalanuvchida ishlamaydi; 300 belgidan uzun savol olinmaydi", async () => {
+  test("CHATDA YECHISH: yopiq test boshqa foydalanuvchida ishlamaydi; 300 belgidan uzun savol to'liq matni bilan keladi", async () => {
     const owner = USER;
     const bot = makeBot();
     await bot.handleUpdate(cbUpdate('w:m:manual'));
@@ -373,8 +373,10 @@ describe('M4 — Telegram bot (grammY)', () => {
 
     calls = [];
     await bot.handleUpdate(cbUpdate('q:chat:' + quiz.id));
-    assert.deepEqual(sent('sendPoll').map((c) => c.payload.question), ['1/1. Qisqa savol?'], "uzunining o'rniga boshqa savol");
-    assert.ok(!JSON.stringify(calls).includes('UUUU'), 'uzun savol alohida xabar bo\'lib ham kelmaydi');
+    await bot.handleUpdate(pollAnswer('poll' + pollSeq, 0));
+    // Savollar aralash tushadi: uzuni birinchi ham, ikkinchi ham bo'lishi mumkin
+    assert.deepEqual(sent('sendPoll').map((c) => c.payload.question.replace(/^[12]\/2\. /, '')).sort(), ['Qisqa savol?', 'Yuqoridagi savolning javobi qaysi?']);
+    assert.ok(calls.some((c) => c.method === 'sendMessage' && c.payload.text.includes('U'.repeat(400))), 'uzun savol kesilmaydi');
 
     USER += 1; // boshqa foydalanuvchi
     calls = [];

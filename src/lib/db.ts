@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import type { QuestionOrder } from './question-order.ts';
+import type { OrderItem, QuestionOrder } from './question-order.ts';
 import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
@@ -152,7 +152,7 @@ export interface AttemptRecord {
   /**
    * 'mistakes' — savollar bir nechta testdan olingan (barcha xatolarni birga yechish). quiz_id bunda birinchi savolniki.
    * 'bundle' — bir nechta testdan birga tuzilgan imtihon (bitta faylning qismlari yoki o'zi tanlaganlari). quiz_id birinchi testniki.
-   * 'bot' — botdagi qisqa mashq: testning bir bo'lagi. Saytdagi imtihon o'rnida davom ettirilmaydi va test natijasi deb ko'rsatilmaydi.
+   * 'bot' — Telegram quizi (bot/chat-solve.ts). Saytdagi imtihon o'rnida davom ettirilmaydi va test natijasi deb ko'rsatilmaydi.
    */
   scope?: 'quiz' | 'mistakes' | 'bundle' | 'bot';
   status?: 'in_progress' | 'completed' | 'expired';
@@ -1064,9 +1064,18 @@ export function getActiveBundle(userId: string, quizIds: string[], drill: Drill 
   return row ? getAttempt(row.id) : null;
 }
 
-/** Botda bir vaqtda bitta mashq: yangisi boshlansa, javob kutib turgan eski savollar hisobga olinmaydi. */
+/** Botda bir vaqtda bitta quiz: birorta javobi yo'q yoki oldingi versiyadan chala qolgani o'chadi. */
 export function abandonBotAttempts(userId: string): number {
   return Number(dbInstance.prepare("DELETE FROM attempts WHERE user_id = ? AND status = 'in_progress' AND scope = 'bot'").run(userId).changes);
+}
+
+/** Quiz erta to'xtadi: urinishda faqat `asked` o'rinlaridagi savollar qoladi, qolgani unga tushmagan hisoblanadi. */
+export function keepAsked(attempt: AttemptRecord, asked: number[]): AttemptRecord {
+  const order = (attempt.question_order || []) as OrderItem[];
+  const cut = { question_order: asked.map((i) => order[i]), answers_given: asked.map((i) => attempt.answers_given[i] ?? -1), total: asked.length };
+  dbInstance.prepare("UPDATE attempts SET question_order = ?, answers_given = ?, total = ? WHERE id = ? AND status = 'in_progress'")
+    .run(JSON.stringify(cut.question_order), JSON.stringify(cut.answers_given), cut.total, attempt.id);
+  return { ...attempt, ...cut };
 }
 
 // 3. NATIJALAR / URINISHLAR (Attempts)

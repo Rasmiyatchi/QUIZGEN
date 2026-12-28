@@ -2,7 +2,7 @@
  * "Xatolarim" daftari (user_mistakes) — yagona joy.
  *
  *  - Savolga xato javob berilsa ochiladi. Javobsiz qolgan savol xato hisoblanmaydi: talaba uni noto'g'ri bilmaydi, ulgurmagan.
- *  - Faqat "Xatolarim" mashqida (retry_wrong) to'g'ri topilsa yopiladi.
+ *  - Faqat "Xatolarim" mashqida (saytda retry_wrong, Telegram quizida "Xatolarim" tanlovi) to'g'ri topilsa yopiladi.
  *  - Sanoqqa hozir yechsa bo'ladigan savollar kiradi: test o'chirilgan, yopilgan yoki savol olib tashlangan bo'lsa, u chiqmaydi.
  *
  * Baza parametr sifatida keladi: migratsiya db.ts yuklanib bo'lmasdan turib shu faylni chaqiradi.

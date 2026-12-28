@@ -889,6 +889,36 @@ function migrate021Growth(db: any) {
   }
 }
 
+/**
+ * 022 — v6/F8.2: shaxsiy chatdagi Telegram quizi. Faqat jadval qo'shiladi.
+ *
+ * Quiz davom etayotganda bitta yozuv, tugagach o'chadi. Javoblar va savollar tartibi avvalgidek `attempts` da.
+ *  - current_index: hozir so'ralayotgan savol, to'xtab turgan quizda davom ettiriladigan savol.
+ *  - message_id: shu savolning so'rovnomasi. NULL — hali yuborilmagan: next_at kelganda qayta yuboriladi.
+ *  - parts_sent: uzun savolning nechta xabari ketgani. Uzilish yoki 429 dan keyin matn ikki marta kelmaydi.
+ *  - missed_at: ketma-ket javobsiz qolgan birinchi savol. app_only: Telegram'ga sig'magan savollar soni.
+ */
+function migrate022BotQuiz(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bot_quizzes (
+      attempt_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running',
+      current_index INTEGER NOT NULL DEFAULT 0,
+      message_id INTEGER,
+      parts_sent INTEGER NOT NULL DEFAULT 0,
+      missed_at INTEGER,
+      seconds INTEGER NOT NULL DEFAULT 0,
+      app_only INTEGER NOT NULL DEFAULT 0,
+      next_at INTEGER,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_bot_quizzes_user ON bot_quizzes(user_id);
+    CREATE INDEX IF NOT EXISTS idx_bot_quizzes_due ON bot_quizzes(next_at) WHERE next_at IS NOT NULL;
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -911,6 +941,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 19, name: 'question_notes', up: migrate019Notes },
   { version: 20, name: 'room_deadline', up: migrate020RoomDeadline },
   { version: 21, name: 'places_referrals_file_mark', up: migrate021Growth },
+  { version: 22, name: 'bot_quizzes', up: migrate022BotQuiz },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {
