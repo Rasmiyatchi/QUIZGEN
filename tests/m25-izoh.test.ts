@@ -251,7 +251,7 @@ describe('Talaba izohi', () => {
     assert.equal((await complain(c, 'wrong')).json.hidden, false);
     assert.equal((await notes(b, q[0])).json.notes[0].reported, true);
     assert.equal((await complain(d)).json.hidden, true);
-    assert.equal((await boss('GET', '/api/admin/stats')).json.stats.openReports, before + 3);
+    assert.equal((await boss('GET', '/api/admin/stats')).json.stats.openReports, before + 1, "admin navbatida bitta izoh turibdi, yorliqda ham bitta");
 
     assert.deepEqual((await notes(b, q[0])).json.notes, []);
     assert.deepEqual((await notes(a, q[0])).json.notes.map((n: any) => n.hidden), [true], "muallif o'ziniki yashirilganini ko'radi");

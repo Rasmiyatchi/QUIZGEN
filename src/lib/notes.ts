@@ -204,7 +204,7 @@ export function takeWrongNotices(now = Date.now()): WrongNotice[] {
       SELECT w.question_id, w.quiz_id, z.user_id, z.title
       FROM question_reports w JOIN quizzes z ON z.id = w.quiz_id AND COALESCE(z.status, '') <> 'deleted' JOIN users u ON u.id = z.user_id
       WHERE w.status = 'open' AND w.user_id <> z.user_id AND u.id NOT GLOB '*[^0-9]*' AND COALESCE(u.is_banned, 0) = 0 AND u.bot_blocked_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM question_reports d WHERE d.quiz_id = w.quiz_id AND d.notified_at > ?)
+        AND w.quiz_id NOT IN (SELECT d.quiz_id FROM question_reports d WHERE d.notified_at > ?)
       GROUP BY w.question_id HAVING COUNT(*) >= ${WRONG_NOTICE_FROM} AND MAX(w.notified_at) IS NULL
     `).all(now - DAY_MS) as any[];
     const told = db.prepare("UPDATE question_reports SET notified_at = ? WHERE question_id = ? AND status = 'open'");

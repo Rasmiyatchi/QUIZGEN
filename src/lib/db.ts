@@ -1884,7 +1884,7 @@ export function getAdminStats() {
       aiUsageToday: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day = ?`, tashkentDay()),
       aiUsage7d: one(`SELECT COALESCE(sum(count), 0) AS c FROM usage_counters WHERE feature = 'ai_generation' AND day >= ?`, addDays(tashkentDay(), -7)),
       pendingOrders: one(`SELECT count(*) AS c FROM orders WHERE status = 'pending_review'`),
-      openReports: one(`SELECT (SELECT count(*) FROM quiz_reports WHERE status = 'pending') + (SELECT count(*) FROM note_reports WHERE status = 'pending') AS c`),
+      openReports: one(`SELECT (SELECT count(*) FROM quiz_reports WHERE status = 'pending') + (SELECT count(DISTINCT note_id) FROM note_reports WHERE status = 'pending') AS c`),
       activeSubscriptions: activeSubs
     };
   } catch (err: any) {
