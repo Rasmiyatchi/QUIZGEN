@@ -47,6 +47,7 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F0** Jimgina yo'qoladigan narsalar | daraja, indeks va formula matnga o'tadi, rasm va o'qilmagan formula egasiga ko'rsatiladi, matnli ramka savolni buzmaydi, `www`, AI kuni Toshkent bo'yicha, muddatsiz promokod, yo'q odamni bloklash, `<1` foiz, `check-ai`, PDF oqimi serverni yiqitmaydi (DEC-033) | `v6/f0-parser` | ✅ 566/566 test, Playwright 25/25. Landing JS 107,6 KB. Haqiqiy AI kaliti va haqiqiy `www` sertifikati bilan sinov serverda, egasida |
 | **F1** Haqiqiy imtihondek | boshlash oynasi: savol soni, vaqt, oraliq, hali tushmaganlari va xato qilinganlari; butun fayldan yoki tanlangan testlardan bitta imtihon; xona sozlamasi; reytingga faqat to'liq imtihon; limit fayl bo'yicha, joy bo'lmasa test 24 soat turadi (DEC-034) | `v6/f1-imtihon` | ✅ 594/594 test, Playwright 33/33. Landing JS 107,7 KB. Bepul limitni 20 dan 3 ga egasi panelda tushiradi. Haqiqiy guruhda sinov egasida |
 | **F4** Kunlik reja va o'yin elementlari | imtihongacha reja va bugungi vazifalar, katak daftar (kabinet, test, natija), katak yoki qatordan mashq, XP yangi to'lgan katak uchun, dam olish kuni, 12 ta muhr, guruh maqsadi, eslatma reja haqida (DEC-035) | `v6/f4-oyin` | ✅ 617/617 test, Playwright 37/37. Landing JS 107,8 KB. Haqiqiy botdagi kunlik eslatma va haqiqiy guruhda sinov egasida |
+| **F2** Rasmli savollar | Word'dagi rasm savol va variantda ko'rinadi, kattalashadi, muharrirda qo'shiladi va almashadi, eksportga tushadi; to'g'ri javobni oshkor qilmaydi; rasm va cheklar haftalik zaxirada (DEC-036) | `v6/f2-rasm` | ✅ 651/651 test, Playwright 41/41. Landing JS 107,8 KB. 200 rasmli fayl: xotira 243 MB gacha, asosiy oqim 70 ms dan ko'p to'xtamadi (Windows'da o'lchandi). Serverda va haqiqiy Telegram kanalida sinov egasida |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
 * Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
@@ -59,7 +60,9 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * HEMIS shaklida bo'lmagan fayldan AI tuzgan testda rasm haqida ogohlantirish chiqmaydi.
 * Testlar: `npm test` ham, `npx tsx --test …` ham vaqtinchalik bazada ishlaydi. Bazaga tegadigan yangi test faylining birinchi importi `./helpers/private-db.ts` bo'lsin.
 * Anonim foydalanuvchi `/api/generate-quiz` orqali HEMIS faylni bepul tahlil qila oladi (mahsulot qarori) — parse navbatini band qilishi mumkin; IP bo'yicha 5/daqiqa limit va navbat (429) bilan cheklangan.
-* Zaxiraga chek rasmlari (`DATA_DIR/proofs`) kirmaydi. Ular uchun hosting panelida haftalik snapshot kerak.
+* Rasm va cheklar kanalga haftada bir marta ketadi: server butunlay yo'qolsa, oxirgi bir haftaniki tiklanmasligi mumkin. Hosting panelidagi snapshot buni yopadi (DEC-036).
+* Rasm faqat `.docx` dan olinadi. PDF'dagi rasm avvalgidek faqat ogohlantirish beradi (DEC-036).
+* Rasmli Word fayllar ko'pincha 5 MB dan katta bo'ladi. `MAX_UPLOAD_MB` (hozir standart 5, eng ko'pi 20) ni ko'tarish egasining qarorida, 20 MB li fayl xotirani 190 MB gacha oshirdi.
 * 2 GB swap, haqiqiy domen sertifikati va GitHub Actions hali haqiqiy serverda sinalmagan (DEC-023).
 * **Bot tokeni git tarixida** (`f589379`, `eff9f3c`) — BotFather'da `/revoke` qiling; tarixni qayta yozish qaror egasiga qoldirilgan.
 * **Haqiqiy tashqi tizimlar bilan qo'lda sinov kerak:** Telegram webhook/polling, Click/Payme sandbox, Telegram Payments tokeni, Gemini (testlarda tarmoqqa chiqilmaydi, chaqiruvlar tutib olinadi).

@@ -66,7 +66,7 @@ Shriftlar `@fontsource-variable` paketlaridan, o'z serverimizdan beriladi. Googl
 | Xato yo'q | Takrorlanadigan xato qolmadi. | Yangi test yechish |
 | Kutubxonada topilmadi | Bunday test hali yo'q. Faylingiz bo'lsa, yuklang, guruhdoshlaringizga ham asqotadi. | Fayl yuklash |
 | Fayl o'qilmadi | Bu fayldan savol topa olmadik. Savollar ++++ yoki 1., 2. bilan ajratilganini tekshiring. | Boshqa fayl tanlash |
-| Fayl katta | Fayl {N} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring. | Boshqa fayl tanlash |
+| Fayl katta | Fayl {N} MB dan katta. Word'da rasmlarni siqing (Compress Pictures, «Сжать рисунки») yoki faylni ikkiga bo'lib yuboring. | Boshqa fayl tanlash |
 | Navbat band | Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring. | Qayta urinish |
 | Internet yo'q | Internet uzildi. Javoblaringiz saqlangan, ulanishi bilan yuboramiz. | — |
 | Mini App sessiyasi eskirgan | Ilova uzoq ochiq turibdi. Yopib, qayta oching. | Yopish |

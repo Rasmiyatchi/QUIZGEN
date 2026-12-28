@@ -5,7 +5,7 @@ Bu yerda serverni tayyorlash, yangi versiya chiqarish, orqaga qaytish, zaxiradan
 | Nima | Qayerda |
 |---|---|
 | Sozlamalar va maxfiy kalitlar | `/etc/quizgen/.env` |
-| Baza, cheklar, zaxiralar | `/var/lib/quizgen` (`quizgen.db`, `proofs/`, `backups/`) |
+| Baza, rasmlar, cheklar, zaxiralar | `/var/lib/quizgen` (`quizgen.db`, `media/`, `proofs/`, `backups/`) |
 | Versiyalar | `/opt/quizgen/releases`, ishlab turgani `/opt/quizgen/current` |
 | Sayt loglari | `sudo journalctl -u quizgen` |
 | nginx loglari | `/var/log/nginx/` |
@@ -105,7 +105,12 @@ sudo journalctl -u quizgen-backup -n 20          # natijasi
 systemctl list-timers quizgen-backup.timer       # keyingisi qachon
 ```
 
-To'lov cheklari rasmlari (`/var/lib/quizgen/proofs`) bu zaxiraga kirmaydi. Ularni ham saqlash uchun hosting panelida serverning haftalik nusxasini (snapshot) yoqing.
+Savollardagi rasmlar (`/var/lib/quizgen/media`) va to'lov cheklari (`/var/lib/quizgen/proofs`) haftada bir marta, shu ishning ichida ketadi: faqat hali yuborilmagan fayllar, `quizgen_files_SANA_01.tar` ko'rinishidagi arxivlarda. Arxiv serverda qolmaydi, shuning uchun kanaldagi xabarlarni o'chirmang. Birinchi marta ko'p bo'lsa, bir necha kechaga bo'linadi.
+
+- Navbatdagi kechada albatta ketsin desangiz: `sudo rm /var/lib/quizgen/backups/yuborilgan-fayllar.vaqti`
+- Hammasini qaytadan yuborish: `sudo rm /var/lib/quizgen/backups/yuborilgan-fayllar.*`
+
+Server butunlay yo'qolsa, oxirgi arxivdan keyingi (ko'pi bilan bir haftalik) rasm va cheklar tiklanmaydi. Buni ham yopish uchun hosting panelida serverning haftalik nusxasini (snapshot) yoqing. `BACKUP_CHAT_ID` bo'lmasa, rasm va cheklar hech qayerga yuborilmaydi.
 
 ### Zaxiradan tiklash
 
@@ -124,8 +129,15 @@ Hamma buyruq root nomidan: avval `sudo -i`.
    systemctl start quizgen
    sleep 5; curl -s http://127.0.0.1:3000/api/health
    ```
-3. Javobda `"ok":true` bo'lsin. Saytga kirib, testlar va obunalarni ko'ring.
-4. Hammasi joyida bo'lsa, `/root/tiklash.db` ni o'chiring. `eski` papkasini bir hafta saqlang.
+3. Javobda `"ok":true` bo'lsin.
+4. Server yangi bo'lsa, rasm va cheklarni ham tiklang. Kanaldagi hamma `quizgen_files_*.tar` faylni `/root/fayllar` ga ko'chiring, keyin:
+   ```
+   for f in /root/fayllar/quizgen_files_*.tar; do tar -xf "$f" -C /var/lib/quizgen; done
+   chown -R quizgen:quizgen /var/lib/quizgen/media /var/lib/quizgen/proofs
+   ```
+   Eski serverning o'zida tiklayotgan bo'lsangiz, bu kerak emas: fayllar joyida.
+5. Saytga kirib, testlar, rasmli savol va obunalarni ko'ring. Rasmi tiklanmagan savolda "Savol rasmi ochilmadi" chiqadi: test egasi muharrirda rasmni qayta qo'shadi.
+6. Hammasi joyida bo'lsa, `/root/tiklash.db` ni o'chiring. `eski` papkasini bir hafta saqlang.
 
 Yilda bir necha marta tiklashni boshqa kompyuterda sinab ko'ring: sinalmagan zaxiraga ishonib bo'lmaydi.
 
@@ -145,7 +157,17 @@ Xavfsiz tozalash, shu tartibda:
 3. Siqilgan eski nginx loglari: `sudo rm /var/log/nginx/*.gz`
 4. Eski zaxiralar: kanalga yetib borganini tekshirib, eng eskilarini `/var/lib/quizgen/backups` dan o'chiring. Oxirgi uchtasi qolsin.
 
-`quizgen.db`, `quizgen.db-wal`, `quizgen.db-shm` va `proofs/` ga tegmang: bular ma'lumotning o'zi. Joy bo'shagach: `sudo systemctl restart quizgen`. Baribir yetmasa, hosting panelida diskni kattalashtiring.
+`quizgen.db`, `quizgen.db-wal`, `quizgen.db-shm`, `proofs/` va `media/` ga tegmang: bular ma'lumotning o'zi. Joy bo'shagach: `sudo systemctl restart quizgen`. Baribir yetmasa, hosting panelida diskni kattalashtiring.
+
+### "Rasmlar uchun joy tugadi" xabari
+
+Savollardagi rasmlar 3 GB ga yetgan. Sayt ishlayveradi, yangi fayllarning matni saqlanadi, rasmi esa qo'shilmaydi.
+
+1. Qancha ekanini ko'ring: `sudo du -sh /var/lib/quizgen/media` va `df -h /`.
+2. Diskda joy bo'lsa, chegarani ko'taring: `src/lib/media.ts` dagi `MEDIA_LIMITS.totalBytes`, so'ng yangi versiya chiqaring. Kamida 5 GB bo'sh joy qolsin.
+3. Joy bo'lmasa, avval hosting panelida diskni kattalashtiring.
+
+Rasmlarni qo'lda o'chirmang: test o'chirilganda ortiqchasini serverning o'zi tozalaydi.
 
 ## 6. Sayt ishlamayapti
 
