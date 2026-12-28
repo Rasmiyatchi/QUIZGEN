@@ -486,6 +486,25 @@ test('imtihon rejasi: bosh sahifadagi karta, bugungi mashq Telegram tugmalari bi
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(QUESTIONS[0][0]);
 });
 
+test('xonani ochgan odam: Excel bot chatiga boradi, muddat oynasida Telegram tugmasi yashirinadi', async ({ page }) => {
+  const id = newId(), t = tg(page), quiz = seed(id), room = seedRoom(quiz);
+  db((d) => d.prepare('UPDATE rooms SET created_by = ? WHERE id = ?').run(String(id), room));
+  await open(page, id, { start: `room_${room}` });
+  const part = page.getByRole('region', { name: 'Tahlil' });
+  await expect(part).toContainText("O'zingizdan boshqa kamida 2 kishi yechgach chiqadi");
+  await expect(t.main).toHaveText('Imtihonni boshlash');
+  await noSideScroll(page);
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/results.xlsx'));
+  await part.getByRole('button', { name: 'Excel qilib olish' }).click();
+  expect((await sent).status()).toBe(200);
+  await expect(page.getByText('Excel fayl bot bilan chatingizga yuborildi.')).toBeVisible();
+  await page.getByRole('button', { name: "Muddat qo'yish" }).click();
+  await expect(t.main).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hozir yopish' }).click();
+  await expect(page.getByText(/da yopilgan, reyting o'zgarmaydi/)).toBeVisible();
+  await expect(t.main).toHaveText('Testni yechish');
+});
+
 test('startapp: noto\'g\'ri havola bosh sahifani ochadi, /login hech qachon ko\'rinmaydi', async ({ page }) => {
   const id = newId();
   for (const start of ['room_', '../admin', 'quiz_']) {

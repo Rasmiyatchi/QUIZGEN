@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Layers, RotateCcw, Trophy } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { ReminderNote } from '../components/Reminder';
-import { RoomPlace, type Place } from '../components/RoomPlace';
+import { RoomPlace, type AttemptRoom } from '../components/RoomPlace';
 import { NewSeals } from '../components/Seals';
 import { Button } from '../components/ui/Button';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
@@ -36,7 +36,7 @@ interface ResultViewProps {
   onShare: () => void;
   links: { flashcards?: string; ranking?: string };
   /** Shu testning guruh xonasidagi o'rin */
-  room?: (Place & { id: string }) | null;
+  room?: AttemptRoom | null;
   /** Savollar ro'yxati */
   children: ReactNode;
 }

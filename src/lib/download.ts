@@ -1,4 +1,3 @@
-/** Eksport faylini serverdan (sessiya bilan) olib, brauzerda saqlaydi. Paywall (402) alohida qaytariladi. */
 export type ExportFormat = 'txt' | 'docx' | 'xlsx' | 'json';
 
 export interface DownloadResult {
@@ -7,14 +6,15 @@ export interface DownloadResult {
   message?: string;
 }
 
-export async function downloadExport(
-  authFetch: (url: string, init?: RequestInit) => Promise<Response>,
-  quizId: string,
-  format: ExportFormat,
-  fallbackName = 'test'
-): Promise<DownloadResult> {
+type AuthFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export const downloadExport = (authFetch: AuthFetch, quizId: string, format: ExportFormat, fallbackName = 'test') =>
+  downloadFile(authFetch, `/api/quizzes/${encodeURIComponent(quizId)}/export?format=${format}`, `${fallbackName}.${format}`);
+
+/** Faylni serverdan (sessiya bilan) olib, brauzerda saqlaydi. Paywall (402) alohida qaytariladi. */
+export async function downloadFile(authFetch: AuthFetch, link: string, fallbackName: string): Promise<DownloadResult> {
   try {
-    const res = await authFetch(`/api/quizzes/${encodeURIComponent(quizId)}/export?format=${format}`);
+    const res = await authFetch(link);
     if (res.status === 402) {
       const d = await res.json().catch(() => ({}));
       return { ok: false, paywall: true, message: d.error };
@@ -25,7 +25,7 @@ export async function downloadExport(
     }
     const cd = res.headers.get('content-disposition') || '';
     const star = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
-    const name = star ? decodeURIComponent(star) : `${fallbackName}.${format}`;
+    const name = star ? decodeURIComponent(star) : fallbackName;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

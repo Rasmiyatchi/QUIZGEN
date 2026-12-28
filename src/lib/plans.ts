@@ -29,6 +29,9 @@ export interface PlanLimits {
   exportFormats: string[];
 }
 
+/** Shundan katta xona amalda uchramaydi: "bor" deb yoziladi */
+export const ANY_ROOM = 10_000;
+
 export interface PlanData {
   plans: PlanInfo[];
   /** Tarif ID si bo'yicha, `free` ham shu yerda */

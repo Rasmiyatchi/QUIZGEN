@@ -15,7 +15,7 @@ import Notebook from '../components/Notebook';
 import PageLoading from '../components/PageLoading';
 import { QuestionHelp, useResultNotes } from '../components/QuestionHelp';
 import { ReminderNote } from '../components/Reminder';
-import { RoomPlace, type Place } from '../components/RoomPlace';
+import { RoomPlace, type AttemptRoom } from '../components/RoomPlace';
 import { NewSeals } from '../components/Seals';
 import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
@@ -78,7 +78,7 @@ export default function Result() {
   const api = useApi();
   const toast = useToast();
   const { user } = useAuth();
-  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz; /** Shu testning guruh xonasidagi o'rin */ room?: (Place & { id: string }) | null; /** Shu urinishda to'lgan kataklar */ filled: number; seals: SealId[] } | null>(null);
+  const [data, setData] = useState<{ attempt: Attempt; quiz: Quiz; /** Shu testning guruh xonasidagi o'rin */ room?: AttemptRoom | null; /** Shu urinishda to'lgan kataklar */ filled: number; seals: SealId[] } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState(false);

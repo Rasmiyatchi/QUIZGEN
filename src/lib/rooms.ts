@@ -247,10 +247,10 @@ export function hardestQuestion(room: Pick<RoomRecord, 'id' | 'quiz_id'> & { cou
 export function listRooms(userId: string, limit = 50) {
   const rows = getDatabase().prepare(`
     WITH mine AS (
-      SELECT o.id, o.quiz_id, o.count, o.created_at, o.closes_at, r.joined_at FROM rooms o LEFT JOIN room_results r ON r.room_id = o.id AND r.user_id = ?
+      SELECT o.id, o.quiz_id, o.count, o.created_at, o.created_by, o.closes_at, r.joined_at FROM rooms o LEFT JOIN room_results r ON r.room_id = o.id AND r.user_id = ?
       WHERE o.created_by = ? OR r.user_id IS NOT NULL
     ), ranked AS (${RANKED} AND r.room_id IN (SELECT id FROM mine))
-    SELECT m.id, q.title, MIN(q.total_questions, COALESCE(m.count, q.total_questions)) AS total_questions, (SELECT COUNT(*) FROM ranked k WHERE k.room_id = m.id) AS people, m.closes_at, me.place, me.percentage, me.score
+    SELECT m.id, q.title, MIN(q.total_questions, COALESCE(m.count, q.total_questions)) AS total_questions, (SELECT COUNT(*) FROM ranked k WHERE k.room_id = m.id) AS people, m.closes_at, m.created_by, me.place, me.percentage, me.score
     FROM mine m JOIN quizzes q ON q.id = m.quiz_id AND COALESCE(q.status, '') <> 'deleted'
     LEFT JOIN ranked me ON me.room_id = m.id AND me.user_id = ?
     ORDER BY COALESCE(m.joined_at, m.created_at) DESC, m.id LIMIT ?
@@ -258,6 +258,7 @@ export function listRooms(userId: string, limit = 50) {
   return rows.map((r) => ({
     id: r.id as string, title: r.title as string, total: Number(r.total_questions), people: Number(r.people),
     place: r.place === null ? null : Number(r.place), percentage: r.percentage === null ? null : Number(r.percentage), ...underOne(r.percentage, r.score),
+    ...(r.created_by === userId && { owner: true as const }),
     ...(isClosed(r) && { closed: true as const }),
   }));
 }

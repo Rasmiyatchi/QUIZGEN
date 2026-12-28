@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useApi } from '../lib/api';
-import { som, usePlanData, type PlanInfo, type PlanLimits } from '../lib/plans';
+import { ANY_ROOM, som, usePlanData, type PlanInfo, type PlanLimits } from '../lib/plans';
 import { loginPath } from '../lib/return-to';
 import { cn } from '../lib/utils';
 import { useMainButton, useReturn } from '../tma/hooks';
@@ -110,6 +110,7 @@ export default function Pricing() {
     ['Kartochkalar va muharrir', (_, l) => yes(l?.flashcards && l?.editor)],
     ['AI bilan test, kuniga', (_, l) => `${l?.aiPerDay ?? 0} ta`],
     ...(limits.free?.explainPerDay === undefined ? [] : [['Savolga AI izoh, kuniga', (_: unknown, l?: PlanLimits) => (l?.explainPerDay ? `${l.explainPerDay} ta` : "yo'q")] as [string, (c: (typeof cols)[number], l?: PlanLimits) => string]]),
+    ['Guruh xonasi tahlili', (_, l) => (!l?.roomAnalysis ? "yo'q" : l.roomAnalysis >= ANY_ROOM ? 'bor' : `${l.roomAnalysis} kishigacha`)],
     ['Eksport', (_, l) => (l?.exportFormats || []).map((f) => FORMATS[f] || f).join(', ') || "yo'q"],
     ["Saqlanadigan fayl va testlar, ko'pi bilan", (_, l) => `${l?.maxQuizzes ?? 0} ta`],
     ["Bitta testda savol, ko'pi bilan", (_, l) => `${l?.maxQuestions ?? 0} ta`],

@@ -5,6 +5,7 @@ import { cn } from '../lib/utils';
 import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
+import { RoomAnalysis, RoomDeadline } from '../components/RoomOwner';
 import { placeNote, type Place } from '../components/RoomPlace';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
@@ -12,6 +13,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Ticket } from '../components/ui/Ticket';
 import { examSize } from '../../shared/exam';
 import { percentText } from '../../shared/percent';
+import { momentText } from '../../shared/tashkent';
 
 /** GET /api/rooms/:id */
 interface Room {
@@ -27,6 +29,13 @@ interface Room {
   minutes: number;
   /** false: test yopilgan yoki o'chirilgan */
   open: boolean;
+  /** Xonani shu odam ochgan: muddat, tahlil va Excel unga */
+  owner: boolean;
+  /** Natijani ko'radigan (o'zidan boshqa) egasi bor */
+  watched: boolean;
+  /** Shu paytdan keyin tugagan imtihon reytingga kirmaydi */
+  closesAt: number | null;
+  closed: boolean;
   people: number;
   top: { place: number; name: string; percentage: number; underOne?: true; isMe: boolean }[];
   me: Place | null;
@@ -63,12 +72,16 @@ export default function Room() {
       const joined = (await api('POST', `/api/rooms/${room.id}/join`)).room as Room;
       if (!joined.me) return navigate(exam!);
       setRoom(joined);
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) {
+      toast.error(e.message);
+      if (e.code === 'ROOM_CLOSED') load();
+    }
     setBusy(false);
   };
   const again = () => navigate(exam!);
   const action = !room?.open ? null
     : room.me ? { text: 'Yana yechish', onClick: again }
+    : room.closed ? { text: 'Testni yechish', onClick: again }
     : { text: room.earlier === null ? 'Imtihonni boshlash' : "Natijamni qo'shish", onClick: enter };
   const native = useMainButton(action && { ...action, loading: busy });
 
@@ -100,14 +113,22 @@ export default function Room() {
             )}
             <p className="mt-4 text-ink-2">
               {!room.open ? 'Bu test yopilgan yoki o\'chirilgan. Reyting saqlanib turadi, lekin yangi natija qo\'shilmaydi.'
+                : room.closed ? `Xona ${momentText(room.closesAt!)} da yopilgan, reyting o'zgarmaydi.${me ? '' : " Testni yechsangiz bo'ladi, natijasi o'zingizga ko'rinadi."}`
                 : me ? 'Reytingga birinchi imtihoningiz kirgan. Yana yechsangiz, xatolaringiz kamayadi, reyting esa o\'zgarmaydi.'
                 : room.earlier !== null ? `Bu testni oldin yechgansiz, birinchi natijangiz ${percentText(room.earlier, room.earlierUnderOne)}%. Xonaga kirsangiz, reytingga shu yoziladi.`
                 : 'Reytingga birinchi imtihoningiz kiradi.'}
-              {room.open && !me && ' Ismingiz va natijangiz guruhda ko\'rinadi.'}
+              {room.open && !room.closed && !me && ' Ismingiz va natijangiz guruhda ko\'rinadi.'}
             </p>
+            {room.open && !room.closed && !me && room.watched && <p className="mt-2 text-ink-2">Natijangizni xona egasi ko'radi: ball, sarflangan vaqt, imtihonni tugatgan yoki tugatmaganingiz.</p>}
+            {room.closesAt && !room.closed && <p className="mt-2"><b>Muddat: {momentText(room.closesAt)} gacha.</b> <span className="text-ink-2">Shundan keyin tugagan imtihon reytingga kirmaydi.</span></p>}
             {room.outOf ? <p className="mt-1 text-ink-2">{examSize(room.outOf, room.total, room.minutes)}. Savollar soni hammada bir xil, o'zi esa har kimda har xil tushadi.</p>
               : room.open && room.minutes > 0 && !me && <p className="mt-1 text-ink-2">Imtihon vaqti {room.minutes} daqiqa.</p>}
-            {action && !native && <Button size="lg" variant={me ? 'outline' : 'primary'} loading={busy} onClick={action.onClick} className="mt-7">{action.text}</Button>}
+            {(room.owner || (action && !native)) && (
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                {action && !native && <Button size="lg" variant={me ? 'outline' : 'primary'} loading={busy} onClick={action.onClick}>{action.text}</Button>}
+                {room.owner && <RoomDeadline room={room} onChange={setRoom} />}
+              </div>
+            )}
           </Ticket>
 
           <div className="flex w-full min-w-0 flex-col gap-6 lg:w-auto lg:flex-[1_1_360px]">
@@ -136,6 +157,7 @@ export default function Room() {
             </section>
           </div>
         </div>
+        {room.owner && <RoomAnalysis room={room} />}
       </div>
     </div>
   );

@@ -59,7 +59,7 @@ function Setup({ quiz, url, onClose }: { quiz: RoomQuiz; url: (setup: RoomSetup)
       <label className="mt-4 flex items-center gap-2.5 font-semibold text-ink">Vaqt
         <input inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder={auto ? String(auto) : '—'} aria-label="Vaqt, daqiqa" className={cn(field, 'min-h-12 w-24 text-center font-mono font-bold')} />daqiqa
       </label>
-      <p className="mt-4">{all ? 'Hammaga testning hamma savoli tushadi.' : `Savollar tasodifiy olinadi: hammaga ${n} tadan, o'zi esa har kimda har xil.`}</p>
+      <p className="mt-4">{all ? 'Hammaga testning hamma savoli tushadi.' : `Savollar tasodifiy olinadi: hammaga ${n} tadan, o'zi esa har kimda har xil.`} Muddatni xona ochilgach, uning sahifasida qo'yasiz.</p>
     </Dialog>
   );
 }
