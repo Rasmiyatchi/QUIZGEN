@@ -499,3 +499,24 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'zgargan testlar** (talab ataylab o'zgargan). `m17-bot-look` va `m4-bot`: tugma nomi va u ochadigan sozlash oynasi, uzun savol endi tashlab yuborilmaydi, to'liq matni bilan keladi. `m24-rasm`: faqat test nomi. TZ yangi testni `m28` deb ataydi, bu raqam F7 da band bo'lgan, shuning uchun `m29-tg-quiz`.
 - **Yo'lakay tuzatildi** (quizga aloqasi yo'q, F3 dan beri bor). Egasi javobni tuzatganda "Tuzatildi" yozuvi server javobidan oldin chiqardi. Endi saqlanguncha "Saqlanmoqda…" turadi. `e2e/izoh` shu sabab ba'zan yiqilardi, test o'zgarmadi.
 - **Sinalmadi.** Haqiqiy Telegram: rasmli so'rovnomaning eski ilovalardagi ko'rinishi, uzun savolning telefondagi ko'rinishi, vaqtli quiz.
+
+## [DEC-042] Guruhda jonli quiz (v6/F8.3)
+- **Migratsiya 23.** TZ 22 deydi, bu raqam F8.2 bilan chiqib bo'lgan. TZ'dagi ikki jadval yoniga ikkitasi qo'shildi: `live_players` (ism odam bo'yicha bir marta, "Tayyorman" bosgani) va `live_sends` (guruhga oxirgi daqiqada ketgan xabarlar).
+- **O'yin xabarlarini faqat taymer yuboradi** (`src/bot/live-game.ts`). Tugma va javoblar bazaga yozadi, xolos. Shuning uchun bitta savol ikki joydan ikki marta ketmaydi va server istalgan paytda qayta yonishi mumkin.
+- **Daqiqada 18 ta xabar**, Telegram chegarasi 20. Ikkitasi guruh xonasining xabariga qoldirildi. Kutish xabarini tahrirlash ham sanaladi. Sanoq bazada: server qayta yonsa ham Telegram sanashda davom etadi. Uzun savolning matni va so'rovnomasi birga sig'masa, ikkalasi ham kutadi.
+- **Hamma javob berdi.** "Tayyorman" bosganlarning oxirgisi javob bergach 1,5 soniya kutiladi: u ham to'g'ri javobni ko'rib olsin. Vaqt tugagach yana 2 soniya kechikkan javob kutiladi.
+- **Boshlash** faqat kutish xabarini ochgan odamda. U o'zi ham "Tayyorman" bosadi: o'ynamaydigan o'qituvchi bo'lishi mumkin. Guruhning yashirin admini ochgan bo'lsa, istalgan admin boshlaydi. To'xtatish tugma yoki `/stop` bilan. Boshqa odamning `/stop` iga bot javob yozmaydi.
+- **Adminlar** `getChatAdministrators` dan. `getChatMember` bot admin bo'lmaganda kafolatlanmagan, bot esa admin huquqini so'ramaydi.
+- **Oraliq natija** har 10 savolda, yangisi chiqsa eskisi o'chadi.
+- **Teng ball.** To'g'ri javoblarga ketgan vaqti kam odam oldinda. Shoshib xato bosish foyda bermaydi.
+- **Server o'chib yonsa** o'yin o'sha savoldan davom etadi. 10 daqiqadan uzoq o'chiq tursa, shu paytgacha bo'lgan natija bilan tugaydi.
+- **Hisob ochilmaydi.** Guruhdagi gap, tugma va javob hisob ochmaydi. Ilgari guruhdagi har qanday tugma va botga yetib kelgan xabar ochardi, bu ham to'xtatildi: odam botga o'zi yozsa yoki buyruq bersa ochiladi. Hisobi yo'q odamning ismi va javobi 30 kundan keyin o'yin bilan birga o'chadi.
+- **`Xatolarimni yechish` yangi odamda.** Tugmani bosib o'zi kirsa, shu testdagi guruh javoblari uning tarixiga o'tadi, aks holda yechadigan xatosi bo'lmasdi. Tarif qoidasi o'zgarmadi.
+- **Tarixga yozish.** Hisobi bor odamga bitta urinish (`mode = study`, `scope = bot`), guruhga chiqqan hamma savol bilan. Javob bermagani javobsiz turadi va `Xatolarim` ga tushmaydi. Reyting, xona va imtihon natijalariga kirmaydi.
+- **Yopiq test.** Faqat egasi ocha oladi va savollar guruhga ko'rinishiga rozi bo'ladi. Natijada ilova tugmalari chiqmaydi: guruhdagilar testni baribir ocholmaydi.
+- **Yashirin admin guruh nomidan bergan javob** hisobga olinmaydi: Telegram kimligini aytmaydi.
+- **Yo'lakay topildi va tuzatildi** (F8.2 dan beri saytda bor edi). So'rovnoma javobida grammY `ctx.from` bermaydi. Shu sabab hamma odamning javobi bitta navbatda turardi: birovga savol sekin yuborilsa, qolganlar kutardi. Bloklangan odamning javobi ham olinardi. Endi har odamniki o'z navbatida, bloklanganniki olinmaydi.
+- **Orqaga qaytish.** Bitta bazada eski va yangi versiya olti marta almashtirildi: shaxsiy quiz ham, guruh o'yini ham davom etdi. Eski versiya guruh javoblarini e'tiborsiz qoldiradi va yiqilmaydi.
+- **Tezlik** (Windows, 20 ta o'yin, har birida 100 kishi): bitta javob 3,4 ms, uning 2,4 ms diskka yozish. Natijani tarixga yozish har odamga 16 ms, orasida boshqa so'rovlarga navbat beriladi. Ish yo'qda taymer 0,05 ms.
+- **O'zgargan testlar** (talab ataylab o'zgargan). `m17-bot-look` va `m29-tg-quiz`: test kartasi va natijada `Guruhda o'ynash` tugmasi paydo bo'ldi. DEC-041 da u F8.3 bilan kelishi yozilgan edi.
+- **Sinalmadi.** Haqiqiy guruh: so'rovnoma vaqtining telefonda ko'rinishi, 429 ning haqiqiy qiymati, Mini App tugmalari.
