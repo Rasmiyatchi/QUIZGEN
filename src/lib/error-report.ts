@@ -179,6 +179,14 @@ export function reportError(where: string, err: unknown): void {
   active?.add(id, where, err);
 }
 
+/** grammY xatolari. Kundalik rad javoblari (bot bloklangan, tugma eskirgan, tarmoq uzilgan) serverning xatosi emas: jurnalda qoladi, adminga yozilmaydi */
+const ROUTINE = /query is too old|not modified|message to (?:edit|delete|be replied|copy)|message can't be|chat not found|not enough rights|have no rights|PEER_ID_INVALID/i;
+export function reportTelegramError(where: string, err: any): void {
+  const routine = err?.name === 'HttpError' || (err?.name === 'GrammyError' && (err.error_code !== 400 || ROUTINE.test(err.description)));
+  if (routine) console.warn(`[${where}]`, err.message);
+  else reportError(where, err);
+}
+
 /** "GET /api/quizzes/:id": manzilning andozasi. Undagi haqiqiy ID va qidiruv matni yozilmaydi */
 export function routeOf(req: Request): string {
   const pattern = req.route?.path;

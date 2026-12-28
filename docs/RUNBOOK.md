@@ -95,6 +95,8 @@ sudo quizgen-release rollback NOM
 
 Baza orqaga qaytarilmaydi va bunga hojat yo'q: yangi versiya bazaga faqat ustun va jadval qo'shadi, eski kod ular bilan ishlayveradi. Serverda ishlab turgani, oldingisi va eng yangi uchta versiya saqlanadi.
 
+v6/F7 dan **oldingi** versiyaga qaytilsa, saytdagi hamma odam bir marta qayta kirishi kerak bo'ladi: eski versiya kirish kalitini brauzer xotirasidan qidiradi, yangisi esa uni u yerda saqlamaydi. Mini App'ga ta'siri yo'q.
+
 ## 4. Zaxira
 
 Har kecha 03:30 da (Toshkent) bazadan nusxa olinadi, siqiladi, tekshiriladi va kanalga yuboriladi. Serverda 14 kunlik nusxa turadi. Muammo bo'lsa, `ADMIN_TELEGRAM_IDS` dagi odamlarga bot yozadi.
@@ -169,6 +171,10 @@ Savollardagi rasmlar 3 GB ga yetgan. Sayt ishlayveradi, yangi fayllarning matni 
 
 Rasmlarni qo'lda o'chirmang: test o'chirilganda ortiqchasini serverning o'zi tozalaydi.
 
+### Fayl keshi
+
+Bir xil fayl ikkinchi marta yuklansa, qaytadan o'qilmasligi uchun natijasi bazada 200 MB gacha saqlanadi. Shu chegaraga yetsa, 60 kun ishlatilmagan yozuvlar o'zi o'chadi (yarim soatda bir tekshiriladi). Testlar va savollarga tegmaydi: o'chgan fayl keyingi safar qaytadan o'qiladi, xolos. Bo'shagan joy bazaning ichida qoladi, `quizgen.db` hajmi kichraymaydi.
+
 ## 6. Sayt ishlamayapti
 
 ```
@@ -185,6 +191,28 @@ sudo journalctl -u quizgen -n 50              # oxirgi loglar
 | Sertifikat muddati o'tgan | `sudo certbot renew`, sababi `/var/log/letsencrypt/` da |
 | Bot javob bermaydi | Logda `bot` so'zini qidiring. "webhook rejimi" qatori yo'q bo'lsa, server yonayotganda Telegram'ga ulanolmagan: `sudo systemctl restart quizgen`. Token almashgan bo'lsa, `.env` ga yangisini yozing |
 | Sayt o'zi qayta yonaveradi | `journalctl` da `oom` yoki `Failed with result` ni qidiring: xotira 600 MB dan oshgan |
+
+### Xato haqida xabar
+
+Serverda kutilmagan xato chiqsa, bot `ADMIN_TELEGRAM_IDS` dagi odamlarga yozadi. Bir xil xato bir soatda bir marta keladi, orada necha marta chiqqani xabarda. Xatoning matni xabarga qo'shilmaydi: unda odam yozgan gap yoki kalit bo'lishi mumkin. To'liq matn serverda, xabardagi belgi bilan topiladi (`a1b2c3` o'rniga o'sha belgi):
+
+```
+sudo journalctl -u quizgen --since "2 days ago" | grep -A 12 "Xato a1b2c3"
+```
+
+| Xabarda | Ma'nosi va nima qilish |
+|---|---|
+| "Server yiqildi va qayta yoqildi" | Server o'zi qayta yongan. Takrorlansa, `sudo quizgen-release rollback` |
+| "Server ishga tushmadi" | Yangi versiya yoki sozlama xato. Chiqarish paytida bo'lsa, eski versiya o'zi qaytadi |
+| "To'lovni yakunlash" | Odam to'lagan, tarif ochilmagan bo'lishi mumkin. Admin panel, "Buyurtmalar": odamni topib ko'ring |
+| `database is locked`, `disk I/O error`, `disk is full` | 5-bo'lim: diskda joy bormi |
+| Boshqa hammasi | Xabarni va yuqoridagi buyruq chiqarganini dasturchiga yuboring. Bitta odamda bir marta chiqqani shoshilinch emas |
+
+Bu xabarga kirmaydi: odamning o'z xatosi (buzuq fayl, eskirgan havola), botni bloklaganlar, AI xatolari (ular admin panelda, "Tariflar va AI" bo'limida). Sayt butunlay o'chib qolsa ham xabar kelmaydi: uni tashqi kuzatuvchi aytadi (masalan, UptimeRobot `/api/health` ga qarab tursin).
+
+### Haftalik hisobot
+
+Dushanba 09:00 da (Toshkent) bitta xabar: yangi odam, qaytganlar, yuklangan fayl, to'lov, AI xarajati va disk. Qavs ichida undan oldingi hafta. "Qaytganlar" shu haftadan oldin ro'yxatdan o'tib, shu haftada test yechgan, fayl yuklagan yoki xonaga kirganlar. Shu paytda server o'chiq bo'lsa, dushanba kuni yongan zahoti yuboriladi.
 
 ### AI ishlayaptimi
 

@@ -51,9 +51,11 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 | **F3** Izoh va xato javoblar | natijada "Javob xato", talaba izohi va "Foydali", shikoyat admin navbatida; egasi belgilangan savolni tekshirish sahifasida tuzatadi, uch kishidan keyin bot xabari; izoh o'rganishda va kartochkada ham chiqadi, imtihon paytida yopiq; AI izohi odatda o'chiq, bir savolga bir marta yoziladi (DEC-037) | `v6/f3-izoh` | ✅ 674/674 test, Playwright 48/48. Landing JS 107,9 KB. Haqiqiy Gemini kaliti va botning haqiqiy xabari sinalmadi |
 | **F5** Guruh sardori va o'qituvchi | xonani ochgan odamga tahlil (o'rtacha, eng qiyin 10 savol, tugatmaganlar), Excel, eng qiyin savollardan yangi test, xona muddati va guruhda "Yopilgan"; 5 kishigacha bepul, ko'pi Pro (DEC-038) | `v6/f5` | ✅ 696/696 test, Playwright 58/58 (7 tasi 60 soniyaga sig'may, bittadan qayta yurgizilganda o'tdi: kompyuterda xotira yetmagan). Landing JS 108,0 KB. Haqiqiy Telegram guruhida sinalmadi |
 | **F6** O'sish | do'st taklifi (`ref_<kod>`, 3 ta do'st uchun 7 kunlik Start, ko'pi bilan 4 marta), admin ro'yxati va bekor qilish; testga ixtiyoriy OTM va fan, `/library/<otm>/<fan>` bo'limlari va `sitemap.xml`; bir xil testlar kutubxonada bitta (DEC-039) | `v6/f6` | ✅ 727/727 test, Playwright 65/65. Landing JS 108,2 KB. Haqiqiy Telegram'da taklif havolasi bilan kirish sinalmadi |
+| **F7** Ishonchlilik | kutilmagan server xatosi adminga (bir xili soatiga bir marta, matnsiz), dushanba 09:00 da haftalik hisobot, 200 MB ga yetgan keshdan 60 kun ishlatilmagani o'chadi, token `localStorage` dan olindi; rasm va cheklar zaxirasi F2 da qilingan (DEC-040) | `v6/f7` | ✅ 753/753 test, Playwright 79/79 (bitta yangi test o'z xatosi sabab yiqildi, tuzatilib qayta o'tdi). Landing JS 108,3 KB. Production build xabarlarni soxta Telegram'ga yubordi, haqiqiysida sinalmadi |
 
 ## Ma'lum cheklovlar / keyingi qadamlar
-* Fayl keshi 200 MB ga yetsa yangi fayllar keshlanmaydi. Uzoq ishlatilmagan yozuvlarni o'chirish egasining ruxsatini kutmoqda.
+* Fayl keshi 200 MB ga yetsa, 60 kun ishlatilmagan yozuvlar o'chadi. Hammasi yangi bo'lsa, joy bo'shaguncha yangi fayllar keshlanmaydi (DEC-040).
+* Xato haqidagi xabar va haftalik hisobot faqat server ishlab turganda ketadi. Server butunlay o'chib qolganini tashqi kuzatuvchi (masalan, UptimeRobot) aytishi kerak: u ulanmagan.
 * Muharrirdagi eksport faylni brauzer yuklab olishi bilan beradi, Telegram ichidagi oynada bu ishlamasligi mumkin. `downloadFile` (8.0+) uchun faylning vaqtinchalik ochiq havolasi kerak bo'ladi (F6 matnida yo'q, qilinmadi).
 * Mini App'da kulrang yozuvlar Telegram mavzusining o'z rangida (dizayn tokenlari shunday). iOS yorug' mavzusida ularning kontrasti 3,3:1, saytdagi 4,5:1 dan past.
 * Bot oddiy savolni hech kimga uzatmaydi, faqat `/paysupport` xabari adminlarga boradi. "Aloqa" sahifasi esa savollar uchun ham botni ko'rsatadi. Egasi manzil berishi kerak.
@@ -74,5 +76,4 @@ TZ: M0 → M7, har bosqich alohida commit + test. Batafsil qarorlar: `docs/DECIS
 * Sayt faqat o'zbekcha (DEC-025). `src/lib/i18n.tsx` dagi ruscha matnlar ishlatilmaydi.
 * Bepul va Start tarifida bitta testga 300 tagacha savol sig'adi, TZ misolidagi 412 savolli fayl ikkita testga bo'linadi (DEC-032). Limitni egasi hal qiladi.
 * AI vazifalari jarayon xotirasida (bir nusxa); bir nechta server bo'lsa tashqi navbat (Redis) kerak.
-* Klient access token hali `localStorage` da (httpOnly cookie ham o'rnatiladi va ishlaydi); to'liq cookie-only rejimga o'tish — keyingi iteratsiya.
 * Telegram'ga "admin obuna berdi" xabari bot tokeni bo'lmagan test muhitida tekshirilmaydi (kod yo'li mavjud).

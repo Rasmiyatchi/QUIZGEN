@@ -84,17 +84,17 @@ test("server vaqtincha javob bermasa, kirgan odam chiqarib yuborilmaydi", async 
 });
 
 test("boshqa oynada boshqa hisobga kirilsa, eskirgan oyna o'sha hisobni ko'rsatadi", async ({ page }) => {
-  const first = person('Birinchi'), second = person('Ikkinchi');
+  const first = person('Gulnora'), second = person('Ikrom');
   await sessionCookies(page.context(), first);
   await page.goto('/');
   await page.evaluate((user) => localStorage.setItem('quizgen_user', user), marker(first));
   await page.goto('/profile');
-  await expect(page.getByRole('heading', { name: 'Birinchi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gulnora' })).toBeVisible();
   await sessionCookies(page.context(), second);
   // Token eskirgandagi 401: yangilanish endi ikkinchi hisobniki
   let refused = false;
   await page.route('**/api/**', (r) => { if (refused || r.request().url().includes('/auth/')) return r.fallback(); refused = true; return r.fulfill({ status: 401, json: { error: 'eskirgan' } }); });
   await page.getByRole('link', { name: 'Kutubxona' }).first().click();
   await page.getByRole('link', { name: 'Profil' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Ikkinchi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ikrom' })).toBeVisible();
 });

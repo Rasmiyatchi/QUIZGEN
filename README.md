@@ -167,12 +167,14 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m23-oyin` | katak daftar, imtihongacha reja, kunlik vazifalar, XP faqat yangi katak uchun, dam olish kuni, muhrlar, guruh maqsadi, eski urinishlarni ko'chirish |
 | `m26-xona` | xona muddati va "Yopilgan", tahlil faqat xonani ochgan odamga, tarif chegarasi, Excel, eng qiyin savollardan yangi test, kechikkan natija |
 | `m27-osish` | taklif havolasi, do'st qachon hisoblanishi, mukofot va bekor qilish, OTM va fan bo'limlari, fayl izi, takror testlar bitta ko'rinishi |
+| `m28-ishonch` | xato haqida xabar (bir soatda bir marta, matnsiz, yiqilishdan keyin ham), haftalik hisobot, 60 kunlik kesh, cookie bilan sessiya |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |
 | `e2e/xona` | xonani ochgan odam muddat qo'yadi, tahlilni ko'radi, Excel oladi, yangi test tuzadi; qatnashchi bularni ko'rmaydi (390, 768, 1440 px) |
 | `e2e/osish` | testga OTM va fan yoziladi, uchinchi test bilan bo'lim ochiladi, admin soxta do'stni chiqaradi, OTM qo'shadi (390, 768, 1440 px) |
-| `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, do'st taklifi, eslatma, eskirgan `initData`, mavzu, eski Telegram |
+| `e2e/sessiya` | token brauzer xotirasida yo'q, sessiya cookie bilan tiklanadi, chiqish, server vaqtincha javob bermasa, boshqa hisob (390, 768, 1440 px) |
+| `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, do'st taklifi, eslatma, eskirgan `initData`, Telegram Web iframe'i cookie'siz, saytga kirish, mavzu, eski Telegram |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |

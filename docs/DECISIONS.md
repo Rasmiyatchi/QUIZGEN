@@ -189,7 +189,7 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Fayl keshi** (`file_cache`, migratsiya 12). Kalit: SHA-256, `PARSER_VERSION` va AI uchun `AI_PROMPT_VERSION`. **O'qish qoidasi o'zgarsa, `shared/parser/hemis-parser.ts` dagi versiyani oshiring.** Keshda foydalanuvchi, fayl nomi va tuzatish yo'q. Javobda "keshdan" degan belgi ham yo'q: aks holda boshqa birov shu faylni yuklaganini bilib bo'lardi.
 - **Kesh va limit.** Keshdan kelgan AI savollari ham talabaning kunlik limitidan sanaladi (tarif o'zgarmadi), lekin budjet tugaganda ham beriladi. Bir bo'lagi xato bilan tushib qolgan natija keshlanmaydi.
 - **Mehmon** fayli keshga yozilmaydi: kirmasdan diskni to'ldirib bo'lmasin. Tayyor keshdan foydalanadi.
-- **Kesh hajmi.** Bitta natija 512 KB, jami 200 MB. To'lsa yangi fayl keshlanmaydi. Eskisini o'chirish yozilmadi: ma'lumot o'chirish uchun egasining ruxsati kerak.
+- **Kesh hajmi.** Bitta natija 512 KB, jami 200 MB. To'lsa yangi fayl keshlanmaydi. Eskisini o'chirish v6/F7 da, egasining ruxsati bilan qo'shildi (DEC-040).
 - **Kesh xatosi** (baza band, disk to'la) faylni o'qishga xalaqit bermaydi.
 - **Fayldan AI testi.** Savollar soni matn hajmiga qarab 5 dan 50 gacha (avval ko'rsatmada 60 gacha edi). Javob endi boshqa AI yo'llaridagi kabi tekshiriladi, takrorlar tashlanadi, variantlar aralashtiriladi.
 - **Testlar.** Mavjud testlar o'zgarmadi. `tests/helpers/private-db.ts`: `m12` jadvallarni tozalaydi, shuning uchun `DATA_DIR` berilmasa ham `./data` ga tegmaydi.
@@ -463,3 +463,18 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'lchov** (5000 ommaviy test, 60 000 urinish). Kutubxona ro'yxati 43–69 ms, sanash 34 ms, bo'lim 0,9 ms, bo'limlar ro'yxati 29 ms, `sitemap.xml` 58 ms. Oldin sanash 4 ms edi: takrorlarni topish shuncha vaqt oladi.
 - **Eski test o'zgarmadi.**
 - **Sinaldi.** `m27-osish` (31 ta), `e2e/osish` 390, 768 va 1440 px da, Mini App'da bitta. Haqiqiy Telegram'da havola bilan kirish sinalmadi.
+
+## [DEC-040] Ishonchlilik: xato xabari, haftalik hisobot, kesh, token (v6/F7)
+- **Rasm va cheklar zaxirasi** (1-band) F2 da qilingan (DEC-036): haftada bir marta faqat yangi fayllar, tiklash `RUNBOOK.md` 4-bo'limda va `m13-deploy` da. Bu bosqichda faqat tekshirildi.
+- **Xato xabarida matn yo'q.** Xatoning o'z matnida fayl nomi, savol, manzil yoki kalit bo'lishi mumkin va uni ishonchli tozalab bo'lmaydi. Shuning uchun matnga umuman qaralmaydi: turi, kodi, manzil andozasi (`GET /api/quizzes/:id`), koddagi joyi va soni yoziladi. To'liq matn server jurnalida, olti belgili raqam bilan topiladi.
+- **Guruh**: qayerda chiqqani, turi va koddagi joyi. Bir guruh soatiga bir marta, hammasi daqiqasiga ko'pi bilan bitta xabarda. Ro'yxat bazada emas, `DATA_DIR/xatolar.json` da: baza ochilmasa ham, server yiqilsa ham xabar ketadi. Migratsiya yo'q.
+- **Nima xato deb sanaladi.** 500 javoblari, fon ishlari, to'lovni yakunlash, botning kutilmagan xatosi, serverning yiqilishi va ishga tushmasligi. Sanalmaydi: 4xx, buzuq fayl, Telegram'ning kundalik rad javoblari, Gemini xatolari (admin panelda alohida ko'rinadi).
+- **500 javoblarining matni o'zgarmadi.** Faqat ular endi jurnalga ham yoziladi: oldin ko'pi izsiz yo'qolardi.
+- **Haftalik hisobot** o'tgan dushanbadan yakshanbagacha, Toshkent vaqti bilan, undan oldingi hafta bilan yonma-yon. "Qaytganlar" shu haftadan oldin ro'yxatdan o'tib, shu haftada biror ish qilganlar. Yuborilgani bazada belgilanadi, ikki marta ketmaydi.
+- **Kesh** (Q5, egasi ruxsat berdi): jami 200 MB ga yetganda 60 kun ishlatilmagan yozuvlar o'chadi. To'lmagan bo'lsa, eskisiga ham tegilmaydi. O'lchov: 85 MB (750 ta) yozuv 0,6 soniyada o'chdi, server bir urinishda ko'pi bilan 34 ms band bo'ldi. Keyin bo'lak ikki baravar kichraytirildi.
+- **Token.** Saytda access token endi faqat ochiq sahifaning o'zida turadi, sahifa ochilganda httpOnly cookie bilan yangisi olinadi. `localStorage` da "kirgan" degan belgi (ism va ID) qoladi. So'rovlar avvalgidek `Authorization` bilan ketadi: server yo'llari o'zgarmadi. `/api/auth/refresh` javobiga `user` qo'shildi, xolos.
+- **Nega so'rovlar ham cookie'ga o'tkazilmadi.** Telegram Web Mini App'ni begona sayt iframe'ida ochadi, SameSite cookie u yerga bormaydi. Token xotirada tursa, sayt ham, Mini App ham bitta yo'ldan yuradi.
+- **Mini App alohida tekshirildi**: ilova `web.telegram.org` sahifasidagi iframe'da ochildi, cookie bormadi, `localStorage` yopiq edi, test oxirigacha yechildi.
+- **Narxi.** Kirgan odam sahifani yangilaganda birinchi so'rovlar sessiya tiklanishini kutadi (bitta qisqa so'rov). Bu yangilanishda hech kim qayta kirmaydi: cookie'lar oldindan bor. Lekin shundan **oldingi** versiyaga qaytilsa, saytdagi hamma qayta kirishi kerak bo'ladi.
+- **O'zgargan testlar.** `e2e/admin`, `izoh`, `oqim`, `osish`, `rasm`, `xona`: sessiyani `localStorage` ga token yozib ochardi, talab esa aynan shuni olib tashlaydi. Endi `e2e/kirish.ts` haqiqiy kirishdagidek ikkita cookie qo'yadi. Tekshiruvlarining o'zi o'zgarmadi. Server testlaridan birortasi o'zgarmadi.
+- **Sinaldi.** `m28-ishonch` (26 ta), `e2e/sessiya` 390, 768 va 1440 px da, Mini App'da ikkita yangi. Xato xabari va hisobot haqiqiy Telegram'ga yuborilmadi.

@@ -16,11 +16,10 @@ import express, { Router } from 'express';
 import { GrammyError, HttpError } from 'grammy';
 import { startTestServer, type TestServer } from './helpers/server.ts';
 import { authorizeAuthToken, banUser, getDatabase, initDatabase } from '../src/lib/db.ts';
-import { createErrorReports, flushErrors, reportError, routeOf, serverError, sourceOf, startErrorReports } from '../src/lib/error-report.ts';
+import { createErrorReports, flushErrors, reportError, reportTelegramError, routeOf, serverError, sourceOf, startErrorReports } from '../src/lib/error-report.ts';
 import { CACHE_LIMITS, cacheStats, sweepCache } from '../src/lib/file-cache.ts';
 import { getSetting, setSetting } from '../src/lib/settings.ts';
 import { buildWeeklyReport, sendWeeklyReport, weekNumbers } from '../src/services/weekly-report.ts';
-import { reportBotError } from '../src/bot/index.ts';
 import { env } from '../src/lib/env.ts';
 import { dayStart } from '../shared/tashkent.ts';
 
@@ -248,10 +247,10 @@ describe('F7.2 — xato haqida xabar', () => {
     const s = start('bot');
     const refused = (error_code: number, description: string) => new GrammyError(`Call to 'sendMessage' failed! (${error_code}: ${description})`, { ok: false, error_code, description }, 'sendMessage', {});
     for (const e of [refused(403, 'Forbidden: bot was blocked by the user'), refused(429, 'Too Many Requests: retry after 5'), refused(400, 'Bad Request: message is not modified'),
-      refused(400, 'Bad Request: query is too old and response timeout expired'), new HttpError('tarmoq', new Error('uzildi'))]) reportBotError('Bot: xabarga javob', e);
+      refused(400, 'Bad Request: query is too old and response timeout expired'), new HttpError('tarmoq', new Error('uzildi'))]) reportTelegramError('Bot: xabarga javob', e);
     assert.equal(await flushErrors(), 0);
-    reportBotError('Bot: xabarga javob', refused(400, `Bad Request: can't parse entities ${SECRET}`));
-    reportBotError('Bot: xabarga javob', new TypeError(SECRET));
+    reportTelegramError('Bot: xabarga javob', refused(400, `Bad Request: can't parse entities ${SECRET}`));
+    reportTelegramError('Bot: xabarga javob', new TypeError(SECRET));
     assert.equal(await flushErrors(), 2);
     assert.match(s.sent[0], /GrammyError, 400, sendMessage/);
     assert.match(s.sent[0], /TypeError/);
