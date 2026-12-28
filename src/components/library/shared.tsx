@@ -34,14 +34,21 @@ export interface LibraryQuiz {
   time_limit_minutes?: number;
   /** Faqat saqlanganlarda */
   folder_id?: string | null;
+  /** Egasi belgilagan OTM (qisqa nomi) va fan */
+  otm_name?: string | null;
+  fan_name?: string | null;
 }
+
+/** Bitta OTMning bitta fani: /library/<otm>/<fan> */
+export interface LibrarySection { otm: { slug: string; name: string; short: string | null }; fan: { slug: string; name: string }; tests: number }
 
 export const quizUrl = (quiz: { id: string; slug?: string }) => `/q/${quiz.slug || quiz.id}`;
 /** Qidiruvda o', oʻ va o‘ bir xil */
 export const plain = (s: string) => s.toLowerCase().replace(/[ʻʼ‘’`]/g, "'");
 
-/** "Tibbiyot, 318 marta yechilgan" */
-export const about = (quiz: LibraryQuiz) => `${quiz.category || quiz.subject || 'Umumiy'}, ${quiz.attempts_count ? `${quiz.attempts_count} marta yechilgan` : 'hali yechilmagan'}`;
+export const solvedText = (quiz: LibraryQuiz) => (quiz.attempts_count ? `${quiz.attempts_count} marta yechilgan` : 'Hali yechilmagan');
+/** "Tibbiyot, 318 marta yechilgan" yoki "SamDU, Falsafa, 12 marta yechilgan" */
+export const about = (quiz: LibraryQuiz) => `${[quiz.otm_name, quiz.fan_name || quiz.category || quiz.subject || 'Umumiy'].filter(Boolean).join(', ')}, ${solvedText(quiz).replace('Hali', 'hali')}`;
 export const cardGrid = 'grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-4.5';
 
 export function ShareDialog({ quiz, onClose }: { quiz: LibraryQuiz; onClose: () => void }) {

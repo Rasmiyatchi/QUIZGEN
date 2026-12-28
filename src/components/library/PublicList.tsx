@@ -11,22 +11,26 @@ import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { IndexCard } from '../ui/IndexCard';
 import { Menu } from '../ui/Menu';
-import { about, cardGrid, quizUrl, ReportDialog, ShareDialog, useFork, type LibraryQuiz } from './shared';
+import SectionLinks from './SectionLinks';
+import { about, cardGrid, quizUrl, ReportDialog, ShareDialog, solvedText, useFork, type LibraryQuiz, type LibrarySection } from './shared';
 
 const ALL = 'Barchasi';
 const PER_PAGE = 12;
 
-interface Data { quizzes: LibraryQuiz[]; counts: Record<string, number>; total: number; page: number; pages: number }
+interface Data { quizzes: LibraryQuiz[]; counts: Record<string, number>; total: number; page: number; pages: number; section?: LibrarySection }
 interface PublicListProps {
   q: string;
   category: string;
   sort: string;
   page: number;
   onChange: (next: { category?: string; page?: number }) => void;
+  /** Faqat shu OTM va fan testlari: tortmalar va tavsiyalar chizilmaydi */
+  section?: { otm: string; fan: string };
+  onSection?: (section: LibrarySection) => void;
 }
 
 /** Hamma ko'radigan testlar: chapda fanlar tortmalari, o'ngda kartochkalar. */
-export default function PublicList({ q, category, sort, page, onChange }: PublicListProps) {
+export default function PublicList({ q, category, sort, page, onChange, section, onSection }: PublicListProps) {
   const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
@@ -48,17 +52,19 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
     const params = new URLSearchParams({ sort, page: String(page), limit: String(PER_PAGE) });
     if (q) params.set('q', q);
     if (category) params.set('category', category);
+    if (section) { params.set('otm', section.otm); params.set('fan', section.fan); }
     api('GET', `/api/library/public?${params}`)
-      .then((d) => { if (!on) return; Object.keys(d.counts).forEach((c) => seen.current.add(c)); setData(d); setError(null); })
+      .then((d) => { if (!on) return; Object.keys(d.counts).forEach((c) => seen.current.add(c)); setData(d); setError(null); if (d.section) onSection?.(d.section); })
       .catch((e) => { if (on) setError(e); })
       .finally(() => { if (on) setBusy(false); });
     return () => { on = false; };
-  }, [api, q, category, sort, page, attempt, user?.uid]);
+  }, [api, q, category, sort, page, attempt, user?.uid, section?.otm, section?.fan]);
 
   // Admin tavsiya qilgan testlar (server ko'p savollilarini ham qo'shib beradi, ular bu yerda kerak emas)
   useEffect(() => {
+    if (section) return;
     api('GET', '/api/library/featured?limit=50').then((d) => setFeatured((d.featured || []).filter((f: LibraryQuiz) => f.is_featured).slice(0, 2))).catch(() => {});
-  }, [api]);
+  }, [api, Boolean(section)]);
 
   const guest = () => { if (user) return false; navigate(loginPath(window.location.pathname + window.location.search)); return true; };
   const save = async (quiz: LibraryQuiz) => {
@@ -79,6 +85,7 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
     return [{ name: ALL, count: (Object.values(data.counts) as number[]).reduce((s, n) => s + n, 0) }, ...names.map((name) => ({ name, count: data.counts[name] || 0 }))];
   }, [data, category]);
 
+  if (error?.code === 'SECTION_NOT_FOUND') return <EmptyState title="Bu bo'limda hali yetarli test yo'q." action={<Button to="/library">Hamma testlar</Button>}>Testingizni kutubxonaga qo'shayotganda OTM va fanini yozsangiz, u shu bo'limga tushadi.</EmptyState>;
   if (error && !data) return <EmptyState title={error.offline ? 'Internet uzildi. Kutubxona yuklanmadi.' : error.message} action={<Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Qayta urinish</Button>} />;
   if (!data) return <PageLoading />;
 
@@ -87,7 +94,7 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
       key={quiz.id}
       title={<Link to={quizUrl(quiz)} className="-my-2.5 block py-2.5 hover:text-link">{quiz.title}</Link>}
       aside={`${quiz.total_questions || 0} savol`}
-      note={about(quiz)}
+      note={section ? solvedText(quiz) : about(quiz)}
       actions={<>
         <Button to={`/quiz/${quiz.id}`} size="sm" className="min-h-11.5 flex-auto rounded-xl">Yechish</Button>
         {quiz.isOwn
@@ -109,7 +116,9 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
 
   return (
     <div className="flex flex-wrap items-start gap-x-14 gap-y-9">
-      <div role="group" aria-label="Fanlar" className="flex w-full max-w-[420px] flex-col gap-2 rounded-[18px] bg-block p-3 lg:w-[290px]">
+      {!section && (
+      <div className="flex w-full flex-col gap-9 lg:w-[290px]">
+      <div role="group" aria-label="Yo'nalishlar" className="flex w-full max-w-[420px] flex-col gap-2 rounded-[18px] bg-block p-3">
         {drawers.map(({ name, count }) => {
           const on = name === active;
           return (
@@ -127,6 +136,9 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
           );
         })}
       </div>
+      <SectionLinks />
+      </div>
+      )}
 
       <section aria-label="Testlar" aria-busy={busy} className={cn('w-full min-w-0 transition-opacity lg:w-auto lg:flex-1', busy && 'opacity-60')}>
         {featured.length > 0 && !q && !category && page === 1 && (
@@ -135,7 +147,7 @@ export default function PublicList({ q, category, sort, page, onChange }: Public
             <div className={cardGrid}>{featured.map((f) => card(data.quizzes.find((x) => x.id === f.id) || f))}</div>
           </div>
         )}
-        <h2 aria-live="polite" className="mb-4.5 text-[22px] font-extrabold tracking-[-0.01em] break-words">{active === ALL ? 'Barcha fanlar' : active}: {data.total} ta test</h2>
+        <h2 aria-live="polite" className="mb-4.5 text-[22px] font-extrabold tracking-[-0.01em] break-words">{section ? '' : `${active === ALL ? 'Barcha testlar' : active}: `}{data.total} ta test</h2>
         {error && (
           <p role="alert" className="mb-4.5 flex flex-wrap items-center gap-x-4 font-semibold text-red">
             {error.offline ? "Internet uzildi. Ro'yxat yangilanmadi." : error.message}

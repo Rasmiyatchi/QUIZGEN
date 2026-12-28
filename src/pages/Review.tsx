@@ -231,7 +231,7 @@ export default function Review() {
           </div>
         )}
 
-        {left === 0 && ready > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setData((d) => d && { ...d, quiz: { ...d.quiz, visibility } })} /></div>}
+        {left === 0 && ready > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility, place) => setData((d) => d && { ...d, quiz: { ...d.quiz, visibility, place } })} /></div>}
       </div>
     </div>
   );

@@ -26,6 +26,7 @@ const Rooms = lazyPage(() => import('./pages/Rooms'));
 const Pricing = lazyPage(() => import('./pages/Pricing'));
 const Admin = lazyPage(() => import('./pages/Admin'));
 const Library = lazyPage(() => import('./pages/Library'));
+const LibrarySection = lazyPage(() => import('./pages/LibrarySection'));
 const PublicQuiz = lazyPage(() => import('./pages/PublicQuiz'));
 const CreateQuiz = lazyPage(() => import('./pages/CreateQuiz'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -91,6 +92,10 @@ function Pages() {
         <Route path="/rooms" element={<ProtectedRoute><Rooms /></ProtectedRoute>} />
         <Route path="/room/:roomId" element={<ProtectedRoute><Room /></ProtectedRoute>} />
         <Route path="/library" element={<Library />} />
+        <Route path="/library/:otm/:fan" element={<LibrarySection />} />
+        <Route path="/library/:otm" element={<Navigate to="/library" replace />} />
+        {/* Taklif havolasi (startapp=ref_…): kim taklif qilganini server kirish paytida yozib oladi */}
+        <Route path="/ref/:code" element={<Navigate to="/" replace />} />
         <Route path="/q/:slug" element={<PublicQuiz />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />

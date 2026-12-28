@@ -7,8 +7,10 @@ import ModerationPanel from '../components/admin/ModerationPanel';
 import OrderReview from '../components/admin/OrderReview';
 import OrdersPanel from '../components/admin/OrdersPanel';
 import PaymentsPanel from '../components/admin/PaymentsPanel';
+import PlacesPanel from '../components/admin/PlacesPanel';
 import PlansPanel from '../components/admin/PlansPanel';
 import PromosPanel from '../components/admin/PromosPanel';
+import ReferralsPanel from '../components/admin/ReferralsPanel';
 import RevenuePanel from '../components/admin/RevenuePanel';
 import SubscriptionsPanel from '../components/admin/SubscriptionsPanel';
 import UsagePanel from '../components/admin/UsagePanel';
@@ -31,7 +33,7 @@ interface Stats {
 
 const TABS = [
   ['dashboard', 'Umumiy'], ['orders', 'Buyurtmalar'], ['users', 'Foydalanuvchilar'], ['subscriptions', 'Obunalar'], ['payments', "To'lov"],
-  ['plans', 'Tariflar va AI'], ['promos', 'Promokodlar'], ['moderation', 'Shikoyatlar'], ['broadcast', 'Xabarnoma'], ['audit', 'Jurnal'],
+  ['plans', 'Tariflar va AI'], ['promos', 'Promokodlar'], ['referrals', 'Takliflar'], ['places', 'OTM va fanlar'], ['moderation', 'Shikoyatlar'], ['broadcast', 'Xabarnoma'], ['audit', 'Jurnal'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -143,6 +145,8 @@ export default function Admin() {
         {tab === 'payments' && <PaymentsPanel key={version} />}
         {tab === 'plans' && <PlansPanel key={version} authFetch={authFetch} notify={(kind, text) => toast[kind](text)} />}
         {tab === 'promos' && <PromosPanel version={version} />}
+        {tab === 'referrals' && <ReferralsPanel version={version} onUser={(id) => open({ user: id })} onChanged={refresh} />}
+        {tab === 'places' && <PlacesPanel version={version} />}
         {tab === 'moderation' && <ModerationPanel version={version} onChanged={refresh} onUser={(id) => open({ user: id })} />}
         {tab === 'broadcast' && <BroadcastPanel version={version} />}
         {tab === 'audit' && <AuditPanel version={version} onUser={(id) => open({ user: id })} onOrder={(order) => open({ order })} />}

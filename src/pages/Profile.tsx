@@ -8,6 +8,7 @@ import { som } from '../lib/plans';
 import { cn } from '../lib/utils';
 import { isTma } from '../tma/sdk';
 import { PLAN_NAMES } from '../components/Navbar';
+import InviteFriends from '../components/InviteFriends';
 import PageLoading from '../components/PageLoading';
 import { ReminderDialog, reminderText, useReminder } from '../components/Reminder';
 import { SealGrid } from '../components/Seals';
@@ -102,6 +103,7 @@ export default function Profile() {
             <p className="mt-3 text-[15px] text-ink-3">Kamida {STREAK_MIN} ta savol yechilgan kun ketma-ket kunlarga qo'shiladi. Haftada bitta o'tkazib yuborilgan kun dam olish kuni hisoblanadi.</p>
           </section>
         )}
+        <InviteFriends className="mt-10" />
         <SealGrid className="mt-10" />
         {reminder && (
           <section aria-labelledby="eslatma" className="mt-10 border-b border-line pb-4">

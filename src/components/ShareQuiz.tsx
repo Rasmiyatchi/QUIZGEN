@@ -1,13 +1,14 @@
 import { Link2 } from 'lucide-react';
 import { useToast } from './Toast';
 import AddToLibrary from './AddToLibrary';
+import type { QuizPlace } from './PlaceFields';
 import RoomInvite from './RoomInvite';
 import TelegramShare from './TelegramShare';
 import { Button } from './ui/Button';
 
 interface ShareQuizProps {
-  quiz: { id: string; slug?: string; title: string; visibility?: string };
-  onChange: (visibility: 'public') => void;
+  quiz: { id: string; slug?: string; title: string; visibility?: string; place?: QuizPlace | null };
+  onChange: (visibility: 'public', place: QuizPlace | null) => void;
 }
 
 /** Egasi uchun: test havolasi, Telegram'da ulashish, kutubxonaga qo'yish. */
@@ -33,7 +34,7 @@ export default function ShareQuiz({ quiz, onChange }: ShareQuizProps) {
               </div>
             </>}
       </div>
-      <div className="flex-[1_1_260px]"><AddToLibrary quizId={quiz.id} visibility={quiz.visibility || 'private'} onChange={onChange} /></div>
+      <div className="flex-[1_1_260px]"><AddToLibrary quizId={quiz.id} visibility={quiz.visibility || 'private'} place={quiz.place} onChange={onChange} /></div>
     </section>
   );
 }

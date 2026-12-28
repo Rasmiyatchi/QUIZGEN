@@ -1265,7 +1265,9 @@ async function startServer() {
     if (b.fan !== undefined) db.prepare('UPDATE quizzes SET subject_slug = ? WHERE id = ?').run(b.fan ? subjectSlug(b.fan) : null, quiz.id);
     if (b.visibility !== undefined) setQuizVisibility(quiz.id, b.visibility);
     addAuditLog(req.user!.uid, 'quiz_settings', 'quiz', quiz.id, b);
-    res.json({ success: true, quiz: getQuiz(quiz.id) });
+    const saved = getQuiz(quiz.id)!;
+    const place = placeOf(saved);
+    res.json({ success: true, quiz: saved, ...(place && { place }) });
   });
 
   // Javobi noaniq savollar: faqat test egasi ko'radi va belgilaydi. Muharrir (Pro) huquqi talab qilinmaydi.

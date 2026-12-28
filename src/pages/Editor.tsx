@@ -7,6 +7,7 @@ import { downloadExport, type ExportFormat } from '../lib/download';
 import BackLink from '../components/BackLink';
 import PageLoading from '../components/PageLoading';
 import Paywall from '../components/Paywall';
+import { placeBody, placeDraft } from '../components/PlaceFields';
 import { useToast } from '../components/Toast';
 import QuestionList from '../components/editor/QuestionList';
 import QuizFields, { EMPTY_META, type QuizMeta } from '../components/editor/QuizFields';
@@ -55,7 +56,7 @@ export default function Editor() {
         if (quiz.user_id !== user?.uid) throw new ApiError('', 403);
         saved.current = null; // yuklangan holat o'zgarish emas
         list.load(quiz.questions || []);
-        setMeta({ title: quiz.title, category: quiz.category || quiz.subject || 'Umumiy', time: quiz.time_limit_minutes || 0, visibility: quiz.visibility || 'private' });
+        setMeta({ title: quiz.title, category: quiz.category || quiz.subject || 'Umumiy', time: quiz.time_limit_minutes || 0, visibility: quiz.visibility || 'private', place: placeDraft(quiz.place) });
         setOpenCount(quiz.review_count || 0);
       }
       setAccess({ editor: can.editor, formats: can.export_formats });
@@ -72,8 +73,8 @@ export default function Editor() {
       if (!now.meta.title.trim() || !now.questions.length || now.questions.some(problemOf)) return false;
       setStatus('saving');
       try {
-        const { title, category, visibility, time } = now.meta;
-        if (category !== old.meta.category || visibility !== old.meta.visibility) await api('PATCH', `/api/quizzes/${quizId}/settings`, { category, visibility });
+        const { title, category, visibility, time, place } = now.meta;
+        if (category !== old.meta.category || visibility !== old.meta.visibility || place !== old.meta.place) await api('PATCH', `/api/quizzes/${quizId}/settings`, { category, visibility, ...placeBody(place) });
         const edited = now.questions !== old.questions;
         const { quiz } = await api('PUT', `/api/quizzes/${quizId}`, {
           title: title.trim(), timeLimitMinutes: time,

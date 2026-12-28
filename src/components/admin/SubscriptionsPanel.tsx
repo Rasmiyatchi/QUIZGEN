@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { Filters, fullName, ListState, Person, PLAN_NAMES, SearchBox, Status, SUB_STATUS, useList } from './shared';
 
 export interface Subscription { id: string; user_id: string; first_name?: string | null; last_name?: string | null; username?: string | null; plan_id: string; status: string; source: string; starts_at: number; expires_at: number; note?: string | null }
-export const SOURCES: Record<string, string> = { payment: "to'lov", admin_grant: 'admin bergan', promo: 'promokod', trial: 'sinov' };
+export const SOURCES: Record<string, string> = { payment: "to'lov", admin_grant: 'admin bergan', promo: 'promokod', trial: 'sinov', referral: "do'st taklifi" };
 export const dateOf = (ms: number) => dayText(new Date(ms).toISOString());
 
 type StatusFilter = 'active' | 'scheduled' | 'expired' | 'cancelled' | 'all';

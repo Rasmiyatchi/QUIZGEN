@@ -17,8 +17,9 @@ const QUESTIONS: [string, string[], number][] = [
 const UNCLEAR = 1;
 const FILE = QUESTIONS.map(([q, options, right], i) => [q, ...options.map((o, k) => (k === right && i !== UNCLEAR ? '#' : '') + o)].join('\n====\n')).join('\n++++\n');
 
-function signed(id: number, ageSeconds = 0): string {
-  const data: Record<string, string> = { auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds), query_id: randomUUID(), user: JSON.stringify({ id, first_name: 'Aziza' }) };
+/** start: havoladagi startapp, Telegram uni ham imzolaydi */
+function signed(id: number, ageSeconds = 0, start?: string): string {
+  const data: Record<string, string> = { auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds), query_id: randomUUID(), user: JSON.stringify({ id, first_name: 'Aziza' }), ...(start && { start_param: start }) };
   const check = Object.keys(data).sort().map((k) => `${k}=${data[k]}`).join('\n');
   const key = crypto.createHmac('sha256', 'WebAppData').update(process.env.E2E_BOT_TOKEN!).digest();
   return new URLSearchParams({ ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') }).toString();
@@ -54,7 +55,7 @@ function seedBig(id: number, n = 40): string {
 
 /** Mini App'ni ochadi: bot tugmasi yoki havola bosilgandagidek */
 async function open(page: Page, id: number, o: { start?: string; theme?: string; version?: string; age?: number; path?: string } = {}) {
-  const q = new URLSearchParams({ tma: 'mock', tmaAuth: signed(id, o.age), ...(o.start && { tmaStart: o.start }), ...(o.theme && { tmaTheme: o.theme }), ...(o.version && { tmaVersion: o.version }) });
+  const q = new URLSearchParams({ tma: 'mock', tmaAuth: signed(id, o.age, o.start), ...(o.start && { tmaStart: o.start }), ...(o.theme && { tmaTheme: o.theme }), ...(o.version && { tmaVersion: o.version }) });
   await page.goto(`${o.path ?? '/'}?${q}`);
 }
 const tg = (page: Page) => ({
@@ -514,6 +515,26 @@ test('startapp: noto\'g\'ri havola bosh sahifani ochadi, /login hech qachon ko\'
   await page.goto('/login?next=/library');
   await expect(page).toHaveURL('/');
   await expect(page.getByText('Birinchi testingizni yuklang')).toBeVisible();
+});
+
+test("do'st taklifi: havola bilan kirgan yangi odam hisobga yoziladi, taklif Telegram'da yuboriladi", async ({ page }) => {
+  const mine = newId(), friend = newId(), code = `do${randomUUID().slice(0, 8)}`, t = tg(page);
+  seed(mine);
+  db((d) => d.prepare('UPDATE users SET ref_code = ? WHERE id = ?').run(code, String(mine)));
+  await open(page, friend, { start: `ref_${code}` });
+  await expect(page.getByText('Birinchi testingizni yuklang')).toBeVisible();
+  expect(db((d) => d.prepare('SELECT referrer_id AS r, qualified_at AS q FROM referrals WHERE friend_id = ?').get(String(friend)))).toEqual({ r: String(mine), q: null });
+
+  await page.context().clearCookies();
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await open(page, mine, { path: '/profile' });
+  const invite = page.getByRole('region', { name: "Do'st taklif qilish" });
+  await expect(invite).toContainText(code);
+  await expect(invite).toContainText("3 ta do'stdan 0 tasi test yechdi");
+  await expect(invite).toContainText('Kirgan, hali test yechmagan: 1');
+  await invite.getByRole('button', { name: 'Telegramda yuborish' }).click();
+  await expect.poll(async () => (await t.calls()).filter((c) => c.startsWith('openTelegramLink https://t.me/share/url') && c.includes(code)).length).toBe(1);
+  await noSideScroll(page);
 });
 
 test('initData 24 soatdan eski: "Yopib, qayta oching"', async ({ page }) => {

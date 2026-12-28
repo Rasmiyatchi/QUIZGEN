@@ -13,6 +13,7 @@ import FormatGuide from '../components/FormatGuide';
 import QuestionList from '../components/editor/QuestionList';
 import QuizFields, { EMPTY_META, type QuizMeta } from '../components/editor/QuizFields';
 import SaveBar from '../components/editor/SaveBar';
+import { placeBody } from '../components/PlaceFields';
 import { cleaned, goToQuestion, isOpen, useQuestions } from '../components/editor/questions';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
@@ -101,7 +102,7 @@ export default function CreateQuiz() {
     if (!list.questions.length) return toast.info('Kamida bitta savol kerak.');
     if (list.problem) { setStrict(true); return goToQuestion(list.problem.key); }
     return attempt(async () => {
-      const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source, temporary: true });
+      const d = await api('POST', '/api/quizzes', { title: meta.title.trim() || undefined, category: meta.category, timeLimitMinutes: meta.time, visibility: meta.visibility, questions: list.questions.map(cleaned), sourceType: draft?.source, temporary: true, ...placeBody(meta.place) });
       haptic.notify('success');
       const split = splitOf(d);
       if (d.notice && !split) toast.info(d.notice);
@@ -138,7 +139,7 @@ export default function CreateQuiz() {
           {unread.answer > 0 && <p className="mt-2.5 text-lg text-ink-2">{unread.answer} tasida to'g'ri javob aniq emas. Hozir belgilasangiz ham, saqlab keyin tuzatsangiz ham bo'ladi.</p>}
           {draft?.notes.map((n) => <p key={n} className="mt-1.5 text-ink-2">{n}</p>)}
           <div className="mt-7 grid items-start gap-x-10 gap-y-8 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
-            <aside aria-label="Test haqida" className="rounded-card border border-line bg-paper p-5 lg:sticky lg:top-24"><QuizFields value={meta} onChange={(next) => setMeta((m) => ({ ...m, ...next }))} /></aside>
+            <aside aria-label="Test haqida" className="rounded-card border border-line bg-paper p-5 lg:sticky lg:top-24"><QuizFields isNew value={meta} onChange={(next) => setMeta((m) => ({ ...m, ...next }))} /></aside>
             <QuestionList questions={list.questions} strict={strict} onEdit={list.edit} onRemove={list.remove} onAdd={list.add} />
           </div>
         </div>

@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { ShareDialog } from '../components/library/shared';
 import BackLink from '../components/BackLink';
 import Notebook from '../components/Notebook';
+import { placeText, type QuizPlace } from '../components/PlaceFields';
 import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
 import { Button } from '../components/ui/Button';
@@ -25,6 +26,8 @@ interface Quiz {
   time_limit_minutes?: number;
   author_name?: string;
   created_at?: string;
+  /** Egasi belgilagan bo'lsa: OTM va fan */
+  place?: QuizPlace | null;
   /** Faqat egasi va administratorga keladi */
   user_id?: string;
 }
@@ -67,7 +70,7 @@ export default function PublicQuiz() {
 
   const count = quiz.total_questions || 0;
   const isOwn = Boolean(user) && quiz.user_id === user?.uid;
-  const facts = [quiz.category || quiz.subject, quiz.author_name && `yuklagan: ${quiz.author_name}`, dayText(quiz.created_at)].filter(Boolean).join(', ');
+  const facts = [placeText(quiz.place) || quiz.category || quiz.subject, quiz.author_name && `yuklagan: ${quiz.author_name}`, dayText(quiz.created_at)].filter(Boolean).join(', ');
   return (
     <div className="min-h-page bg-page bg-grid-paper">
       <div className="mx-auto max-w-[1120px] px-[clamp(16px,3vw,40px)] pt-5 pb-14 md:pt-8">
@@ -84,7 +87,10 @@ export default function PublicQuiz() {
               </div>
             ) : <p className="mt-6 font-semibold">Bu testda hali tayyor savol yo'q.</p>}
             {!user && count > 0 && <p className="mt-4 text-ink-3">Yechish uchun Telegram orqali kirasiz, parol kerak emas.</p>}
-            {!isOwn && quiz.visibility !== 'private' && <button type="button" onClick={() => setShare(true)} className="mt-4 min-h-11 font-bold text-link hover:underline">Guruhdoshga yuborish</button>}
+            <div className="mt-4 flex flex-wrap gap-x-7">
+              {!isOwn && quiz.visibility !== 'private' && <button type="button" onClick={() => setShare(true)} className="min-h-11 font-bold text-link hover:underline">Guruhdoshga yuborish</button>}
+              {quiz.place?.path && <Link to={quiz.place.path} className="flex min-h-11 items-center font-bold text-link hover:underline">Shu fandan boshqa testlar</Link>}
+            </div>
           </Ticket>
 
           <section aria-labelledby="reyting" className="w-full min-w-0 rounded-[22px] border border-line bg-paper px-5 pt-6 pb-3 sm:px-7 lg:w-auto lg:flex-[1_1_360px]">
@@ -104,7 +110,7 @@ export default function PublicQuiz() {
           </section>
         </div>
         {user && count > 0 && <Notebook ids={[quiz.id]} hideEmpty className="mt-9 rounded-[22px] border border-line bg-paper p-5 sm:p-7" />}
-        {isOwn && count > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility) => setQuiz((q) => q && { ...q, visibility })} /></div>}
+        {isOwn && count > 0 && <div className="mt-9"><ShareQuiz quiz={quiz} onChange={(visibility, place) => setQuiz((q) => q && { ...q, visibility, place })} /></div>}
       </div>
       {share && <ShareDialog quiz={quiz} onClose={() => setShare(false)} />}
     </div>
