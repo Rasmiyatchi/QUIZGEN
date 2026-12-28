@@ -154,8 +154,10 @@ describe('F3 — tungi zaxira', () => {
       execFileSync('tar', ['-xf', c.name!], { cwd: dir });
       fs.rmSync(path.join(dir, c.name!));
     }
-    return Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile())
+    const files = Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile())
       .map((f) => [f.replaceAll('\\', '/'), fs.readFileSync(path.join(dir, f))]));
+    fs.rmSync(dir, { recursive: true, force: true });
+    return files;
   };
   const nextWeek = () => { const t = new Date(Date.now() - 7 * DAY); fs.utimesSync(path.join(dataDir, 'backups', 'yuborilgan-fayllar.vaqti'), t, t); calls = []; };
 

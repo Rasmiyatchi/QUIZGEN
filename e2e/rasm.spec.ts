@@ -76,7 +76,7 @@ test('rasmli Word fayl: yuklash, tekshirish, yechish, natija, muharrir', async (
   await card(1).getByRole('button', { name: 'ikki' }).click();
   await page.keyboard.press('ArrowRight');
   await card(2).getByRole('button', { name: 'A variant rasmini kattalashtirish' }).click();
-  await page.getByRole('button', { name: 'Yopish' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yopish' }).click();
   await expect(card(2).getByRole('button', { pressed: true })).toHaveCount(0);
   await card(2).getByRole('img', { name: 'A variant rasmi' }).click();
   await expect(card(2).getByRole('button', { pressed: true })).toHaveCount(1);
