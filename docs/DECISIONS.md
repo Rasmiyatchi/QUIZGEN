@@ -445,3 +445,21 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **O'lchov** (500 savolli test). 30 kishi 21 ms, 300 kishi 127 ms, 1000 kishi 470 ms, shundan bir urinishda ko'pi bilan 19 ms band qiladi. 20 000 xonadan yopiladiganini topish 3 ms.
 - **Eski test o'zgarmadi.**
 - **Sinaldi.** `m26-xona` (22 ta), `e2e/xona` 390, 768 va 1440 px da, Mini App'da bitta. Haqiqiy guruhdagi "Yopilgan" tahriri va botdan kelgan Excel haqiqiy Telegram'da sinalmadi.
+
+## [DEC-039] Do'st taklifi, OTM va fan bo'limlari, takror testlar (v6/F6)
+- **Taklif shartlari** `plan-defaults.ts` dagi `REFERRAL` da: 3 ta do'st, 7 kunlik Start, ko'pi bilan 4 marta (Q4). Sayt, bot va admin panel sonni shu yerdan oladi.
+- **Qachon do'st hisoblanadi.** Hisob shu havola bilan birinchi marta ochilgan (oldin kirgan odam sanalmaydi), odam birinchi to'liq urinishini tugatgan va unda kamida 10 ta javob bor (kichikroq testda hammasi). O'zini o'zi taklif qilib bo'lmaydi, bir do'st bir marta sanaladi. Kod Telegram imzolagan `start_param` dan olinadi, so'rov tanasidan emas.
+- **Mukofot do'stlar soniga moslanadi**, har safar qayta hisoblanadi: ikki marta berilmaydi. `activateSubscription()` orqali beriladi, `source = 'referral'`. Pullik tarifi bor odamda navbatga turadi.
+- **Bekor qilish.** Admin bitta do'stni yoki hammasini hisobdan chiqaradi. Mukofotga yetmay qolsa, uning **ishlatilmagan** kunlari qaytib olinadi. Mukofot va to'langan kunlar bitta obunada ketma-ket turadi, shuning uchun mukofot kunlarining obunadagi oxiri ham saqlanadi (`until_ms`): undan keyin sotib olingan kunlarga tegilmaydi. Qaytarsa, olingan kunlar qaytadi. Hammasi jurnalga yoziladi.
+- **Do'stning ismi taklif qilganga ko'rsatilmaydi**, faqat soni. Admin ism va birinchi test natijasini ko'radi: soxta hisob bir necha soniyada topshirilgan testdan bilinadi. Maxfiylik sahifasi yangilandi.
+- **Soxta hisobdan himoya chegarasi.** Bir odam bir nechta Telegram hisobi ochsa, dastur buni o'zi bilolmaydi. Shuning uchun chegara 4 marta va admin ro'yxati bor.
+- **Havola** botning asosiy Mini App'i yoqilgan bo'lsa ilovani, bo'lmasa bot chatini ochadi (`?start=ref_…`). Ikkalasi ham hisoblanadi. Bot ulanmagan bo'lsa bo'lim ko'rinmaydi.
+- **OTMlar ro'yxati** bazada: 148 ta, admin qo'shadi, nomini o'zgartiradi, yashiradi. Ro'yxatda yo'q OTM testga yozilmaydi, erkin matn bir OTMni o'n xil qilib yuborardi. Fan esa erkin yoziladi (142 tasi taklif qilinadi): odamlar yozgan fan taklifga uch xil odam yozgandan keyin chiqadi.
+- **Bo'lim** `/library/<otm>/<fan>` kamida 3 ta **turli** ommaviy test bilan ochiladi. Kam bo'lsa API 404 qaytaradi, sahifa `noindex` va `sitemap.xml` ga kirmaydi. Shart bajarilsa o'z sarlavhasi, kanonik manzili va kutubxonada havolasi bor.
+- **TZ'dan farq: fayl izi.** Yuklangan faylning o'zi yoki uning xeshi hech qachon saqlanmagan, eski testlar uchun uni qayta hisoblab bo'lmaydi. Shuning uchun iz savollar mazmunidan olinadi: savol, variantlar va to'g'ri javob, tartibi hisobga olinmaydi. Shu tufayli eski testlar ham birlashdi va bir fayl `.docx` va `.txt` holida yuklansa ham bitta ko'rinadi. Qo'lda yozilgan testda iz yo'q. Savollarining yarmi yoki ko'pi faqat rasm bo'lsa, iz qo'yilmaydi: matni bir xil, rasmi boshqa testlar birlashib ketmasin.
+- **Bir xil testlar** ro'yxat, son, bo'lim va `sitemap.xml` da bitta: eng ko'p yechilgani, teng bo'lsa eng oldingisi. Qolganlari o'chmaydi, havolasi va egasidagi ro'yxatda turaveradi. Nusxa (fork) asli bilan bitta sanaladi, savollarining yarmidan ko'pi o'zgartirilsa alohida bo'ladi.
+- **"Fan" maydonining nomi "Yo'nalish" bo'ldi**: endi "Fan nomi" alohida maydon, ikkalasi yonma-yon chalkashtirardi. Qiymatlari o'zgarmadi.
+- **Migratsiya 021** faqat ustun, jadval va indeks qo'shadi. Eski, yangi, eski, yangi versiya bitta bazada navbat bilan yuritildi. Eski versiya paytida yaratilgan testda iz bo'lmaydi: u takror bo'lsa ham alohida ko'rinadi.
+- **O'lchov** (5000 ommaviy test, 60 000 urinish). Kutubxona ro'yxati 43–69 ms, sanash 34 ms, bo'lim 0,9 ms, bo'limlar ro'yxati 29 ms, `sitemap.xml` 58 ms. Oldin sanash 4 ms edi: takrorlarni topish shuncha vaqt oladi.
+- **Eski test o'zgarmadi.**
+- **Sinaldi.** `m27-osish` (31 ta), `e2e/osish` 390, 768 va 1440 px da, Mini App'da bitta. Haqiqiy Telegram'da havola bilan kirish sinalmadi.

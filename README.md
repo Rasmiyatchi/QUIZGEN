@@ -60,6 +60,8 @@ Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create`
 * Yechish serverda: urinish, javoblarni oraliq saqlash (boshqa qurilmada davom ettirish), ball serverda, **yechish paytida to'g'ri javob klientga yuborilmaydi**, taymer tugaganda javoblar yo'qolmaydi. Rejimlar: o'rganish, imtihon, xatolar.
 * **Izoh va xato javob** (`src/lib/notes.ts`): natijada "Javob xato" belgisi va talaba izohi, javobni faqat test egasi tuzatadi. Imtihon tugamaguncha izoh berilmaydi. AI izohi odatda o'chiq, bir xil savolga bir marta yoziladi.
 * **Katak daftar** (`question_progress`, `src/lib/progress.ts`): har savol bitta katak, ikki xil kunda ketma-ket to'g'ri topilsa to'ladi. Imtihoniga test bog'langan odamda kabinetda kunlik reja va vazifalar chiqadi. Hisobning hammasi bazada, AI ishlatilmaydi.
+* **OTM va fan bo'limlari** (`src/lib/places.ts`): testga ixtiyoriy OTM va fan yoziladi, kamida 3 ta turli ommaviy test yig'ilsa `/library/<otm>/<fan>` ochiladi. Bir xil faylning testlari ro'yxatda bitta (`src/lib/file-mark.ts`).
+* **Do'st taklifi** (`src/lib/referrals.ts`): `ref_<kod>` havolasi, mukofot shartlari `plan-defaults.ts` da, admin panelda ro'yxat va bekor qilish.
 
 ### 7. 🌐 Web / Mini App (M7)
 Landing, `/create` ustasi, profil, 404, ErrorBoundary, toast (alert yo'q), **uz/ru**. Mini App: BackButton, MainButton, haptic, themeParams, yopishni tasdiqlash. **Flashcards — oraliq takrorlash**, **Editor — avtosaqlash**, **eksport txt/docx/xlsx**.
@@ -164,11 +166,13 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m18-groups` | guruh xonasi va reyting, 30 soniyalik yangilanish, taqvim, kunlik eslatma, Stars, `/paysupport`, 3 ta shikoyat, voronka |
 | `m23-oyin` | katak daftar, imtihongacha reja, kunlik vazifalar, XP faqat yangi katak uchun, dam olish kuni, muhrlar, guruh maqsadi, eski urinishlarni ko'chirish |
 | `m26-xona` | xona muddati va "Yopilgan", tahlil faqat xonani ochgan odamga, tarif chegarasi, Excel, eng qiyin savollardan yangi test, kechikkan natija |
+| `m27-osish` | taklif havolasi, do'st qachon hisoblanishi, mukofot va bekor qilish, OTM va fan bo'limlari, fayl izi, takror testlar bitta ko'rinishi |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |
 | `e2e/xona` | xonani ochgan odam muddat qo'yadi, tahlilni ko'radi, Excel oladi, yangi test tuzadi; qatnashchi bularni ko'rmaydi (390, 768, 1440 px) |
-| `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, eslatma, eskirgan `initData`, mavzu, eski Telegram |
+| `e2e/osish` | testga OTM va fan yoziladi, uchinchi test bilan bo'lim ochiladi, admin soxta do'stni chiqaradi, OTM qo'shadi (390, 768, 1440 px) |
+| `e2e/mini-app` | Mini App: fayldan natijagacha Telegram tugmalari bilan, kartochka, tarif, Click va Stars, guruh xonasi, do'st taklifi, eslatma, eskirgan `initData`, mavzu, eski Telegram |
 
 ### Qabul mezonlari → qaysi test
 | Mezon | Test |
