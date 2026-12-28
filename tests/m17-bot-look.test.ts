@@ -21,6 +21,7 @@ import { plansScreen, accountScreen } from '../src/bot/cards.ts';
 import { getSession } from '../src/lib/bot-state.ts';
 import { getEffectiveEntitlements } from '../src/lib/entitlements.ts';
 import { FileParseError } from '../src/lib/file-parse.ts';
+import { tooBigFile } from '../shared/media.ts';
 import { env } from '../src/lib/env.ts';
 import { autoMinutes, QuizCreationService } from '../src/services/quiz-creation.service.ts';
 
@@ -266,7 +267,7 @@ describe('Fayl', () => {
     assert.match(last().text, /Bu fayldan savol topa olmadik\. Savollar \+\+\+\+ yoki 1\., 2\. bilan ajratilganini tekshiring\./);
     assert.equal(seen().length, 1);
     await sendFile(bot, 'katta.docx', { size: (env.MAX_UPLOAD_MB + 1) * 1024 * 1024 });
-    assert.equal(last().text, `Fayl ${env.MAX_UPLOAD_MB} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.`);
+    assert.equal(last().text, tooBigFile(env.MAX_UPLOAD_MB));
     await sendFile(bot, 'rasm.png');
     assert.match(last().text, /\.docx/);
     await sendFile(bot, 'eski.doc');

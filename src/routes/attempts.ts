@@ -23,7 +23,7 @@ import { MAX_QUESTIONS_CEILING } from '../lib/plan-defaults.ts';
 import { openMistakes, resolveMistakes, listOpenMistakes, MISTAKES_PER_SESSION, type MistakeKey } from '../lib/mistakes.ts';
 import { inRange, pickQuestions, seenCounts } from '../lib/exam-setup.ts';
 import { awardSeals, filledIn, pickToday, recordAttempt, sealsOf } from '../lib/progress.ts';
-import { buildOrder, publicQuestion, resolveOrder, type QuestionOrder } from '../lib/question-order.ts';
+import { buildOrder, publicQuestion, resolveOrder, shownImages, type QuestionOrder } from '../lib/question-order.ts';
 import {
   getDatabase,
   getQuiz,
@@ -71,7 +71,7 @@ export function gradeAnswers(quiz: QuizRecord, order: QuestionOrder | undefined,
   let total = 0;
   const wrong: any[] = [];
   const answers: number[] = [];
-  resolveOrder(quiz.questions || [], order).forEach(({ index, question, options, correct }, i) => {
+  resolveOrder(quiz.questions || [], order).forEach(({ index, question, options, correct, ...shown }, i) => {
     const raw = given[i];
     const choice = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < options.length ? raw : -1;
     answers.push(choice);
@@ -87,6 +87,7 @@ export function gradeAnswers(quiz: QuizRecord, order: QuestionOrder | undefined,
         userAnswer: choice,
         correctAnswer: correct,
         explanation: question.explanation,
+        ...shownImages(shown),
       });
     }
   });
@@ -620,7 +621,7 @@ export function createAttemptsRouter(opts: { botToken: string }): Router {
           ticket: attempt.scope !== 'mistakes' && _author === attempt.user_id ? found.ticket_no ?? null : null,
           // Saqlashga joy yetmagan testni egasiga eslatamiz
           ...(expires_at && _author === attempt.user_id && found.status !== 'deleted' && { expires_at }),
-          questions: kept.map(({ a }) => ({ ...a.question, options: a.options, correctAnswer: a.correct, position: a.index + 1 })),
+          questions: kept.map(({ a }) => ({ ...a.question, options: a.options, correctAnswer: a.correct, position: a.index + 1, ...shownImages(a) })),
         },
       });
     } catch (err: any) {

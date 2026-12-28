@@ -9,6 +9,7 @@
  */
 import crypto from 'node:crypto';
 import type { QuestionRecord } from './db.ts';
+import type { Img, WithImages } from '../../shared/media.ts';
 
 export interface OrderItem {
   id: string;
@@ -22,6 +23,9 @@ export interface AskedQuestion {
   question: QuestionRecord | null;
   options: string[];
   correct: number;
+  images?: Img[];
+  /** Talaba ko'rgan tartibda, `options` bilan bir xil */
+  optionImages?: Img[][];
 }
 
 const identity = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -58,9 +62,15 @@ export function resolveOrder(questions: QuestionRecord[], order: QuestionOrder |
     // Urinish boshlangandan keyin variantlar soni tahrirlangan bo'lsa, eski perm mos kelmaydi — asl tartib
     const n = question.options.length;
     const perm = typeof item !== 'number' && isPermutation(item.perm, n) ? item.perm : identity(n);
-    return { index, question, options: perm.map((k) => question.options[k]), correct: perm.indexOf(question.correctAnswer) };
+    return {
+      index, question, options: perm.map((k) => question.options[k]), correct: perm.indexOf(question.correctAnswer),
+      images: question.images, optionImages: question.optionImages && perm.map((k) => question.optionImages![k] ?? []),
+    };
   });
 }
+
+/** Javobga qo'shiladigan rasmlar. Rasmi yo'q savolda bu maydonlar bo'lmaydi */
+export const shownImages = ({ images, optionImages }: WithImages): WithImages => ({ ...(images && { images }), ...(optionImages && { optionImages }) });
 
 /** Klientga yuboriladigan savol: to'g'ri javob va izohsiz. */
 export function publicQuestion(a: AskedQuestion, i: number) {
@@ -70,5 +80,6 @@ export function publicQuestion(a: AskedQuestion, i: number) {
     question: a.question?.question ?? 'Bu savol testdan olib tashlangan.',
     options: a.options,
     order_num: i,
+    ...shownImages(a),
   };
 }

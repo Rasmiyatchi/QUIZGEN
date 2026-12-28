@@ -20,10 +20,13 @@ import {
   ParseReport, 
   HemisQuestion 
 } from '../lib/hemis-parser.ts';
-import { extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
+import { extractFileContent, extractTextFromFile as extractTextInWorker } from '../lib/file-parse.ts';
 import { isMediaReason, mediaNotes, mergeDraft, PDF_IMAGES_NOTE, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
-import { withoutMarks } from '../../shared/parser/marks.ts';
-import { detectFileKind, pdfHasImages } from '../lib/file-extract.ts';
+import { IMAGE_MARK, withoutMarks } from '../../shared/parser/marks.ts';
+import { MAX_IMAGES_PER_PLACE, type Img } from '../../shared/media.ts';
+import { pdfHasImages, type SkippedImages } from '../lib/file-extract.ts';
+import { imageFiles, placeImages, skippedNotes, type PlacedImage } from '../lib/draft-images.ts';
+import { hold, knownImages, MEDIA_LIMITS, mediaPath, mediaRoom, registerImages, release, stagingDir } from '../lib/media.ts';
 import { fileHash, getCachedAi, getCachedDraft, saveCachedAi, saveCachedDraft, type CachedAi } from '../lib/file-cache.ts';
 import { assertReadableFile } from '../lib/file-parse.ts';
 import { generateQuestions, questionCountFor, truncatedMessage } from './ai-generator.ts';
@@ -79,7 +82,7 @@ export class QuizCreationService {
     visibility?: Visibility;
     category?: string;
   }): Promise<{ success: boolean; quiz?: QuizRecord; report: ParseReport; message?: string }> {
-    const d = await QuizCreationService.draftFromFile(options.buffer, options.fileName, options.mimeType);
+    const d = await QuizCreationService.draftFromFile(options.buffer, options.fileName, options.mimeType, { userId: options.userId });
     if (d.notice) d.report.warnings.push(d.notice);
     return QuizCreationService.publishDraft(d, {
       ...options,
@@ -126,9 +129,11 @@ export class QuizCreationService {
   /**
    * Matndan savollar (qoralama, test yaratmaydi). `questions`: javobi aniq savollar.
    * `review`: javobi noaniq savollar, ularni egasi belgilaydi (hech qachon taxmin qilinmaydi).
+   * `images`: matndagi [rasm:N] lar uchun rasmlar.
    */
-  static draftFromText(text: string): { success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string } {
-    const report = parseHemisQuizWithReport(text);
+  static draftFromText(text: string, images?: (PlacedImage | null)[]): { success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string } {
+    const parsed = parseHemisQuizWithReport(text);
+    const report = images ? placeImages(parsed, images) : parsed;
     if (!report.isHemis || report.questions.length === 0) {
       return {
         success: false, questions: [], review: [], report,
@@ -138,7 +143,10 @@ export class QuizCreationService {
     const questions: DraftQuestion[] = [];
     const review: ReviewDraft[] = [];
     report.questions.forEach((q: HemisQuestion, position) => {
-      const base = { question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation };
+      const base: DraftQuestion = {
+        question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation,
+        ...(q.images && { images: q.images }), ...(q.optionImages && { optionImages: q.optionImages }),
+      };
       if (q.needsReview) review.push({ ...base, correctAnswer: isMediaReason(q.reviewReason) ? q.correctAnswer : -1, needsReview: true, reviewReason: q.reviewReason || 'none', sourceText: q.sourceText, position });
       else questions.push(base);
     });
@@ -149,31 +157,59 @@ export class QuizCreationService {
    * Fayldan savollar (qoralama). Avval shu fayl o'qilgan bo'lsa, natija keshdan olinadi.
    * `store: false`: mehmonning fayli keshga yozilmaydi (diskni to'ldirib bo'lmasin), tayyor kesh esa unga ham ishlaydi.
    * `forAi: true`: HEMIS bo'lmagan fayl uchun AI savollari keshda bo'lsa, fayl qayta o'qilmaydi.
+   * `userId`: Word fayldagi rasmlar shu odam hisobiga saqlanadi. Berilmasa, rasm o'rnida [rasm] qoladi va savol tekshirishni kutadi.
    */
-  static async draftFromFile(buffer: Buffer, fileName: string, mimeType?: string, opts: { store?: boolean; forAi?: boolean } = {}): Promise<{
+  static async draftFromFile(buffer: Buffer, fileName: string, mimeType?: string, opts: { store?: boolean; forAi?: boolean; userId?: string } = {}): Promise<{
     success: boolean; questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport; message?: string;
     text?: string; hash: string; aiCached?: CachedAi | null;
     /** Rasm va formula haqida odam tilida: "8 ta savolda rasm bor, ularni tekshiring." */
     notice?: string;
+    /** Shundan savolga emas, butun faylga tegishlisi: olinmagan rasmlar, PDF */
+    fileNotes?: string[];
   }> {
-    assertReadableFile(buffer, fileName, mimeType);
+    const kind = assertReadableFile(buffer, fileName, mimeType);
+    const { userId } = opts;
     const hash = fileHash(buffer);
     const cached = getCachedDraft(hash);
-    const noticeOf = (review: ReviewDraft[]) =>
-      [...mediaNotes(review), ...(detectFileKind(fileName, mimeType) === 'pdf' && pdfHasImages(buffer) ? [PDF_IMAGES_NOTE] : [])].join(' ') || undefined;
-    if (cached) return { success: true, hash, ...cached, notice: noticeOf(cached.review) };
+    const notesOf = (review: ReviewDraft[], skipped?: SkippedImages) => {
+      const fileNotes = [...(skipped ? skippedNotes(skipped) : []), ...(kind === 'pdf' && pdfHasImages(buffer) ? [PDF_IMAGES_NOTE] : [])];
+      return { fileNotes, notice: [...mediaNotes(review), ...fileNotes].join(' ') || undefined };
+    };
+    if (cached && !(userId && cached.withoutImages)) {
+      const files = imageFiles([...cached.questions, ...cached.review]);
+      // Hech kim saqlamagan testning rasmlari o'chib ketgan bo'lishi mumkin: unda fayl qaytadan o'qiladi
+      if (files.every(mediaPath) && knownImages(files).size === files.length) {
+        if (userId && files.length) hold(files, userId);
+        return { success: true, hash, ...cached, ...notesOf(cached.review, cached.skipped) };
+      }
+    }
 
     const empty: ParseReport = { isHemis: false, totalFound: 0, validQuestions: 0, needsReviewCount: 0, warnings: [], questions: [] };
     const aiCached = opts.forAi ? getCachedAi(hash) : null;
     if (aiCached) return { success: false, hash, questions: [], review: [], report: empty, aiCached };
 
-    const text = await QuizCreationService.extractTextFromFile(buffer, fileName, mimeType);
+    const withImages = kind === 'docx' && userId;
+    const { text, found } = withImages
+      ? await extractFileContent(buffer, fileName, mimeType, { dir: stagingDir(), room: mediaRoom(userId), maxCount: MEDIA_LIMITS.perFile, maxBytes: MEDIA_LIMITS.imageBytes })
+      : { text: await QuizCreationService.extractTextFromFile(buffer, fileName, mimeType), found: undefined };
     if (!text) {
       return { success: false, hash, questions: [], review: [], report: { ...empty, warnings: ["Fayl bo'sh"] }, message: "Fayldan matn ajratib bo'lmadi." };
     }
-    const d = QuizCreationService.draftFromText(text);
-    if (d.success && opts.store !== false) saveCachedDraft(hash, d);
-    return { ...d, hash, text, ...(d.success && { notice: noticeOf(d.review) }) };
+    let skipped = found?.skipped;
+    let images: (PlacedImage | null)[] | undefined;
+    if (found) {
+      const saved = registerImages(found.images, userId!);
+      images = saved.map((image, i) => image && { ...image, altered: found.images[i]!.altered });
+      const lost = found.images.filter((x, i) => x && !saved[i]).length;
+      if (lost) skipped = { ...skipped!, full: skipped!.full + lost };
+    }
+    const d = QuizCreationService.draftFromText(text, images);
+    // Joy yetmagani faylning emas, serverning shu paytdagi holati: keyingi odamga rasmlari bilan o'qiladi
+    if (d.success && opts.store !== false && !skipped?.full) {
+      const withoutImages = kind === 'docx' && !withImages && text.includes(IMAGE_MARK);
+      saveCachedDraft(hash, { ...d, ...(skipped && Object.values(skipped).some(Boolean) && { skipped }), ...(withoutImages && { withoutImages }) });
+    }
+    return { ...d, hash, text, ...(d.success && notesOf(d.review, skipped)) };
   }
 
   /**
@@ -228,6 +264,18 @@ export class QuizCreationService {
       qs = qs.filter((q) => (q.needsReview ? unsure-- > 0 : ready-- > 0));
     }
 
+    const files = imageFiles(qs);
+    if (files.length) {
+      const known = knownImages(files);
+      const real = (list: Img[] = []) => list.slice(0, MAX_IMAGES_PER_PLACE).flatMap((x) => known.get(x.file) ?? []);
+      qs = qs.map((q) => {
+        const optionImages = q.options.map((_, i) => real(q.optionImages?.[i]));
+        const lost = imageFiles([q]).some((file) => !known.has(file));
+        // Rasmi o'chib ketgan savol rasmsiz yechilib ketmasin: egasi ko'radi
+        return { ...q, images: real(q.images), optionImages, ...(lost && { needsReview: true, reviewReason: 'image' as const }) };
+      });
+    }
+
     const sizes = partSizes(qs.length, max);
     const split = sizes.length > 1 || left > 0;
     const title = (options.title || '').trim() || (split ? 'Test' : `Test (${qs.length} ta savol)`);
@@ -243,6 +291,7 @@ export class QuizCreationService {
         id: generateId(), quiz_id: quizId, question: q.question.trim(), options: q.options.map((o) => o.trim()),
         correctAnswer: q.correctAnswer < q.options.length ? q.correctAnswer : -1, explanation: q.explanation || '', order_num: idx,
         ...(q.needsReview ? { needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText } : {}),
+        images: q.images, optionImages: q.optionImages,
       }));
       const quiz = createQuiz({
         id: quizId,
@@ -262,6 +311,7 @@ export class QuizCreationService {
       }, records);
       return { ...quiz, label };
     })).reverse();
+    if (files.length) release(files, options.userId);
     const notice = [
       split && (parts.length > 1 ? `${qs.length} savol ${parts.length} ta testga bo'lindi: tarifingizda bitta testga ${max} ta savol sig'adi.` : `Tarifingizda bitta testga ${max} ta savol sig'adi.`),
       left > 0 && `${left} ta savol saqlanmadi: bitta fayldan ko'pi bilan ${fits} ta savol olinadi.`,

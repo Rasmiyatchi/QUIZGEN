@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { getDatabase } from './db.ts';
 import { PARSER_VERSION, type ParseReport } from './hemis-parser.ts';
 import { AI_PROMPT_VERSION } from '../services/ai.service.ts';
+import type { SkippedImages } from './file-extract.ts';
 import { mergeDraft, type DraftQuestion, type ReviewDraft } from '../../shared/draft.ts';
 
 type Kind = 'hemis' | 'ai';
@@ -19,7 +20,13 @@ const VERSION: Record<Kind, string> = { hemis: `p${PARSER_VERSION}`, ai: `p${PAR
 /** Bitta natija va jami kesh chegarasi (disk 20 GB, zaxira nusxalar ham shu bazadan). To'lsa yangi fayl keshlanmaydi. */
 export const CACHE_LIMITS = { itemBytes: 512 * 1024, totalBytes: 200 * 1024 * 1024 };
 
-export interface CachedDraft { questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport }
+export interface CachedDraft {
+  questions: DraftQuestion[]; review: ReviewDraft[]; report: ParseReport;
+  /** Olinmagan rasmlar: keyingi odamga ham shu aytiladi */
+  skipped?: SkippedImages;
+  /** Fayl rasmlari olinmasdan o'qilgan: rasm kerak bo'lsa, qaytadan o'qiladi */
+  withoutImages?: boolean;
+}
 export interface CachedAi { questions: DraftQuestion[]; truncated: boolean }
 
 export const fileHash = (buffer: Buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
@@ -58,7 +65,7 @@ export function getCachedDraft(hash: string): CachedDraft | null {
 }
 
 export function saveCachedDraft(hash: string, d: CachedDraft): void {
-  write(hash, 'hemis', { questions: d.questions, review: d.review, report: { ...d.report, questions: [] } });
+  write(hash, 'hemis', { questions: d.questions, review: d.review, report: { ...d.report, questions: [] }, skipped: d.skipped, withoutImages: d.withoutImages });
 }
 
 export const getCachedAi = (hash: string) => read<CachedAi>(hash, 'ai');

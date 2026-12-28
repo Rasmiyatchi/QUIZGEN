@@ -1,10 +1,14 @@
 /**
- * M7 — Test eksporti: txt (HEMIS, qayta import qilinadi), docx (qalin = to'g'ri javob), xlsx.
+ * M7 — Test eksporti: txt (HEMIS, qayta import qilinadi), docx (qalin = to'g'ri javob, rasmlari bilan), xlsx.
  * Qo'shimcha kutubxonasiz: OOXML jszip bilan yig'iladi.
  */
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import JSZip from 'jszip';
+import { mediaPath, MEDIA_TYPES } from '../lib/media.ts';
+import { hasImages, textBeside, type Img, type WithImages } from '../../shared/media.ts';
 
-export interface ExportQuestion {
+export interface ExportQuestion extends WithImages {
   question: string;
   options: string[];
   correctAnswer: number;
@@ -27,21 +31,49 @@ export function toHemisTxt(qs: ExportQuestion[]): string {
     .join('\n') + '\n';
 }
 
-export async function toDocx(title: string, qs: ExportQuestion[]): Promise<Buffer> {
-  const p = (text: string, bold = false) =>
-    `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>`;
+/** Word o'lchovi: 1 dyuym = 914400, 1 piksel (96 dpi) = 9525. Rasm varaq enidan chiqmaydi, variantniki kichikroq */
+const INCH = 914_400;
+function drawing({ w, h }: Img, linkId: string, n: number, maxInches: number): string {
+  const scale = Math.min(1, (maxInches * INCH) / (w * 9525), (7 * INCH) / (h * 9525));
+  const size = `cx="${Math.max(1, Math.round(w * 9525 * scale))}" cy="${Math.max(1, Math.round(h * 9525 * scale))}"`;
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent ${size}/><wp:docPr id="${n}" name="Rasm ${n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="Rasm ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${linkId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
+function docxZip(title: string, qs: ExportQuestion[]): JSZip {
+  const links = new Map<string, string>();
+  let drawn = 0;
+  // Rasm matn bilan bitta abzatsda: fayl qayta yuklansa, o'sha savol yoki variantga tushadi
+  const p = (label: string, text: string, images: Img[] = [], bold = false, maxInches = 6) => {
+    const present = images.filter((im) => mediaPath(im.file));
+    const pictures = present.map((im) => {
+      if (!links.has(im.file)) links.set(im.file, `rId${links.size + 1}`);
+      return drawing(im, links.get(im.file)!, ++drawn, maxInches);
+    });
+    return `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${esc(`${label} ${present.length === images.length ? textBeside(text, images) : text}`)}</w:t></w:r>${pictures.join('')}</w:p>`;
+  };
   let body = `<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t xml:space="preserve">${esc(title)}</w:t></w:r></w:p>`;
   qs.forEach((q, i) => {
-    body += p(`${i + 1}. ${q.question}`);
-    q.options.forEach((o, k) => { body += p(`${L[k]}) ${o}`, k === q.correctAnswer); }); // to'g'ri javob qalin
+    body += p(`${i + 1}.`, q.question, q.images);
+    q.options.forEach((o, k) => { body += p(`${L[k]})`, o, q.optionImages?.[k], k === q.correctAnswer, 3); }); // to'g'ri javob qalin
     body += `<w:p/>`;
   });
   const zip = new JSZip();
-  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+    + [...new Set([...links.keys()].map((file) => file.split('.')[1]))].map((ext) => `<Default Extension="${ext}" ContentType="${MEDIA_TYPES[ext]}"/>`).join('')
+    + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr/></w:body></w:document>`);
-  return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr/></w:body></w:document>`);
+  if (links.size) {
+    zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[...links].map(([file, id]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`).join('')}</Relationships>`);
+    // Rasm o'z navbati kelganda o'qiladi va qayta siqilmaydi (u allaqachon siqilgan)
+    for (const file of links.keys()) zip.file(`word/media/${file}`, Readable.from(once(file)), { compression: 'STORE', binary: true });
+  }
+  return zip;
 }
+async function* once(file: string) { yield await fs.promises.readFile(mediaPath(file)!); }
+
+export const toDocx = async (title: string, qs: ExportQuestion[]): Promise<Buffer> =>
+  Buffer.from(await docxZip(title, qs).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 
 function colName(i: number): string {
   let s = '';
@@ -66,12 +98,15 @@ export async function toXlsx(title: string, qs: ExportQuestion[]): Promise<Buffe
   return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
 
-export async function exportQuiz(format: ExportFormat, title: string, qs: ExportQuestion[]): Promise<{ body: Buffer | string; contentType: string; ext: string }> {
+export async function exportQuiz(format: ExportFormat, title: string, qs: ExportQuestion[]): Promise<{ body: Buffer | string | Readable; contentType: string; ext: string }> {
   switch (format) {
     case 'txt': return { body: toHemisTxt(qs), contentType: 'text/plain; charset=utf-8', ext: 'txt' };
-    case 'docx': return { body: await toDocx(title, qs), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' };
+    case 'docx': return {
+      body: qs.some(hasImages) ? new Readable().wrap(docxZip(title, qs).generateNodeStream({ type: 'nodebuffer', compression: 'DEFLATE' })) : await toDocx(title, qs),
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx',
+    };
     case 'xlsx': return { body: await toXlsx(title, qs), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' };
-    case 'json': return { body: JSON.stringify({ title, questions: qs }, null, 2), contentType: 'application/json; charset=utf-8', ext: 'json' };
+    case 'json': return { body: JSON.stringify({ title, questions: qs.map(({ images: _i, optionImages: _o, ...q }) => q) }, null, 2), contentType: 'application/json; charset=utf-8', ext: 'json' };
   }
 }
 

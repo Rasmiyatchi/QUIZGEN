@@ -14,6 +14,8 @@ import { underOne } from '../../shared/percent.ts';
 import { countReasons, isMediaReason, type ReviewCounts, type ReviewReason } from '../../shared/draft.ts';
 import { withoutRange, type ExamSetup } from '../../shared/exam.ts';
 import type { Drill } from '../../shared/progress.ts';
+import { markedText, type Img, type WithImages } from '../../shared/media.ts';
+import { hold } from './media.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -91,7 +93,7 @@ export interface AuthTokenRecord {
   expires_at: number;
 }
 
-export interface QuestionRecord {
+export interface QuestionRecord extends WithImages {
   id?: string;
   quiz_id?: string;
   question: string;
@@ -275,10 +277,40 @@ function mapQuestion(r: any): QuestionRecord {
   };
 }
 
+/** Savollarga rasmlarini qo'shadi. Rasmi yo'q savolda yangi maydon ham bo'lmaydi. */
+function withImages<T extends QuestionRecord>(questions: T[]): T[] {
+  const rows = dbInstance.prepare(`
+    SELECT m.question_id AS id, m.slot, m.file, f.width AS w, f.height AS h
+    FROM json_each(?) j CROSS JOIN question_media m ON m.question_id = j.value JOIN media_files f ON f.file = m.file ORDER BY m.id
+  `).all(JSON.stringify(questions.map((q) => q.id))) as any[];
+  if (!rows.length) return questions;
+  const byQuestion = new Map<string, any[]>();
+  for (const r of rows) byQuestion.set(r.id, [...(byQuestion.get(r.id) || []), r]);
+  return questions.map((q) => {
+    const own = byQuestion.get(q.id!);
+    if (!own) return q;
+    const at = (slot: string): Img[] => own.filter((r) => r.slot === slot).map(({ file, w, h }) => ({ file, w, h }));
+    const images = at(QUESTION_SLOT);
+    const optionImages = q.options.map((_, i) => at(String(i)));
+    return { ...q, ...(images.length && { images }), ...(optionImages.some((list) => list.length) && { optionImages }) };
+  });
+}
+const QUESTION_SLOT = 'question';
+
+/** Savolning rasmlarini yozadi. Ro'yxatda yo'q (o'chib ketgan) fayl qo'shilmaydi */
+function writeImages(questionId: string, { images = [], optionImages = [] }: WithImages): void {
+  const insert = dbInstance.prepare('INSERT INTO question_media (question_id, slot, file) SELECT ?, ?, file FROM media_files WHERE file = ?');
+  for (const im of images) insert.run(questionId, QUESTION_SLOT, im.file);
+  optionImages.forEach((list, i) => list.forEach((im) => insert.run(questionId, String(i), im.file)));
+}
+/** Rasm turgan joyda matnda ham belgi bo'ladi */
+const textsOf = (q: QuestionRecord): [question: string, options: string] =>
+  [markedText(q.question, q.images), JSON.stringify((q.options || []).map((o, i) => markedText(o, q.optionImages?.[i])))];
+
 /** Yechiladigan savollar. Javobi noaniq savollar bu yerga hech qachon tushmaydi (urinish, eksport, kartochka, nusxa). */
 function answerableQuestions(quizId: string): QuestionRecord[] {
   const rows = dbInstance.prepare('SELECT * FROM questions WHERE quiz_id = ? AND COALESCE(needs_review, 0) = 0 ORDER BY order_num ASC, rowid ASC').all(quizId) as any[];
-  return rows.map(mapQuestion);
+  return withImages(rows.map(mapQuestion));
 }
 
 export function setQuizVisibility(quizId: string, visibility: 'public' | 'unlisted' | 'private'): void {
@@ -310,9 +342,9 @@ export function getReviewQuestions(quizId: string): (QuestionRecord & { position
       FROM questions q WHERE q.quiz_id = ?
     ) WHERE review_reason IS NOT NULL OR needs_review = 1 ORDER BY position
   `).all(quizId) as any[];
-  return rows.map((r) => ({
+  return withImages(rows.map((r) => ({
     ...mapQuestion(r), needsReview: r.needs_review === 1, removed: r.needs_review === REMOVED, reviewReason: r.review_reason || 'none', sourceText: r.source_text, position: r.position, total: r.total,
-  }));
+  })));
 }
 
 /**
@@ -395,8 +427,7 @@ function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
     insertQuestion.run(
       qId,
       quizId,
-      q.question || (q as any).question_text || '',
-      JSON.stringify(q.options || []),
+      ...textsOf({ ...q, question: q.question || (q as any).question_text || '' }),
       // Rasm yoki formula sabab to'xtagan savolda javob ma'lum bo'lishi mumkin, qolganlarida taxmin saqlanmaydi
       q.needsReview && !isMediaReason(q.reviewReason) ? -1 : q.correctAnswer !== undefined ? q.correctAnswer : ((q as any).correct_answer ?? 0),
       q.explanation || null,
@@ -405,6 +436,7 @@ function writeQuiz(quiz: QuizRecord, questions: QuestionRecord[]): QuizRecord {
       q.needsReview ? q.reviewReason || 'none' : null,
       q.needsReview ? q.sourceText || null : null
     );
+    writeImages(qId, q);
   });
 
   return getQuiz(quizId) || quiz;
@@ -437,7 +469,7 @@ export function getAttemptQuiz(attempt: Pick<AttemptRecord, 'quiz_id' | 'user_id
     SELECT * FROM questions WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(needs_review, 0) = 0
   `).all(JSON.stringify(ids)) as any[];
   const title = attempt.scope === 'bundle' ? attempt.setup?.title || 'Test' : MISTAKES_TITLE;
-  return { id: attempt.quiz_id, user_id: attempt.user_id, title, time_limit_minutes: 0, total_questions: rows.length, questions: rows.map(mapQuestion) };
+  return { id: attempt.quiz_id, user_id: attempt.user_id, title, time_limit_minutes: 0, total_questions: rows.length, questions: withImages(rows.map(mapQuestion)) };
 }
 
 // Testdagi savollarni alohida olish (quiz bilan birgalikda emas)
@@ -487,9 +519,11 @@ export function getPublicQuizLinks(limit: number): Pick<QuizRecord, 'id' | 'slug
  * Muharrirdan saqlash. Hammasi bitta tranzaksiyada: xato chiqsa, eski savollar joyida qoladi.
  * Savol ID si o'zgarmaydi (natijalar, xatolar va kartochkalar shunga bog'langan). Shu testda yo'q ID yangi savol deb olinadi.
  * Javobi noaniq savollar muharrirda ko'rinmaydi: ularga tegilmaydi va fayldagi o'rnida qoladi.
+ * Savolda `images` va `optionImages` berilmagan bo'lsa, rasmlari joyida qoladi.
  */
 export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?: QuestionRecord[]): QuizRecord | null {
-  if (!getQuiz(id)) return null;
+  const quizOwner = (dbInstance.prepare(`SELECT user_id FROM quizzes WHERE id = ? AND ${NOT_DELETED}`).get(id) as any)?.user_id;
+  if (!quizOwner) return null;
   const isPublic = quizData.is_public ?? null;
   dbInstance.exec('BEGIN IMMEDIATE');
   try {
@@ -508,15 +542,20 @@ export function updateQuiz(id: string, quizData: Partial<QuizRecord>, questions?
       const old = new Set<string>(rows.filter((r) => !r.needs_review).map((r) => r.id));
       const update = dbInstance.prepare('UPDATE questions SET question_text = ?, options = ?, correct_answer = ?, explanation = ? WHERE id = ?');
       const insert = dbInstance.prepare('INSERT INTO questions (question_text, options, correct_answer, explanation, id, quiz_id) VALUES (?, ?, ?, ?, ?, ?)');
+      const before = dbInstance.prepare(`SELECT DISTINCT file FROM question_media WHERE question_id IN (SELECT id FROM questions WHERE quiz_id = ?)`).all(id) as any[];
+      // Olib tashlangan rasm darhol o'chmaydi: egasi "Qaytarish" ni bosishi mumkin
+      if (before.length) hold(before.map((r) => r.file), quizOwner);
+      const dropImages = dbInstance.prepare('DELETE FROM question_media WHERE question_id = ?');
       const order = questions.map((q) => {
-        const values = [q.question, JSON.stringify(q.options), q.correctAnswer, q.explanation || null];
-        if (q.id && old.delete(q.id)) {
-          update.run(...values, q.id);
-          return q.id;
+        const values = [...textsOf(q), q.correctAnswer, q.explanation || null];
+        const known = Boolean(q.id && old.delete(q.id));
+        const questionId = known ? q.id! : `${id}_${generateId()}`;
+        (known ? update.run(...values, questionId) : insert.run(...values, questionId, id));
+        if (q.images || q.optionImages) {
+          if (known) dropImages.run(questionId);
+          writeImages(questionId, q);
         }
-        const newId = `${id}_${generateId()}`;
-        insert.run(...values, newId, id);
-        return newId;
+        return questionId;
       });
       const drop = dbInstance.prepare('DELETE FROM questions WHERE id = ?');
       for (const gone of old) drop.run(gone);
@@ -835,7 +874,9 @@ export function forkQuiz(userId: string, quizId: string): QuizRecord | null {
     options: q.options,
     correctAnswer: q.correctAnswer,
     explanation: q.explanation,
-    order_num: idx
+    order_num: idx,
+    images: q.images,
+    optionImages: q.optionImages,
   }));
 
   return createQuiz(newQuizRecord, newQuestions);

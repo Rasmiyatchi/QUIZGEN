@@ -13,15 +13,16 @@
  */
 
 import type { ReviewReason } from '../draft.ts';
+import type { WithImages } from '../media.ts';
 import { IMAGE_MARK, imageLast, mediaReason, subscript, superscript } from './marks.ts';
 
 /**
  * O'qish qoidalari versiyasi. Shu fayl, docx-extract.ts yoki file-extract.ts dagi o'zgarish natijani o'zgartirsa, OSHIRING:
  * aks holda avval yuklangan fayllar keshdan eski natija bilan chiqaveradi (src/lib/file-cache.ts).
  */
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 
-export interface HemisQuestion {
+export interface HemisQuestion extends WithImages {
   question: string;
   options: string[];
   /** -1 = aniqlanmadi (needsReview) */

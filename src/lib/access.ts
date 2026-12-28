@@ -3,6 +3,7 @@
  * Barcha test bilan ishlovchi marshrutlar shu funksiyalardan foydalanishi shart.
  */
 import type { QuizRecord } from './db.ts';
+import { shownImages } from './question-order.ts';
 
 export interface Actor {
   uid: string;
@@ -48,6 +49,7 @@ export function sanitizeQuizForClient(quiz: QuizRecord, includeAnswers: boolean)
       question: q.question,
       options: q.options,
       order_num: q.order_num,
+      ...shownImages(q),
       ...(includeAnswers ? { correctAnswer: q.correctAnswer, explanation: q.explanation } : {}),
     })) as any,
   } as QuizRecord;

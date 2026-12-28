@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { env } from './env.ts';
 import { WorkerPool, PoolBusyError, PoolTimeoutError, PoolCrashError } from './worker-pool.ts';
-import { detectFileKind, type FileKind } from './file-extract.ts';
+import { detectFileKind, type FileContent, type FileKind, type ImageOptions } from './file-extract.ts';
 import { checkFileMagicBytes } from './security.ts';
 
 /** HTTP javobiga aylantiriladigan, foydalanuvchiga ko'rsatiladigan xato. */
@@ -74,13 +74,17 @@ export function assertReadableFile(buffer: Buffer, fileName: string, mimeType?: 
 }
 
 /** Fayl turini va magic-bytes'ni tekshiradi, matnni worker'da ajratadi. */
-export async function extractTextFromFile(buffer: Buffer, fileName: string, mimeType?: string): Promise<string> {
+export const extractTextFromFile = async (buffer: Buffer, fileName: string, mimeType?: string): Promise<string> =>
+  (await extractFileContent(buffer, fileName, mimeType)).text;
+
+/** Matn va, `images` berilsa, savollarda turgan rasmlar (`images.dir` ga yozilgan). */
+export async function extractFileContent(buffer: Buffer, fileName: string, mimeType?: string, images?: ImageOptions): Promise<FileContent> {
   const kind = assertReadableFile(buffer, fileName, mimeType);
   // Nusxa: multer/grammY buferi umumiy ArrayBuffer'ning bo'lagi bo'lishi mumkin — faqat o'zimiznikini uzatamiz
   const copy = new Uint8Array(buffer.byteLength);
   copy.set(buffer);
   try {
-    return await getPool().run<string>({ buffer: copy, kind }, [copy.buffer]);
+    return await getPool().run<FileContent>({ buffer: copy, kind, images }, [copy.buffer]);
   } catch (e: any) {
     if (e instanceof PoolBusyError) throw new FileParseError(PARSE_BUSY_MESSAGE, 429, 'PARSE_BUSY');
     if (e instanceof PoolTimeoutError) throw new FileParseError(PARSE_TIMEOUT_MESSAGE, 422, 'PARSE_TIMEOUT');

@@ -24,7 +24,8 @@ import { moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
 import { PRICING_PLANS } from '../lib/plan-defaults.ts';
-import { countReasons, mediaLines, mergeDraft, PDF_IMAGES_NOTE } from '../../shared/draft.ts';
+import { countReasons, mediaLines, mergeDraft } from '../../shared/draft.ts';
+import { tooBigFile } from '../../shared/media.ts';
 import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
@@ -371,22 +372,22 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     leave(ctx);
     if (ext === 'doc') return void (await say(ctx, { text: "Bu Word'ning eski formati. Faylni Word'da <b>.docx</b> qilib saqlang va qayta yuboring." }));
     if (!['docx', 'pdf', 'txt'].includes(ext)) return void (await say(ctx, { text: "Faqat <b>.docx</b>, <b>.pdf</b> va <b>.txt</b> fayllarni o'qiyman." }));
-    if ((doc.file_size || 0) > MAX_FILE_BYTES) return void (await say(ctx, { text: `Fayl ${env.MAX_UPLOAD_MB} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.` }));
+    if ((doc.file_size || 0) > MAX_FILE_BYTES) return void (await say(ctx, { text: tooBigFile(env.MAX_UPLOAD_MB) }));
 
     const label = escapeHtml(fileName);
     const message = await say(ctx, { text: `${label}\nO'qiyapman…` });
     const update = (s: Screen) => edit(ctx.chat.id, message, s);
     try {
       const buf = await downloadFile(ctx, doc.file_id);
-      const d = await QuizCreationService.draftFromFile(buf, fileName, doc.mime_type);
+      const d = await QuizCreationService.draftFromFile(buf, fileName, doc.mime_type, { userId: uidOf(ctx) });
       if (!d.success) return void (await update({ text: `${label}\n\n${UNREADABLE}`, reply_markup: new InlineKeyboard().text('Qanday ishlaydi?', 's:how') }));
       const questions = mergeDraft(d.questions, d.review);
       track('file_upload', uidOf(ctx), { from: 'bot', questions: questions.length, unclear: d.review.length });
       await update({ text: `${label}\n${questions.length} ta savol topildi, javoblarni tekshiryapman…` });
       const done = publish(ctx, { title: fileName.replace(/\.[^/.]+$/, ''), questions, sourceType: 'hemis', time: 'auto' });
-      // Rasm va formula soni kartaning o'zida yozilgan. PDF'da esa qaysi savolda ekani noma'lum
-      const pdf = done.saved && d.notice?.includes(PDF_IMAGES_NOTE);
-      await update(pdf ? { ...done.screen, text: `${done.screen.text}\n${escapeHtml(PDF_IMAGES_NOTE)}` } : done.screen);
+      // Tekshirilishi kerak bo'lgan savollar soni kartaning o'zida yozilgan, bu yerda butun faylga tegishli gaplar
+      const notes = done.saved && d.fileNotes?.length ? `\n${escapeHtml(d.fileNotes.join(' '))}` : '';
+      await update(notes ? { ...done.screen, text: done.screen.text + notes } : done.screen);
     } catch (e: any) {
       // Faqat odam uchun yozilgan xabar (FileParseError) ko'rsatiladi, qolgani logga
       const known = e instanceof FileParseError;

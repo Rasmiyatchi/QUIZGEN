@@ -7,10 +7,12 @@
  *  - jadval: [№ | Savol | A | B | C | D | Javob], yoki bitta katakda savol+variantlar
  *  - daraja va indeks: 10⁵, H₂O (marks.ts); formula: bir qatorli matn (omml.ts), aylantirib bo'lmasa [formula]
  *  - rasm va chizilgan shakl o'rnida [rasm] qoladi; matnli ramkaning matni o'zi turgan abzatsdan keyin keladi
+ *  - `withImages`: rasm o'rnida raqami turadi ([rasm:0]), rasmning o'zini `readImage` beradi. Chizilgan shakl, diagramma va
+ *    tashqi havoladagi rasm raqamsiz qoladi
  * Qoida: agar savolning BARCHA variantlari bir xil ta'kidlangan bo'lsa (masalan hammasi qalin) — bu belgi emas, e'tiborga olinmaydi.
  */
 import JSZip from 'jszip';
-import { FORMULA_MARK, IMAGE_MARK, imageLast, joinPieces, withoutMarks, type Piece } from './marks.ts';
+import { FORMULA_MARK, IMAGE_MARK, imageLast, imageRef, joinMarks, joinPieces, withoutMarks, type Piece } from './marks.ts';
 import { decodeXml, mathText } from './omml.ts';
 
 interface Para {
@@ -80,8 +82,58 @@ function counterText(fmt: string, n: number): { text: string; kind: 'letter' | '
 const OBJECT_TAG = /<(\/?)(?:mc:AlternateContent|w:drawing|w:pict|w:object)(?:\s[^>]*)?>/g;
 const HAS_OBJECT = /<w:(?:drawing|pict|object)[\s>]/;
 
+export interface DocxImage {
+  /** Arxivdagi joyi: word/media/image1.png */
+  path: string;
+  /** Word'da qirqilgan, burilgan yoki ustiga shakl chizilgan: faylning ichidagi asl rasm hujjatda ko'ringanidan boshqacha */
+  altered: boolean;
+}
+/** links: hujjatdagi rId -> arxivdagi joyi */
+interface Pictures { links: Map<string, string>; found: DocxImage[] }
+
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+
+function parseLinks(xml: string | null): Map<string, string> {
+  const links = new Map<string, string>();
+  for (const [tag] of (xml || '').matchAll(/<Relationship\s[^>]*>/g)) {
+    const id = attr(tag, 'Id');
+    const target = attr(tag, 'Target');
+    if (!id || !target || attr(tag, 'TargetMode') === 'External') continue;
+    const parts = target.startsWith('/') ? [] : ['word'];
+    for (const p of decodeXml(target).split('/')) {
+      if (p === '..') parts.pop();
+      else if (p && p !== '.') parts.push(p);
+    }
+    links.set(id, parts.join('/'));
+  }
+  return links;
+}
+
+/** Chetidan 3 foizdan ko'p qirqilgan (qiymatlar foizning mingdan birida). Kichigi hech narsani yashirmaydi */
+const isCropped = (xml: string) => [...xml.matchAll(/<a:srcRect\s([^>]*)>/g)].some(([, a]) => [...a.matchAll(/"(-?\d+)"/g)].some(([, v]) => Number(v) >= 3000))
+  || /<v:imagedata\s[^>]*\scrop(?:top|left|right|bottom)=/.test(xml);
+/** 45 darajadan ko'p burilgan yoki ko'zguga aylantirilgan (daraja × 60000) */
+const isTurned = (xml: string) => [...xml.matchAll(/<a:xfrm\s([^>]*)>/g)].some(([, a]) => {
+  const degrees = Math.abs(Number(/rot="(-?\d+)"/.exec(a)?.[1] || 0)) / 60_000 % 360;
+  return (degrees > 45 && degrees < 315) || /flip[HV]="(?:1|true)"/.test(a);
+});
+
+/** Bitta chizmadagi rasmlar. Guruhda bir nechta bo'lishi mumkin */
+function pictureMarks(xml: string, pictures?: Pictures): string {
+  const ids = pictures ? [...xml.matchAll(/<a:blip\s[^>]*?r:embed="([^"]+)"|<v:imagedata\s[^>]*?r:id="([^"]+)"/g)].map((m) => m[1] ?? m[2]) : [];
+  if (!ids.length) return '<q:rasm/>';
+  const altered = isCropped(xml) || isTurned(xml) || /<wps:wsp[\s>]|<v:(?:line|rect|oval|roundrect|polyline)[\s>]/.test(xml);
+  return ids.map((id) => {
+    const path = pictures!.links.get(id);
+    if (!path) return '<q:rasm/>';
+    let n = pictures!.found.findIndex((x) => x.path === path && x.altered === altered);
+    if (n < 0) n = pictures!.found.push({ path, altered }) - 1;
+    return `<q:rasm n="${n}"/>`;
+  }).join('');
+}
+
 /** Rasm o'rniga <q:rasm/>, MathType formulasi o'rniga <q:formula/>. Matnli ramkaning abzatslari `boxes` ga ko'chadi. */
-function objectMark(block: string, boxes: string[]): string {
+function objectMark(block: string, boxes: string[], pictures?: Pictures): string {
   if (!HAS_OBJECT.test(block)) return block;
   // Word shaklni ikki marta yozadi: yangi ko'rinishda va eski dasturlar uchun (Fallback)
   const fresh = block.split('<mc:Fallback')[0];
@@ -89,15 +141,16 @@ function objectMark(block: string, boxes: string[]): string {
   const box = /<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g;
   const written = [...own.matchAll(box)].map((m) => m[1]).join('');
   if (/<w:t[\s>]/.test(written)) {
-    boxes.push(markObjects(written));
-    const picture = /<pic:pic[\s>]|<v:imagedata[\s>]/.test(own.replace(box, ''));
-    return `${picture ? '<q:rasm/>' : ''}<q:box n="${boxes.length - 1}"/>`;
+    boxes.push(markObjects(written, pictures));
+    const outside = own.replace(box, '');
+    const picture = /<pic:pic[\s>]|<v:imagedata[\s>]/.test(outside);
+    return `${picture ? pictureMarks(outside, pictures) : ''}<q:box n="${boxes.length - 1}"/>`;
   }
   if (/\so:hr="t"/.test(own)) return ''; // ajratuvchi chiziq
-  return /ProgID="(?:Equation|MathType)/i.test(own) ? '<q:formula/>' : '<q:rasm/>';
+  return /ProgID="(?:Equation|MathType)/i.test(own) ? '<q:formula/>' : pictureMarks(own, pictures);
 }
 
-function markObjects(xml: string): string {
+function markObjects(xml: string, pictures?: Pictures): string {
   if (!HAS_OBJECT.test(xml)) return xml;
   const boxes: string[] = [];
   let out = '';
@@ -109,7 +162,7 @@ function markObjects(xml: string): string {
     if (!m[1]) { if (depth++ === 0) start = m.index; continue; }
     if (depth === 0 || --depth > 0) continue;
     const end = m.index + m[0].length;
-    out += xml.slice(from, start) + objectMark(xml.slice(start, end), boxes);
+    out += xml.slice(from, start) + objectMark(xml.slice(start, end), boxes, pictures);
     from = end;
   }
   out += xml.slice(from);
@@ -128,7 +181,7 @@ const SYMBOL = [...(
 const symbol = (code: number) => SYMBOL[(code & 0xff) - 0x20]?.trim() || '';
 
 const RUN = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>/g;
-const RUN_PART = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>|<w:sym\s([^>]*)>|<(w:tab|w:br|w:noBreakHyphen|q:rasm|q:formula)\s*\/>|<w:instrText(?:\s[^>]*)?>\s*EQ\s/g;
+const RUN_PART = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<m:oMath(?:\s[^>]*)?>([\s\S]*?)<\/m:oMath>|<w:sym\s([^>]*)>|<(w:tab|w:br|w:noBreakHyphen|q:rasm|q:formula)(?:\sn="(\d+)")?\s*\/>|<w:instrText(?:\s[^>]*)?>\s*EQ\s/g;
 const MARK: Record<string, string> = { 'w:tab': ' ', 'w:br': ' ', 'w:noBreakHyphen': '-', 'q:rasm': ` ${IMAGE_MARK} `, 'q:formula': ` ${FORMULA_MARK} ` };
 const RUN_PROPS = /<w:rPr>([\s\S]*?)<\/w:rPr>/;
 
@@ -160,8 +213,9 @@ function paragraphOf(pXml: string, numbering: NumFmt, counters: Map<string, numb
     const position = /<w:vertAlign\s[^>]*w:val="(super|sub)script"/.exec(rPr)?.[1];
     const align = position === 'super' ? 'sup' : position === 'sub' ? 'sub' : '';
     const greek = /<w:rFonts\s[^>]*"Symbol"/.test(rPr);
-    for (const [, text, math, sym, mark] of r[1].matchAll(RUN_PART)) {
+    for (const [, text, math, sym, mark, number] of r[1].matchAll(RUN_PART)) {
       if (math !== undefined) { addMath(math); continue; }
+      if (number !== undefined) { pieces.push({ text: ` ${imageRef(Number(number))} `, align: '' }); continue; }
       if (text === undefined && sym === undefined) { pieces.push({ text: mark ? MARK[mark] : MARK['q:formula'], align: '' }); continue; }
       const out = text === undefined ? (/w:font="Symbol"/.test(sym) ? symbol(parseInt(/w:char="([0-9a-f]+)"/i.exec(sym)?.[1] || '0', 16)) : '')
         : greek ? decodeXml(text).replace(/[\uf020-\uf0fe]/g, (c) => symbol(c.charCodeAt(0)) || c) : decodeXml(text);
@@ -169,7 +223,7 @@ function paragraphOf(pXml: string, numbering: NumFmt, counters: Map<string, numb
       pieces.push({ text: out, align });
     }
   }
-  let text = imageLast(joinPieces(pieces).replace(/\s+/g, ' ').trim()).replace(/(\[(?:rasm|formula)\])(?: \1)+/g, '$1');
+  let text = joinMarks(imageLast(joinPieces(pieces).replace(/\s+/g, ' ').trim()));
 
   // Avtoraqamlash
   const numPr = /<w:numPr>([\s\S]*?)<\/w:numPr>/.exec(pXml)?.[1];
@@ -259,13 +313,35 @@ export interface DocxExtraction {
   text: string;
   tables: number;
   emphasisUsed: boolean;
+  /** Matndagi [rasm:N] uchun N-rasm. `withImages` berilmasa bo'sh */
+  images: DocxImage[];
+  /** Rasmning o'zi. `maxBytes` dan katta yoki arxivda yo'q bo'lsa null */
+  readImage: (path: string, maxBytes: number) => Promise<Buffer | null>;
 }
 
-export async function extractDocxText(buffer: Buffer): Promise<DocxExtraction> {
+/** Siqilgan hajmiga ishonmaydi: chegaradan oshgan zahoti ochishni to'xtatadi (kichik arxivdan gigabayt chiqishi mumkin) */
+function readCapped(file: JSZip.JSZipObject | null, maxBytes: number): Promise<Buffer | null> {
+  if (!file) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    // internalStream hujjatda bor, turlarda yo'q: https://stuk.github.io/jszip/documentation/api_zipobject/internal_stream.html
+    const stream = (file as any).internalStream('uint8array');
+    stream.on('data', (chunk: Uint8Array) => {
+      size += chunk.length;
+      if (size <= maxBytes) return void chunks.push(chunk);
+      stream.pause();
+      resolve(null);
+    }).on('error', reject).on('end', () => resolve(Buffer.concat(chunks))).resume();
+  });
+}
+
+export async function extractDocxText(buffer: Buffer, withImages = false): Promise<DocxExtraction> {
   const zip = await JSZip.loadAsync(buffer);
   const docFile = zip.file('word/document.xml');
   if (!docFile) throw new Error("Bu haqiqiy .docx fayl emas (word/document.xml yo'q)");
-  const xml = markObjects(await docFile.async('string'));
+  const pictures: Pictures | undefined = withImages ? { links: parseLinks(await zip.file('word/_rels/document.xml.rels')?.async('string') ?? null), found: [] } : undefined;
+  const xml = markObjects(await docFile.async('string'), pictures);
   const numbering = parseNumbering(zip.file('word/numbering.xml') ? await zip.file('word/numbering.xml')!.async('string') : null);
   const counters = new Map<string, number[]>();
 
@@ -300,7 +376,7 @@ export async function extractDocxText(buffer: Buffer): Promise<DocxExtraction> {
   }
   const text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   emphasisUsed = /^\*[A-FА-Е]\)/m.test(text);
-  return { text, tables, emphasisUsed };
+  return { text, tables, emphasisUsed, images: pictures?.found ?? [], readImage: (path, maxBytes) => readCapped(zip.file(path), maxBytes) };
 }
 
 /** mammoth formulani tashlab yuboradi: zaxira yo'lidan oldin formulalar oddiy matnga aylantiriladi. */

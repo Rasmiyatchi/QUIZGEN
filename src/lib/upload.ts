@@ -1,4 +1,5 @@
 /** Fayl yuklash: fayl → savollar → saqlangan test. Kabinet va "Yangi test" sahifasi shu yerdan foydalanadi. */
+import { tooBigFile } from '../../shared/media';
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, useApi } from './api';
 import { useAppConfig } from './app-config';
@@ -32,11 +33,10 @@ export const splitOf = (saved: { parts?: Split['parts']; notice?: string }): Spl
 export interface FileDraft { title: string; questions: DraftQuestion[]; source: string; notice?: string }
 
 const UNREADABLE = "Bu fayldan savol topa olmadik. Savollar ++++ yoki 1., 2. bilan ajratilganini tekshiring.";
-const tooBig = (mb: number) => `Fayl ${mb} MB dan katta. Rasmlarni olib tashlab, qayta saqlab ko'ring.`;
 
 export function uploadProblem(e: unknown, maxMb: number): UploadProblem {
   if (!(e instanceof ApiError)) return { text: UNREADABLE, action: 'pick' };
-  if (e.status === 413) return { text: maxMb ? tooBig(maxMb) : e.message, action: 'pick' };
+  if (e.status === 413) return { text: maxMb ? tooBigFile(maxMb) : e.message, action: 'pick' };
   if (e.status === 402) return { text: e.message, action: 'plans' };
   if (e.code === 'VALIDATION') {
     // "questions.241.options.2": fayldagi bitta savol sig'magan, qolganlari joyida
@@ -67,7 +67,7 @@ export function useQuizUpload(onDone: (quiz: UploadedQuiz) => void, onDraft?: (d
     setProblem(null);
     if (/\.doc$/i.test(next.name)) return setProblem({ text: "Bu Word'ning eski formati (.doc). Faylni Word'da .docx qilib saqlang va qayta yuklang.", action: 'pick' });
     if (!FILE_TYPES.split(',').some((ext) => next.name.toLowerCase().endsWith(ext))) return setProblem({ text: 'Bu turdagi fayl ochilmaydi. Word (.docx), PDF yoki matn (.txt) fayl yuklang.', action: 'pick' });
-    if (maxMb && next.size > maxMb * 1024 * 1024) return setProblem({ text: tooBig(maxMb), action: 'pick' });
+    if (maxMb && next.size > maxMb * 1024 * 1024) return setProblem({ text: tooBigFile(maxMb), action: 'pick' });
     running.current = true;
     setBusy(true);
     try {

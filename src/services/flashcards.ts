@@ -6,6 +6,8 @@
  *   again → 0-quti (10 daqiqadan keyin), hard → joyida (yarim oraliq), good → +1 quti, easy → +2 quti.
  */
 import { getDatabase } from '../lib/db.ts';
+import { shownImages } from '../lib/question-order.ts';
+import type { WithImages } from '../../shared/media.ts';
 
 export type Grade = 'again' | 'hard' | 'good' | 'easy';
 export const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
@@ -25,7 +27,7 @@ export function nextState(box: number, grade: Grade, now: number): { box: number
   return { box: nb, dueAt: now + interval };
 }
 
-export interface Card {
+export interface Card extends WithImages {
   id: string;
   question: string;
   options: string[];
@@ -52,7 +54,7 @@ export function buildSession(userId: string, quizId: string, questions: any[], o
     const p = prog.get(q.id);
     return {
       id: q.id, question: q.question, options: q.options, correctAnswer: q.correctAnswer, explanation: q.explanation,
-      box: p ? p.box : 0, isNew: !p, dueAt: p ? p.due_at : null,
+      box: p ? p.box : 0, isNew: !p, dueAt: p ? p.due_at : null, ...shownImages(q),
     };
   });
   const due = all.filter((c) => !c.isNew && c.dueAt! <= now).sort((a, b) => a.dueAt! - b.dueAt!);

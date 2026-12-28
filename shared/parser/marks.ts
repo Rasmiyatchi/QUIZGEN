@@ -1,8 +1,18 @@
 /** Matnda ko'rinmaydigan narsalar: rasm va formula belgisi, daraja va indeks (v6/F0). */
 import type { DraftQuestion, ReviewReason } from '../draft.ts';
+import { IMAGE_MARK } from '../media.ts';
 
-export const IMAGE_MARK = '[rasm]';
+export { IMAGE_MARK };
 export const FORMULA_MARK = '[formula]';
+
+/**
+ * Fayldan olingan rasm matnda raqami bilan turadi: [rasm:0]. Savollar ajratilgach u rasmning o'ziga almashadi.
+ * Olib bo'lmagan rasm raqamsiz [rasm] bo'lib qoladi: bunday savolni egasi tekshiradi.
+ */
+export const IMAGE_REF = /\[rasm:(\d+)\]/g;
+export const imageRef = (n: number) => `[rasm:${n}]`;
+/** Yonma-yon turgan bir xil belgi bitta bo'ladi */
+export const joinMarks = (text: string) => text.replace(/(\[(?:rasm(?::\d+)?|formula)\])(?: \1)+/g, '$1');
 
 /** Savolning o'zida yoki variantlarida matnga o'tmagan narsa bormi */
 export function mediaReason(q: Pick<DraftQuestion, 'question' | 'options'>): Extract<ReviewReason, 'image' | 'formula'> | null {
@@ -11,9 +21,10 @@ export function mediaReason(q: Pick<DraftQuestion, 'question' | 'options'>): Ext
 }
 
 /** Suzib turgan rasm Word'da abzats boshiga yoziladi: "[rasm] 1. Savol" raqamni yashirmasligi uchun belgi oxiriga o'tadi */
-export const imageLast = (text: string) => text.replace(/^(?:\[rasm\]\s*)+(?!\[rasm\])(\S[\s\S]*)$/, `$1 ${IMAGE_MARK}`);
+export const imageLast = (text: string) =>
+  text.replace(/^((?:\[rasm(?::\d+)?\]\s*)+)(?!\[rasm[\]:])(\S[\s\S]*)$/, (_, marks: string, rest: string) => `${rest} ${[...new Set(marks.trim().split(/\s+/))].join(' ')}`);
 
-export const withoutMarks = (text: string) => text.replaceAll(IMAGE_MARK, '').replaceAll(FORMULA_MARK, '');
+export const withoutMarks = (text: string) => text.replaceAll(IMAGE_MARK, '').replace(IMAGE_REF, '').replaceAll(FORMULA_MARK, '');
 
 const pairs = (from: string, to: string) => { const glyphs = [...to]; return [...from].map((c, i): [string, string] => [c, glyphs[i]]); };
 const SUPERSCRIPT = new Map([

@@ -171,6 +171,11 @@ import { resumeRooms, stopRooms } from './src/services/room-board.ts';
 import { createAdminRouter } from './src/routes/admin.ts';
 import { buildSession as buildFlashSession, review as reviewFlashcard } from './src/services/flashcards.ts';
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { MEDIA_TYPES, mediaDir, mediaPath, onMediaFull, saveImage, sweepMedia, sweepStaging } from './src/lib/media.ts';
+import { shownImages } from './src/lib/question-order.ts';
+import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PLACE } from './shared/media.ts';
 import { enqueueAiJob, getAiJob, publicJobError, recoverAiJobs } from './src/services/ai-jobs.ts';
 import { AiBudgetError, AI_FAILED_MESSAGE, isKnownModel, onAiBudgetExhausted, onAiModelMissing } from './src/services/ai.service.ts';
 import { countReasons } from './shared/draft.ts';
@@ -197,6 +202,8 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
 });
+
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } });
 
 /** Fayl bilan ishlovchi marshrutlar uchun: FileParseError (429 navbat to'la, 422 timeout, 400 yaroqsiz) → mos status */
 function sendFileError(res: express.Response, err: any, fallbackStatus: number) {
@@ -317,6 +324,16 @@ async function startServer() {
 
   // O'z limiti bor yoki limitsiz yo'llar: kirish, monitoring, Telegram va to'lov webhook'lari (ular imzo bilan himoyalangan)
   const OWN_LIMIT = /^\/(health|telegram\/webhook|auth\/(check-login-code|telegram-code|telegram-widget|tma)|payments\/(click(\/(prepare|complete))?|payme))\/?$/;
+  // v6/F2 — savollardagi rasmlar. Ruxsat nomning o'zida (src/lib/media.ts), limitga kirmaydi: 200 rasmli test odatdagi statik fayl kabi ochiladi.
+  // ETag va Last-Modified yuborilmaydi: fayl vaqti variantlarning asl tartibini bildirib qo'yardi
+  app.get('/api/media/:file', (req, res) => {
+    const { file } = req.params;
+    if (!mediaPath(file)) return res.status(404).json({ error: 'Rasm topilmadi.' });
+    res.sendFile(file, { root: mediaDir(), etag: false, lastModified: false, maxAge: '365d', immutable: true, headers: { 'Content-Type': MEDIA_TYPES[file.split('.')[1]], 'X-Content-Type-Options': 'nosniff' } }, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'Rasm topilmadi.' });
+    });
+  });
+
   const generalLimiter = rateLimit({
     ...limiterBase,
     windowMs: 15 * 60 * 1000,
@@ -374,6 +391,12 @@ async function startServer() {
 
   // Google modelni topmasa (404): kuniga bir marta, qaysi sozlamani o'zgartirish bilan
   onAiModelMissing((text) => { for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text); });
+
+  // Rasmlar uchun joy tugasa: savollar rasmsiz saqlanaveradi, adminga kuniga bir marta xabar
+  onMediaFull((bytes) => {
+    const text = `<b>Rasmlar uchun joy tugadi</b>\n\nSavollardagi rasmlar ${(bytes / 1024 ** 3).toFixed(1)} GB joy egalladi. Yangi fayllarning matni saqlanyapti, rasmi esa qo'shilmayapti.\n\nNima qilish kerak: docs/RUNBOOK.md, "Disk to'lganda".`;
+    for (const id of adminIds) sendTelegramMessage(telegramBotToken, id, text);
+  });
 
   // Telegram Bot ishga tushirish
   if (telegramBotToken && env.NODE_ENV !== 'test') {
@@ -964,7 +987,7 @@ async function startServer() {
       const title = sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ""), 200);
 
       // 1-QADAM: HEMIS formati (bepul, kirish talab qilmaydi). Mehmonning fayli keshga yozilmaydi.
-      const draft = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { store: Boolean(req.user), forAi: true });
+      const draft = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { store: Boolean(req.user), forAi: true, userId: req.user?.uid });
       if (draft.success) {
         track('file_upload', req.user?.uid ?? null, { from: 'web', questions: draft.questions.length, unclear: draft.review.length });
         const unclear = countReasons(draft.review).answer;
@@ -1028,7 +1051,11 @@ async function startServer() {
   // 4.2. Matndan test yaratish
   // Umumiy sxemalar: barcha yaratish yo'llari (web, bot) bir xil qoidalar bilan QuizCreationService.publish dan o'tadi
   const visibilitySchema = z.enum(['private', 'unlisted', 'public']);
+  // Rasm avval alohida yuklanadi (fayldan o'qiladi yoki /api/media), savolda faqat nomi keladi. O'lchamini server o'zi biladi
+  const imageList = z.array(z.object({ file: z.string().max(60), w: z.number(), h: z.number() })).max(MAX_IMAGES_PER_PLACE);
+  const imageFields = { images: imageList.optional(), optionImages: z.array(imageList).max(6).optional() };
   const draftQuestionSchema = z.object({
+    ...imageFields,
     question: z.string().trim().min(1).max(2000),
     options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6),
     correctAnswer: z.number().int().min(-1).max(5),
@@ -1087,13 +1114,14 @@ async function startServer() {
   app.post('/api/drafts/file', requireAuth, upload.single('file'), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'Fayl yuklanmadi.' });
-      const d = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype);
+      const d = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { userId: req.user!.uid });
       if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
       track('file_upload', req.user!.uid, { from: 'web', questions: d.questions.length, unclear: d.review.length });
       res.json({
         success: true,
         questions: d.questions,
         review: d.review,
+        notice: d.notice,
         suggestedTitle: sanitizeString(req.file.originalname.replace(/\.[^/.]+$/, ''), 200),
         report: { ...d.report, questions: undefined }
       });
@@ -1151,6 +1179,19 @@ async function startServer() {
 
   // 4.4. Qo'lda savolma-savol test yaratish
   // 4.4. Qo'lda / nashr (qoralamadan): POST /api/quizzes/manual va POST /api/quizzes bir xil
+  // v6/F2 — muharrirdagi savolga rasm qo'shish. Rasm savol saqlanganda testga bog'lanadi, saqlanmasa bir kundan keyin o'chadi
+  const imageLimiter = rateLimit({ ...limiterBase, windowMs: 15 * 60 * 1000, max: limit(200), keyGenerator: (req) => `u:${req.user!.uid}` });
+  app.post('/api/media', requireAuth, imageLimiter, (req, res, next) => imageUpload.single('file')(req, res, (err: any) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `Rasm ${MAX_IMAGE_BYTES / 1024 / 1024} MB dan katta. Kichikroq rasm tanlang.`, code: 'FILE_TOO_LARGE' });
+    next(err);
+  }), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Rasm yuklanmadi.' });
+    const saved = saveImage(req.file.buffer, req.user!.uid);
+    if ('image' in saved) return res.json({ success: true, image: saved.image });
+    if (saved.error === 'full') return res.status(507).json({ error: "Hozir rasm saqlashga joy yo'q. Savolni rasmsiz saqlang va keyinroq qayta urinib ko'ring.", code: 'MEDIA_FULL' });
+    res.status(400).json({ error: 'Faqat PNG, JPEG, GIF yoki WebP rasm qo\'shiladi.', code: 'BAD_FILE' });
+  });
+
   const publishHandler = (req: express.Request, res: express.Response) => {
     try {
       const b = req.body as z.infer<typeof quizCreateSchema>;
@@ -1213,7 +1254,7 @@ async function startServer() {
     if (!quiz) return;
     const read = getReviewQuestions(quiz.id);
     const card = (q: (typeof read)[number]) => ({
-      id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText, position: q.position,
+      id: q.id, question: q.question, options: q.options, reviewReason: q.reviewReason, sourceText: q.sourceText, position: q.position, ...shownImages(q),
       // Belgilangan javob, yoki rasm va formula sabab to'xtagan savolda fayldagi javob
       ...(q.correctAnswer >= 0 && { correctAnswer: q.correctAnswer }),
     });
@@ -1287,6 +1328,7 @@ async function startServer() {
     timeLimitMinutes: z.number().int().min(0).max(600).optional(),
     isPublic: z.union([z.literal(0), z.literal(1)]).optional(),
     questions: z.array(z.object({
+      ...imageFields,
       id: z.string().max(100).optional(),
       question: z.string().trim().min(1).max(2000),
       options: z.array(z.string().max(1000)).min(2).max(6),
@@ -1370,7 +1412,9 @@ async function startServer() {
       res.setHeader('Content-Type', out.contentType);
       res.setHeader('Content-Disposition', contentDisposition(quiz.title, out.ext));
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.send(out.body);
+      if (!(out.body instanceof Readable)) return res.send(out.body);
+      // Yarmida xato chiqsa ulanish uziladi: brauzer chala faylni butun deb saqlamaydi
+      await pipeline(out.body, res).catch((e) => console.warn('[Eksport]', e?.message || e));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1392,6 +1436,7 @@ async function startServer() {
       if (!removed.length) {
         return res.status(400).json({ error: "Test o'chirilmadi." });
       }
+      sweepMedia(); // shu testdan boshqa joyda turmagan rasmlar
       // Joy bo'shadi: vaqtincha turgan test saqlanib qoladi
       const kept = keepTemporary(uid);
       res.json({ success: true, message: "Test muvaffaqiyatli o'chirildi.", removed, ...(kept.length && { kept }) });
@@ -1967,6 +2012,11 @@ async function startServer() {
         const gone = dropTemporary();
         if (gone) console.log(`[Vaqtincha testlar] muddati o'tgan ${gone} tasi o'chirildi`);
       } catch (e: any) { console.warn('[Vaqtincha testlar]', e.message); }
+      try {
+        const swept = sweepMedia();
+        sweepStaging();
+        if (swept) console.log(`[Rasmlar] hech qaysi testda turmagan ${swept} tasi o'chirildi`);
+      } catch (e: any) { console.warn('[Rasmlar]', e.message); }
     };
     timers.push(setTimeout(tick, 10_000), setInterval(tick, 30 * 60 * 1000));
     // v5/F8: kunlik eslatma har daqiqada tekshiriladi, vaqti kelgan odam bo'lmasa bitta qisqa so'rov

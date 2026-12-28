@@ -714,6 +714,36 @@ function migrate017Progress(db: any) {
   `);
 }
 
+/**
+ * v6/F2: savoldagi rasmlar. `media_files`: diskdagi har bir rasm bir marta (sha256 bo'yicha). `question_media`: qaysi savolning qayerida.
+ * slot: 'question' yoki variantning raqami ('0' dan). Bitta joydagi rasmlar tartibi `id` bo'yicha.
+ */
+function migrate018Media(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS media_files (
+      file TEXT PRIMARY KEY,
+      sha256 TEXT NOT NULL UNIQUE,
+      mime TEXT NOT NULL,
+      width INTEGER NOT NULL,
+      height INTEGER NOT NULL,
+      bytes INTEGER NOT NULL,
+      held_until INTEGER NOT NULL DEFAULT 0,
+      uploaded_by TEXT,
+      created_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS question_media (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      slot TEXT NOT NULL,
+      file TEXT NOT NULL REFERENCES media_files(file)
+    );
+    CREATE INDEX IF NOT EXISTS idx_question_media_question ON question_media(question_id);
+    CREATE INDEX IF NOT EXISTS idx_question_media_file ON question_media(file);
+    CREATE INDEX IF NOT EXISTS idx_media_files_owner ON media_files(uploaded_by);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -732,6 +762,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 15, name: 'order_proof_hash', up: migrate015ProofHash },
   { version: 16, name: 'exam_setup', up: migrate016ExamSetup },
   { version: 17, name: 'question_progress', up: migrate017Progress },
+  { version: 18, name: 'question_media', up: migrate018Media },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {
