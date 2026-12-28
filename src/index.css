@@ -34,6 +34,7 @@
   --qg-on-block-2: #d3dbec;
   --qg-margin: #e9a7a1;      /* daftar hoshiyasi */
   --qg-page: var(--qg-paper); /* oq sahifa foni. Mini App'da Telegram sarlavhasi bilan bir xil */
+  --qg-picture: #ffffff;     /* savoldagi rasm ostidagi fon: hamma mavzuda oq qog'oz */
 }
 
 [data-theme="dark"] {
@@ -94,6 +95,7 @@
   --color-desk: var(--qg-desk);
   --color-paper: var(--qg-paper);
   --color-page: var(--qg-page);
+  --color-picture: var(--qg-picture);
   --color-line: var(--qg-line);
   --color-ink: var(--qg-ink);
   --color-ink-2: var(--qg-ink-2);

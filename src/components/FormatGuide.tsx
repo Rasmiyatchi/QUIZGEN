@@ -31,7 +31,8 @@ export default function FormatGuide() {
           </div>
         ))}
       </div>
-      {bot && <p className="mt-4 text-ink-2">Faylni Telegram'da <a href={`https://t.me/${bot}`} target="_blank" rel="noreferrer" className="font-bold text-link underline">@{bot}</a> botiga yuborsangiz ham bo'ladi.</p>}
+      <p className="mt-4 text-ink-2">Word'dagi rasmlar ham olinadi. Savol rasmini savol matnidan keyin, variantlardan oldin qo'ying, variantnikini esa variantning o'zida.</p>
+      {bot && <p className="mt-2 text-ink-2">Faylni Telegram'da <a href={`https://t.me/${bot}`} target="_blank" rel="noreferrer" className="font-bold text-link underline">@{bot}</a> botiga yuborsangiz ham bo'ladi.</p>}
     </details>
   );
 }

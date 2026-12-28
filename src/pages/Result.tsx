@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
 import { parseTime } from '../lib/format';
 import { shareText } from '../lib/share';
+import { cn } from '../lib/utils';
 import ResultView from '../tma/ResultView';
 import { READY, sectionsOf } from '../tma/sections';
 import { isTma } from '../tma/sdk';
@@ -19,8 +20,10 @@ import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Pictures } from '../components/ui/Picture';
 import { ScoreCircle } from '../components/ui/ScoreCircle';
 import type { ExamSetup } from '../../shared/exam';
+import { optionName, textBeside, type WithImages } from '../../shared/media';
 import { percentText } from '../../shared/percent';
 import { drillPath } from '../../shared/progress';
 import type { SealId } from '../../shared/seals';
@@ -45,7 +48,7 @@ interface Attempt {
   setup?: ExamSetup & { quizIds?: string[] };
   room_id?: string;
 }
-interface Question { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
+interface Question extends WithImages { id?: string; question: string; options: string[]; correctAnswer: number; explanation?: string; /** Fayldagi o'rni, 1 dan */ position: number }
 interface Quiz { id: string; title: string; slug?: string; visibility?: string; ticket?: number | null; /** Vaqtincha saqlangan test shu paytda o'chadi, ms */ expires_at?: number; questions: Question[] }
 
 /** Baho so'zi: 12 tadan 10 ta va 7 ta chegarasi foizda */
@@ -53,6 +56,18 @@ const verdict = (percent: number) => (percent >= READY ? 'Imtihonga tayyorsiz' :
 /** Uzun natija halqadan chiqib ketmasin: belgilar soni bo'yicha o'lcham */
 const SCORE_SIZE: Record<number, string> = { 5: 'text-[64px]', 6: 'text-[54px]', 7: 'text-[46px]', 8: 'text-[40px]', 9: 'text-[36px]' };
 const duration = (s: number) => [s >= 3600 && `${Math.floor(s / 3600)} soat`, s >= 60 && `${Math.floor((s % 3600) / 60)} daqiqa`, s < 3600 && `${s % 60} soniya`].filter(Boolean).join(' ');
+
+/** Bitta javob. Rasmli variantda matn yoki harf yonida rasmning o'zi ham turadi */
+function Given({ q, k, right }: { q: Question; k: number; right?: boolean }) {
+  const images = q.optionImages?.[k];
+  return (
+    <div className={cn('min-w-0', right ? 'font-bold text-green' : 'text-red')}>
+      <span className="sr-only">{right ? "To'g'ri javob: " : 'Sizning javobingiz: '}</span>
+      <span className={cn(!right && 'line-through')}>{images?.length ? optionName(q, k) : q.options[k]}</span>
+      <Pictures images={images} alt={right ? "To'g'ri variant rasmi" : 'Siz tanlagan variant rasmi'} size="small" lazy className="my-1.5" />
+    </div>
+  );
+}
 
 export default function Result() {
   const { resultId } = useParams();
@@ -145,11 +160,12 @@ export default function Result() {
               <div className="flex gap-3">
                 {showAll && <span className="shrink-0 font-mono font-bold text-ink-3">{n}</span>}
                 <div className="min-w-0">
-                  <p className="text-[17px] leading-normal font-bold break-words whitespace-pre-wrap">{q.question}</p>
-                  <p className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 break-words">
-                    {!right && <span className="min-w-0 text-red line-through"><span className="sr-only">Sizning javobingiz: </span>{mine === -1 ? 'javobsiz' : q.options[mine]}</span>}
-                    <span className="min-w-0 font-bold text-green"><span className="sr-only">To'g'ri javob: </span>{q.options[q.correctAnswer]}</span>
-                  </p>
+                  <p className="text-[17px] leading-normal font-bold break-words whitespace-pre-wrap">{textBeside(q.question, q.images)}</p>
+                  <Pictures images={q.images} alt="Savol rasmi" size="option" lazy className="my-2" />
+                  <div className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 break-words">
+                    {!right && (mine === -1 ? <span className="min-w-0 text-red line-through"><span className="sr-only">Sizning javobingiz: </span>javobsiz</span> : <Given q={q} k={mine} />)}
+                    <Given q={q} k={q.correctAnswer} right />
+                  </div>
                   {q.explanation && <p className="mt-2 border-l-4 border-pen/40 pl-3.5 text-ink-2">{q.explanation}</p>}
                 </div>
               </div>

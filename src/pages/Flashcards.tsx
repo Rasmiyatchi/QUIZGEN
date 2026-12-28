@@ -11,9 +11,11 @@ import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Segments } from '../components/ui/Segments';
+import { Pictures } from '../components/ui/Picture';
+import { textBeside, type WithImages } from '../../shared/media';
 
 type Grade = 'again' | 'hard' | 'good' | 'easy';
-interface Card { id: string; question: string; options: string[]; correctAnswer: number; explanation?: string; box: number; isNew: boolean }
+interface Card extends WithImages { id: string; question: string; options: string[]; correctAnswer: number; explanation?: string; box: number; isNew: boolean }
 interface Stats { total: number; due: number; fresh: number; learned: number; nextDueAt: number | null }
 interface Session { title: string; cards: Card[]; stats: Stats }
 
@@ -185,7 +187,9 @@ export default function Flashcards() {
       );
     }
 
-    const answer = card.options[card.correctAnswer] ?? '';
+    const images = card.optionImages?.[card.correctAnswer];
+    const answer = textBeside(card.options[card.correctAnswer] ?? '', images);
+    const question = textBeside(card.question, card.images);
     return (
       <div className="mx-auto flex w-full max-w-[820px] grow flex-col pt-5 sm:justify-center sm:px-6 sm:py-8">
         <div className="px-4 sm:px-0">
@@ -198,12 +202,14 @@ export default function Flashcards() {
           <div key={at} className={cn('grid grow cursor-pointer transition-transform duration-500 transform-style-3d', flipped && 'rotate-y-180')}>
             <Face ref={front} hidden={flipped} label={`Kartochka ${at + 1}`} aside={card.isNew ? 'yangi' : 'takror'}>
               <p className="text-ink-3">Savol</p>
-              <h1 className={big(card.question)}>{card.question}</h1>
+              <h1 className={big(question)}>{question || <span className="sr-only">Savol rasmda</span>}</h1>
+              <Pictures images={card.images} alt="Savol rasmi" size="option" className="justify-center" />
               {tma && <button type="button" onClick={flip} className="mt-auto flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-pen/50 px-3 font-semibold text-ink-2"><RefreshCw className="size-4.5 shrink-0" aria-hidden="true" />Javobni ko'rish uchun aylantiring</button>}
             </Face>
             <Face ref={back} back hidden={!flipped} label={`Kartochka ${at + 1}`} aside="javob">
-              <p className="line-clamp-3 text-ink-3">{card.question}</p>
-              <p className={cn(big(answer), 'text-green')}>{answer}</p>
+              <p className="line-clamp-3 text-ink-3">{question}</p>
+              {(answer || !images) && <p className={cn(big(answer), 'text-green')}>{answer}</p>}
+              <Pictures images={images} alt="Javob rasmi" size="option" className="justify-center" />
               {card.explanation && <p className="max-w-[56ch] text-ink-2">{card.explanation}</p>}
             </Face>
           </div>

@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, Pencil, X } from 'lucide-react';
 import { ApiError, useApi } from '../lib/api';
 import type { Split } from '../lib/upload';
-import { ACCEPT_TEXT, countReasons, isMediaReason, mediaLines, REVIEW_REASON_TEXT, type ReviewReason } from '../../shared/draft';
+import { acceptText, countReasons, isMediaReason, mediaLines, reasonOf, type ReviewReason } from '../../shared/draft';
+import { textBeside, type WithImages } from '../../shared/media';
 import { cn } from '../lib/utils';
 import { useMainButton } from '../tma/hooks';
 import BackLink from '../components/BackLink';
@@ -11,13 +12,13 @@ import PageLoading from '../components/PageLoading';
 import ShareQuiz from '../components/ShareQuiz';
 import TemporaryNote from '../components/TemporaryNote';
 import { useToast } from '../components/Toast';
-import { AnswerOption } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Marked } from '../components/ui/Marked';
+import { Choice, Pictures } from '../components/ui/Picture';
 import { Ticket } from '../components/ui/Ticket';
 
-interface Item {
+interface Item extends WithImages {
   id: string;
   question: string;
   options: string[];
@@ -42,8 +43,9 @@ interface Data {
 const SEPARATOR = /^\s*(\+{3,}|={3,})\s*$/;
 const MARK = /^\s*[#*]|\(\+\)\s*$/;
 
-function reasonText({ reviewReason, sourceText, fileAnswer }: Item): string {
-  if (isMediaReason(reviewReason)) return `${REVIEW_REASON_TEXT[reviewReason]}${fileAnswer === undefined ? ". To'g'ri javob ham aniq emas" : ''}`;
+function reasonText(q: Item): string {
+  const { reviewReason, sourceText, fileAnswer } = q;
+  if (isMediaReason(reviewReason)) return `${reasonOf(q)}${fileAnswer === undefined ? ". To'g'ri javob ham aniq emas" : ''}`;
   const lines = (sourceText || '').split('\n');
   const hemis = lines.some((l) => SEPARATOR.test(l));
   if (reviewReason === 'multiple') return hemis ? `${lines.filter((l) => /^\s*#/.test(l)).length || 'Bir nechta'} ta variant # bilan belgilangan`.replace('nechta ta', 'nechta') : "Bir nechta variant to'g'ri deb belgilangan";
@@ -196,15 +198,16 @@ export default function Review() {
                 ))}
               </div>
               <Ticket tone="soft" className="grow" title={<span className="flex items-center gap-3 text-base font-bold"><Pencil className="size-5 shrink-0" strokeWidth={2.3} aria-hidden="true" />{reasonText(active)}</span>}>
-                <h2 className="text-[clamp(21px,2vw,26px)] leading-[1.3] font-bold tracking-[-0.01em] text-balance break-words whitespace-pre-wrap">{active.question}</h2>
+                <h2 className="text-[clamp(21px,2vw,26px)] leading-[1.3] font-bold tracking-[-0.01em] text-balance break-words whitespace-pre-wrap">{textBeside(active.question, active.images)}</h2>
+                <Pictures key={active.id} images={active.images} alt="Savol rasmi" className="mt-4" />
                 <div className="mt-5.5 flex flex-col gap-2.5">
                   {active.options.map((o, k) => (
-                    <AnswerOption key={k} letter={String.fromCharCode(65 + k)} state={(active.answer ?? active.fileAnswer) === k ? 'correct' : 'idle'} pressed={active.answer === k} onSelect={active.removed ? undefined : () => mark(active, k)} className={cn('min-h-14.5 rounded-[14px]', active.removed && 'opacity-60')}>{o}</AnswerOption>
+                    <Choice key={`${active.id}-${k}`} text={o} images={active.optionImages?.[k]} letter={String.fromCharCode(65 + k)} state={(active.answer ?? active.fileAnswer) === k ? 'correct' : 'idle'} pressed={active.answer === k} onSelect={active.removed ? undefined : () => mark(active, k)} className={cn('min-h-14.5 rounded-[14px]', active.removed && 'opacity-60')} />
                   ))}
                 </div>
                 {isMediaReason(active.reviewReason) && (
                   <div className="mt-5.5 flex flex-wrap gap-2.5">
-                    {waits(active) && active.fileAnswer !== undefined && <Button size="sm" className="min-h-12 rounded-xl px-5" onClick={() => mark(active, active.fileAnswer!)}>{ACCEPT_TEXT[active.reviewReason]}</Button>}
+                    {waits(active) && active.fileAnswer !== undefined && <Button size="sm" className="min-h-12 rounded-xl px-5" onClick={() => mark(active, active.fileAnswer!)}>{acceptText(active)}</Button>}
                     <Button variant="outline" size="sm" className="min-h-12 rounded-xl px-5" onClick={() => remove(active, !active.removed)}>{active.removed ? 'Testga qaytarish' : 'Testdan olib tashlash'}</Button>
                   </div>
                 )}
@@ -212,7 +215,7 @@ export default function Review() {
                   <span aria-live="polite" className="text-ink-2">{active.removed ? 'Bu savol testda yo\'q.'
                     : active.answer !== null ? "Belgilandi. O'zgartirish uchun boshqasini bosing."
                     : !isMediaReason(active.reviewReason) ? "To'g'ri variantni bosing."
-                    : active.fileAnswer === undefined ? `${ACCEPT_TEXT[active.reviewReason]} bo'lsa, to'g'ri variantni bosing.` : 'Yashil variant faylda belgilangan.'}</span>
+                    : active.fileAnswer === undefined ? `${acceptText(active)} bo'lsa, to'g'ri variantni bosing.` : 'Yashil variant faylda belgilangan.'}</span>
                   {nextOpen !== undefined && <Button variant="outline" size="sm" className="min-h-12 rounded-xl border-pen px-5 text-link" onClick={() => setAt(nextOpen)}>{media.length ? 'Keyingi savol' : 'Keyingi noaniq savol'}</Button>}
                 </div>
               </Ticket>

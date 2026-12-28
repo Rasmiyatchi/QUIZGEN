@@ -1,8 +1,10 @@
 /** v5 F6 qabuli: Mini App oqimi ?tma=mock bilan (src/dev/tma-mock.ts). initData haqiqiydagidek bot tokeni bilan imzolanadi. */
 import { expect, test, type Page } from '@playwright/test';
 import crypto, { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { png } from '../tests/helpers/images.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const HOUR = 3600;
@@ -212,6 +214,34 @@ test("xona o'z sozlamasi bilan: hammaga bir xil son", async ({ page }) => {
   // Xonada sozlamani odam o'zi o'zgartirmaydi
   await page.getByRole('button', { name: /Savollar xaritasini ochish/ }).click();
   await expect(page.getByRole('button', { name: 'Boshqa sozlama' })).toHaveCount(0);
+});
+
+test("rasmli savol: bosilsa oynada ochiladi, Telegram'ning orqaga tugmasi oynani yopadi", async ({ page }) => {
+  const id = newId(), quiz = seed(id), t = tg(page);
+  const media = path.join(process.env.E2E_DATA_DIR!, 'mini-app', 'media');
+  fs.mkdirSync(media, { recursive: true });
+  const add = (question: number, slot: string, w: number, h: number) => {
+    const file = `${crypto.randomBytes(16).toString('hex')}.png`;
+    fs.writeFileSync(path.join(media, file), png(w, h, [40, 80, 160]));
+    db((d) => {
+      d.prepare("INSERT INTO media_files (file, sha256, mime, width, height, bytes, created_at) VALUES (?, ?, 'image/png', ?, ?, 1, 0)").run(file, file, w, h);
+      d.prepare('INSERT INTO question_media (question_id, slot, file) VALUES (?, ?, ?)').run(`${quiz}-${question}`, slot, file);
+    });
+  };
+  add(0, 'question', 1400, 300);
+  add(0, '2', 200, 700);
+  await open(page, id, { path: `/quiz/${quiz}` });
+  const picture = page.getByRole('img', { name: 'Savol rasmi' });
+  await expect(picture).toBeVisible();
+  await expect.poll(() => page.evaluate(() => [...document.images].filter((x) => !x.naturalWidth).length)).toBe(0);
+  await noSideScroll(page);
+  await page.getByRole('button', { name: /^Savol rasmi/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Savol rasmi' })).toBeVisible();
+  await t.back.dispatchEvent('click');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('SAVOL № 1')).toBeVisible();
+  await page.getByRole('img', { name: 'C variant rasmi' }).click();
+  await expect(page.getByRole('button', { pressed: true }).filter({ has: page.getByRole('img', { name: 'C variant rasmi' }) })).toHaveCount(1);
 });
 
 test('kartochka: "Bilaman" va "Yana ko\'rsat"', async ({ page }) => {

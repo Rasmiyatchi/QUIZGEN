@@ -1,11 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Flag, Info, LayoutGrid, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
+import type { AnswerState } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
+import { Choice, Pictures } from '../components/ui/Picture';
 import { QuestionMap, type MapCell } from '../components/ui/QuestionMap';
 import { Segments } from '../components/ui/Segments';
+import { textBeside, type WithImages } from '../../shared/media';
 import { useMainButton, useNoVerticalSwipes, useSecondaryButton } from './hooks';
 
 type Mode = 'study' | 'exam' | 'retry_wrong';
@@ -16,7 +18,7 @@ interface QuizViewProps {
   mode: Mode;
   /** Reja yoki daftardan ochilgan mashq nomi: rejim o'rnida yoziladi */
   drill?: string;
-  question: { question: string; options: string[] };
+  question: WithImages & { question: string; options: string[] };
   at: number;
   total: number;
   done: number;
@@ -67,7 +69,8 @@ export default function QuizView(p: QuizViewProps) {
   // Uzun savoldan keyingisi boshidan ko'rinsin
   useEffect(() => { window.scrollTo(0, 0); }, [at]);
   const go = (index: number) => { setMap(false); p.onGo(index); };
-  const long = p.question.question.length > 180;
+  const text = textBeside(p.question.question, p.question.images);
+  const long = text.length > 180;
 
   return (
     <div className="flex flex-col gap-3.5 px-4 pt-1.5 pb-[calc(24px+var(--safe-bottom))] sm:mx-auto sm:w-full sm:max-w-[640px]">
@@ -91,13 +94,14 @@ export default function QuizView(p: QuizViewProps) {
             <span className="flex items-center gap-2 font-mono text-sm font-bold text-link">SAVOL № {at + 1}{p.flagged && <Flag className="size-4 fill-marker text-ink" aria-label="belgilangan" />}</span>
             {p.mistaken && <span className="rounded-full border border-marker bg-marker-soft px-2.5 py-0.5 text-sm font-bold">avval adashgansiz</span>}
           </div>
-          <h1 className={cn('px-4 pt-4 pb-4.5 leading-[1.38] font-bold break-words whitespace-pre-wrap', long ? 'text-[17px]' : 'text-[19px]')}>{p.question.question}</h1>
+          <h1 className={cn('px-4 pt-4 pb-4.5 leading-[1.38] font-bold break-words whitespace-pre-wrap', long ? 'text-[17px]' : 'text-[19px]')}>{text || <span className="sr-only">Savol rasmda</span>}</h1>
+          <Pictures key={at} images={p.question.images} alt="Savol rasmi" className={cn('px-4 pb-4.5', text && '-mt-1')} />
         </div>
       </section>
 
       <div className="flex flex-col gap-2.5">
         {p.question.options.map((o, k) => (
-          <AnswerOption key={`${at}-${k}`} letter={String.fromCharCode(65 + k)} state={p.stateOf(k)} pressed={k === p.mine} onSelect={p.revealed ? undefined : () => p.onPick(k)} className="min-h-13 gap-3 rounded-btn border-[1.5px] px-3.5 py-2 text-base">{o}</AnswerOption>
+          <Choice key={`${at}-${k}`} text={o} images={p.question.optionImages?.[k]} letter={String.fromCharCode(65 + k)} state={p.stateOf(k)} pressed={k === p.mine} onSelect={p.revealed ? undefined : () => p.onPick(k)} className="min-h-13 gap-3 rounded-btn border-[1.5px] px-3.5 py-2 text-base" />
         ))}
       </div>
 

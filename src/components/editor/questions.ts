@@ -1,6 +1,7 @@
 /** Tahrirdagi savollar: "Yangi test" va muharrir uchun umumiy holat va tekshiruvlar. */
 import { useCallback, useRef, useState } from 'react';
 import { isMediaReason, type DraftQuestion } from '../../../shared/draft';
+import { markedText, textBeside, type Img } from '../../../shared/media';
 
 export interface EditableQuestion extends DraftQuestion {
   /** Ro'yxatdagi doimiy belgi: savol o'chirilsa ham boshqalarining maydonlari almashib ketmaydi */
@@ -11,22 +12,42 @@ export interface EditableQuestion extends DraftQuestion {
 export type Change = (q: EditableQuestion) => EditableQuestion;
 
 let serial = 0;
-export const editable = (q: DraftQuestion & { id?: string }): EditableQuestion => ({ ...q, key: q.id || `yangi${++serial}` });
+/** Rasmi ko'rinib turgan joyda matndagi [rasm] belgisi yashiriladi, saqlashda qaytadi (cleaned) */
+export const editable = (q: DraftQuestion & { id?: string }): EditableQuestion => ({
+  ...q, key: q.id || `yangi${++serial}`, question: textBeside(q.question, q.images), options: q.options.map((o, i) => textBeside(o, q.optionImages?.[i])),
+});
 export const MAX_OPTIONS = 6;
 
 /** Tekshirilmagan savol (javobi noaniq, rasmi yoki formulasi o'tmagan): shundayligicha ham saqlanadi, keyin tuzatiladi */
 export const isOpen = (q: DraftQuestion) => Boolean(q.needsReview) && (q.correctAnswer < 0 || isMediaReason(q.reviewReason));
 
+const optionText = (q: DraftQuestion, i: number) => markedText((q.options[i] ?? '').trim(), q.optionImages?.[i]);
+
 export function problemOf(q: DraftQuestion): string | null {
-  if (!q.question.trim()) return 'savol matnini yozing';
-  if (q.options.filter((o) => o.trim()).length < 2) return 'kamida ikkita variant yozing';
-  return isOpen(q) || q.options[q.correctAnswer]?.trim() ? null : "to'g'ri javobning harfini bosing";
+  if (!markedText(q.question.trim(), q.images)) return 'savol matnini yozing';
+  if (q.options.filter((_, i) => optionText(q, i)).length < 2) return 'kamida ikkita variant yozing';
+  return isOpen(q) || optionText(q, q.correctAnswer) ? null : "to'g'ri javobning harfini bosing";
+}
+
+/** Savolning (slot = null) yoki variantning rasmlarini almashtiradi. */
+export function changeImages(q: EditableQuestion, slot: number | null, change: (list: Img[]) => Img[]): EditableQuestion {
+  const list = change((slot === null ? q.images : q.optionImages?.[slot]) || []);
+  const next = slot === null
+    ? { ...q, images: list, question: textBeside(q.question, list) }
+    : { ...q, options: q.options.map((o, i) => (i === slot ? textBeside(o, list) : o)), optionImages: q.options.map((_, i) => (i === slot ? list : q.optionImages?.[i] || [])) };
+  // Fayldan olinmagan rasm o'rniga o'zi rasm qo'ydi: faqat javobi noma'lum bo'lsa tekshirish qoladi
+  if (!q.needsReview || q.reviewReason !== 'image' || !list.length) return next;
+  return q.correctAnswer < 0 ? { ...next, reviewReason: 'none' } : { ...next, needsReview: false };
 }
 
 /** Serverga yuboriladigan shakl: bo'sh variantlar tushib qoladi, to'g'ri javob o'rni shunga qarab suriladi */
 export function cleaned(q: EditableQuestion): DraftQuestion {
-  const kept = q.options.map((text, i) => ({ text: text.trim(), i })).filter((o) => o.text);
-  const base = { question: q.question.trim(), options: kept.map((o) => o.text), correctAnswer: kept.findIndex((o) => o.i === q.correctAnswer), explanation: q.explanation };
+  const kept = q.options.map((_, i) => ({ text: optionText(q, i), i })).filter((o) => o.text);
+  const base = {
+    question: markedText(q.question.trim(), q.images), options: kept.map((o) => o.text), correctAnswer: kept.findIndex((o) => o.i === q.correctAnswer), explanation: q.explanation,
+    // Bo'sh ro'yxat ham yuboriladi: berilmasa, server eski rasmni joyida qoldiradi
+    images: q.images || [], optionImages: kept.map((o) => q.optionImages?.[o.i] || []),
+  };
   return isOpen(q) ? { ...base, needsReview: true, reviewReason: q.reviewReason, sourceText: q.sourceText?.slice(0, 4000) } : base;
 }
 

@@ -10,17 +10,19 @@ import { isTma } from '../tma/sdk';
 import ExamSetup, { setupUrl, type SetupInfo, type SetupSource } from '../components/ExamSetup';
 import PageLoading from '../components/PageLoading';
 import { useToast } from '../components/Toast';
-import { AnswerOption, type AnswerState } from '../components/ui/AnswerOption';
+import type { AnswerState } from '../components/ui/AnswerOption';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Choice, Pictures, usePreload } from '../components/ui/Picture';
 import { QuestionMap, type MapCell } from '../components/ui/QuestionMap';
 import { Ticket } from '../components/ui/Ticket';
 import { ASK_FROM, type ExamSetup as Setup } from '../../shared/exam';
+import { optionName, textBeside, type WithImages } from '../../shared/media';
 import { DRILL_NAMES, toDrill } from '../../shared/progress';
 
 type Mode = 'study' | 'exam' | 'retry_wrong';
-interface Question { question: string; options: string[] }
+interface Question extends WithImages { question: string; options: string[] }
 interface Feedback { isCorrect: boolean; correctAnswer: number; explanation?: string }
 interface Run {
   id: string;
@@ -242,6 +244,7 @@ export default function Quiz() {
     // Uzun savolda sahifa pastda qolgan bo'lsa, yangi savol boshidan ko'rinsin
     window.requestAnimationFrame(() => { if ((card.current?.getBoundingClientRect().top ?? 0) < 0) card.current?.scrollIntoView({ block: 'start' }); });
   };
+  usePreload(run?.questions[at + 1]);
   const card = useRef<HTMLElement>(null);
   // Joy va belgi React holati yangilangach yoziladi. Telegram tugmasidan kelgan bosishda setTimeout erta ishlab, eski joyni yozardi.
   const moved = useRef(false);
@@ -349,6 +352,7 @@ export default function Quiz() {
   const canSetup = Boolean(quizId) && !drill && mode !== 'retry_wrong' && !run.roomId && (Boolean(run.setup) || total > ASK_FROM);
   const study = mode === 'study';
   const current = questions[at];
+  const text = textBeside(current.question, current.images);
   const mine = answers[at];
   const shown = study ? feedback[at] : undefined;
   const cells: MapCell[] = answers.map((a, i) => ({ flagged: flags[i], state: a === -1 ? 'empty' : study && feedback[i] ? (feedback[i].isCorrect ? 'correct' : 'wrong') : 'answered' }));
@@ -360,7 +364,7 @@ export default function Quiz() {
     return k === mine ? 'selected' : 'idle';
   };
   const hint = shown
-    ? shown.isCorrect ? "To'g'ri." : `Xato. To'g'ri javob: ${current.options[shown.correctAnswer]}. Savol «Xatolarim»ga tushdi.`
+    ? shown.isCorrect ? "To'g'ri." : `Xato. To'g'ri javob: ${optionName(current, shown.correctAnswer)}. Savol «Xatolarim»ga tushdi.`
     : study ? (mine === -1 ? 'Javobni tanlang, natija darhol chiqadi.' : 'Tekshirilmoqda…')
     : mine === -1 ? "To'g'ri javoblar yakunda ochiladi." : "Yakunlaguncha javobni almashtirsangiz bo'ladi.";
   const note = shown?.explanation && !PLAIN.has(shown.explanation) ? shown.explanation : null;
@@ -437,10 +441,11 @@ export default function Quiz() {
               </button>
             )}
           >
-            <h1 className={cn('min-h-[2.5em] leading-tight font-bold tracking-[-0.015em] break-words whitespace-pre-wrap', current.question.length > 180 ? 'text-xl sm:text-2xl' : 'text-[clamp(24px,2.4vw,34px)] text-balance')}>{current.question}</h1>
+            <h1 className={cn('leading-tight font-bold tracking-[-0.015em] break-words whitespace-pre-wrap', !current.images && 'min-h-[2.5em]', text.length > 180 ? 'text-xl sm:text-2xl' : 'text-[clamp(24px,2.4vw,34px)] text-balance')}>{text || <span className="sr-only">Savol rasmda</span>}</h1>
+            <Pictures key={at} images={current.images} alt="Savol rasmi" className={text ? 'mt-5' : ''} />
             <div className="mt-7 grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-3">
               {current.options.map((o, k) => (
-                <AnswerOption key={`${at}-${k}`} letter={String.fromCharCode(65 + k)} state={stateOf(k)} pressed={k === mine} onSelect={shown ? undefined : () => pick(k)}>{o}</AnswerOption>
+                <Choice key={`${at}-${k}`} text={o} images={current.optionImages?.[k]} letter={String.fromCharCode(65 + k)} state={stateOf(k)} pressed={k === mine} onSelect={shown ? undefined : () => pick(k)} />
               ))}
             </div>
             <div aria-live="polite" className="mt-7 min-h-6.5 text-[17px] text-ink-2">

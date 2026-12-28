@@ -18,7 +18,7 @@ const BADGE: Record<AnswerState, string> = {
 // Holat rangdan tashqari belgi va matn bilan ham bildiriladi
 const SR: Record<AnswerState, string> = { idle: '', selected: '', correct: "To'g'ri javob:", wrong: 'Xato javob:' };
 
-interface AnswerOptionProps {
+export interface AnswerOptionProps {
   /** A, B, C… */
   letter: string;
   state?: AnswerState;
