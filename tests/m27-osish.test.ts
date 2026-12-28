@@ -35,7 +35,8 @@ const savedEnv = { TELEGRAM_BOT_USERNAME: env.TELEGRAM_BOT_USERNAME, APP_URL: en
 let srv: TestServer;
 let anon: ReturnType<typeof api>, ADMIN: ReturnType<typeof api>;
 let sent: { chat: string; text: string; keyboard: any[][] }[] = [];
-let USER = 970000;
+// Boshqa test fayllari ishlatmaydigan oraliq: CI'da hammasi bitta bazada yuradi
+let USER = 870000;
 let n = 0;
 
 const sql = (q: string, ...a: any[]) => getDatabase().prepare(q).all(...a) as any[];
@@ -58,7 +59,7 @@ const until = async (ok: () => unknown, what: string) => { for (const end = Date
 const quiet = () => new Promise((r) => setTimeout(r, 60));
 
 before(async () => {
-  srv = await startTestServer({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: 'qbot' });
+  srv = await startTestServer({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: 'qbot', JWT_SECRET: env.JWT_SECRET }); // .env yo'q joyda har jarayon o'zicha kalit yaratadi
   initDatabase();
   anon = api(srv.url);
   ADMIN = api(srv.url, (await adminLogin(srv.url)).token);
