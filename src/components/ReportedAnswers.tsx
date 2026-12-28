@@ -32,6 +32,8 @@ export default function ReportedAnswers({ quizId, list, onDecided }: { quizId: s
   const [at, setAt] = useState(() => Math.max(0, list.findIndex((q) => q.id === wanted)));
   /** Shu sahifada qaror qilinganlari: savol → javob */
   const [decided, setDecided] = useState<Record<string, number>>({});
+  /** Javobi kutilayotgan so'rovlar: "Tuzatildi" faqat saqlangandan keyin yoziladi */
+  const [saving, setSaving] = useState(0);
   const q = list[at];
   const now = decided[q.id] ?? q.correctAnswer;
   const done = q.id in decided;
@@ -40,12 +42,15 @@ export default function ReportedAnswers({ quizId, list, onDecided }: { quizId: s
   const decide = async (answer: number) => {
     const before = { ...decided };
     setDecided((d) => ({ ...d, [q.id]: answer }));
+    setSaving((n) => n + 1);
     try {
       await api('PATCH', `/api/quizzes/${quizId}/questions/${q.id}/answer`, { correctAnswer: answer });
       onDecided(q.id, answer);
     } catch (e: any) {
       setDecided(before);
       toast.error(e.offline ? 'Internet uzildi, javob saqlanmadi. Yana bir marta bosing.' : e.message);
+    } finally {
+      setSaving((n) => n - 1);
     }
   };
   return (
@@ -69,7 +74,7 @@ export default function ReportedAnswers({ quizId, list, onDecided }: { quizId: s
         </div>
         {q.none > 0 && <p className="mt-3 text-ink-2">{q.none} kishi: to'g'ri javob variantlarda yo'q. Variantni muharrirda o'zgartirasiz.</p>}
         <div className="mt-5.5 flex min-h-12 flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
-          <span aria-live="polite" className="text-ink-2">{!done ? "To'g'ri variantni bosing yoki hozirgisini qoldiring." : now === q.correctAnswer ? 'Javob joyida qoldi.' : "Tuzatildi. Avvalgi natijalar o'zgarmadi."}</span>
+          <span aria-live="polite" className="text-ink-2">{!done ? "To'g'ri variantni bosing yoki hozirgisini qoldiring." : saving > 0 ? 'Saqlanmoqda…' : now === q.correctAnswer ? 'Javob joyida qoldi.' : "Tuzatildi. Avvalgi natijalar o'zgarmadi."}</span>
           {!done ? <Button variant="outline" size="sm" className="min-h-12 rounded-xl px-5" onClick={() => decide(q.correctAnswer)}>Hozirgi javob to'g'ri</Button>
             : next !== undefined && <Button variant="outline" size="sm" className="min-h-12 rounded-xl border-pen px-5 text-link" onClick={() => setAt(next)}>Keyingi savol</Button>}
         </div>
