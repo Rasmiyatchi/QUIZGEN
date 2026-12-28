@@ -5,7 +5,6 @@
  * Holat bazada (lib/bot-quiz.ts), jarayonda faqat hozir yuborilayotganlar ro'yxati turadi. Vaqtni bitta taymer sikli yuritadi:
  * server.ts har soniyada runQuizTimers() ni chaqiradi.
  */
-import { GrammyError, HttpError, InputFile, type Api } from 'grammy';
 import { abandonBotAttempts, createAttempt, getAttempt, getDatabase, getQuestion, getQuiz, getQuizCard, keepAsked, updateAttemptAnswers, type QuizRecord } from '../lib/db.ts';
 import { canViewQuiz } from '../lib/access.ts';
 import {
@@ -16,16 +15,13 @@ import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { reportTelegramError } from '../lib/error-report.ts';
 import { track } from '../lib/events.ts';
 import { pickQuestions, seenCounts } from '../lib/exam-setup.ts';
-import { mediaPath } from '../lib/media.ts';
 import { listOpenMistakes } from '../lib/mistakes.ts';
 import { buildOrder, resolveOrder, type OrderItem } from '../lib/question-order.ts';
 import { finalizeAttempt } from '../routes/attempts.ts';
 import type { PickOrder } from '../../shared/exam.ts';
-import type { Img } from '../../shared/media.ts';
 import { NO_PICK, NOT_FOUND, quizPausedScreen, quizResultScreen, weakClosedText, type QuizChoices, type QuizSetup, type Screen } from './cards.ts';
 import { askParts, BOT_QUESTIONS, canAsk, type AskPart } from './poll.ts';
-
-export interface Host { api: Api; token: string; appUrl: string }
+import { failureOf, html, sendPart, type Host } from './send-question.ts';
 
 /** Sozlamasiz boshlash: oldingi versiya xabarlaridagi "Botda 10 ta savol" tugmasi */
 const QUICK: QuizSetup = { count: BOT_QUESTIONS, seconds: 0, pick: 'random' };
@@ -34,38 +30,10 @@ const MAX_REFUSED = 3;
 /** Vaqtsiz quizda savol kechasi bilan turib qolishi mumkin: sarflangan vaqtga bundan ko'pi qo'shilmaydi */
 const LONGEST_THINK_MS = 5 * 60_000;
 
-const html = { parse_mode: 'HTML' as const, link_preview_options: { is_disabled: true } };
 const isAnswered = (given: (number | null)[], i: number) => (given[i] ?? -1) >= 0;
 const say = ({ api }: Host, userId: string, { text, ...extra }: Screen) => api.sendMessage(userId, text, { ...html, ...extra });
 
 // ---------- Savol yuborish ----------
-
-class NoImage extends Error {}
-/** Telegram rasm qilib oladigan o'lcham. Uzun formula kabi rasm fayl bo'lib ketadi: u ham ochiladi */
-const isPhoto = ({ w, h }: Img) => w + h <= 10_000 && Math.max(w, h) <= 20 * Math.min(w, h);
-function inputMedia(images: Img[]): { type: 'photo' | 'document'; media: InputFile }[] {
-  // Bitta to'plamda rasm va fayl aralashmaydi
-  const type = images.every(isPhoto) ? 'photo' : 'document';
-  return images.map(({ file }) => {
-    const path = mediaPath(file);
-    if (!path) throw new NoImage('Savolning rasmi diskda yo\'q');
-    return { type, media: new InputFile(path) };
-  });
-}
-
-async function sendPart({ api }: Host, userId: string, part: AskPart, seconds: number): Promise<{ message_id: number; poll?: { id: string } }> {
-  if (part.kind === 'text') return api.sendMessage(userId, part.html, html);
-  if (part.kind === 'images') {
-    const media = inputMedia(part.images);
-    const caption = part.caption ? { caption: part.caption, parse_mode: 'HTML' as const } : {};
-    if (media.length > 1) return (await api.sendMediaGroup(userId, [{ ...media[0], ...caption }, ...media.slice(1)] as any))[0];
-    return media[0].type === 'photo' ? api.sendPhoto(userId, media[0].media, caption) : api.sendDocument(userId, media[0].media, caption);
-  }
-  const { question, options, ...rest } = part.poll;
-  // grammY turlari Bot API'dan orqada: `correct_option_ids` va `media` ularda hali yo'q
-  const extra = { type: 'quiz', is_anonymous: false, ...rest, ...(part.image && { media: inputMedia([part.image])[0] }), ...(seconds && { open_period: seconds }) };
-  return api.sendPoll(userId, question, options, extra as any);
-}
 
 /** Hozir savoli yuborilayotgan quizlar: taymer va tugma bitta savolni ikki marta yubormasin */
 const sending = new Set<string>();
@@ -92,11 +60,11 @@ async function ask(host: Host, id: string, from: number, retry = false): Promise
         pointAt(id, i, done);
         return await deliver(host, q, i, parts, done);
       } catch (e) {
-        const wait = e instanceof GrammyError && e.parameters?.retry_after;
-        if (wait) return resendAt(id, Date.now() + wait * 1000);
-        // Tarmoq yoki Telegram'ning o'zi: savol joyida turadi, taymer qayta yuboradi
-        if (e instanceof HttpError || (e instanceof GrammyError && e.error_code >= 500)) return reportTelegramError('Telegram quizi', e);
-        if (!(e instanceof NoImage || (e instanceof GrammyError && e.error_code === 400))) {
+        const why = failureOf(e);
+        if (why.kind === 'wait') return resendAt(id, Date.now() + why.ms);
+        // Savol joyida turadi, taymer qayta yuboradi
+        if (why.kind === 'network') return reportTelegramError('Telegram quizi', e);
+        if (why.kind === 'fatal') {
           pauseBotQuiz(id, i);
           throw e;
         }
@@ -113,7 +81,7 @@ async function ask(host: Host, id: string, from: number, retry = false): Promise
 
 async function deliver(host: Host, q: BotQuiz, index: number, parts: AskPart[], done: number): Promise<void> {
   for (let p = done; p < parts.length; p++) {
-    const message = await sendPart(host, q.user_id, parts[p], q.seconds);
+    const message = await sendPart(host.api, q.user_id, parts[p], q.seconds);
     if (p < parts.length - 1) partSent(q.attempt_id, p + 1);
     else if (!questionSent(q, index, { id: message.poll!.id, messageId: message.message_id })) await host.api.deleteMessage(q.user_id, message.message_id).catch(() => {});
   }

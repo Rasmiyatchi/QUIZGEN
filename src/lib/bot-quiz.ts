@@ -70,7 +70,7 @@ export function pauseBotQuiz(attemptId: string, index: number): void {
   getDatabase().prepare("UPDATE bot_quizzes SET status = 'paused', current_index = ?, message_id = NULL, parts_sent = 0, missed_at = NULL, next_at = NULL WHERE attempt_id = ?").run(index, attemptId);
 }
 
-export interface BotPoll { poll_id: string; user_id: string; attempt_id: string; question_index: number; created_at: number }
+export interface BotPoll { poll_id: string; user_id: string; attempt_id: string; question_index: number; created_at: number; /** Guruhdagi jonli quiz (live_games) */ game_id: number | null }
 export const getBotPoll = (pollId: string) => getDatabase().prepare('SELECT * FROM bot_polls WHERE poll_id = ?').get(pollId) as unknown as BotPoll | undefined;
 /** Odamga yetib borgan savollarning o'rni, tartib bilan */
 export const askedIndexes = (attemptId: string): number[] =>

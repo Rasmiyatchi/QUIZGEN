@@ -36,13 +36,13 @@ export interface View {
   botUsername?: string;
 }
 
-const screen = (text: string, rows: any[][] = []): Screen => {
+export const screen = (text: string, rows: any[][] = []): Screen => {
   const inline_keyboard = keyboardRows<any>(rows);
   return { text, ...(inline_keyboard.length ? { reply_markup: { inline_keyboard } } : {}) };
 };
-const cb = (text: string, data: string) => ({ text, callback_data: data });
+export const cb = (text: string, data: string) => ({ text, callback_data: data });
 const app = (v: View, path: string, text: string) => miniAppButton(path, v.chatType, { text, appUrl: v.appUrl, botUsername: v.botUsername });
-const back = (data = 's:start') => cb('Orqaga', data);
+export const back = (data = 's:start') => cb('Orqaga', data);
 
 export const FORMATS = '.docx, .pdf, .txt';
 export const VISIBILITY_TEXT: Record<Visibility, string> = {
@@ -95,7 +95,7 @@ export function helpScreen(v: View): Screen {
 
 /** Guruhda bot test yaratmaydi: u yerga tayyor test "Guruhga yuborish" bilan keladi */
 export function groupScreen(botUsername: string): Screen {
-  return screen(`Test yaratish va natijalar bot bilan shaxsiy chatda. Tayyor test uchun bu yerda xona ochsa bo'ladi: test kartasidagi «Guruh xonasi ochish» tugmasi.`, [
+  return screen(`Test yaratish va natijalar bot bilan shaxsiy chatda. Tayyor testni bu yerda birga yechsa bo'ladi: test kartasidagi «Guruhda o'ynash» yoki «Guruh xonasi ochish» tugmasi.`, [
     [{ text: 'Botni ochish', url: `https://t.me/${botUsername}` }],
   ]);
 }
@@ -112,6 +112,9 @@ const mixedLine = (total: number, { count }: RoomSize) => (count && count < tota
 const roomButton = (quiz: QuizRecord, v: View) => ((quiz.total_questions || 0) > ASK_FROM
   ? cb('Guruh xonasi ochish', `q:room:${quiz.id}`)
   : { text: 'Guruh xonasi ochish', url: roomInviteUrl(quiz.id, v.botUsername) });
+
+/** Guruhda jonli quiz (live-cards.ts). kind n: bosilgan xabar joyida qoladi, sozlash yangi xabarda ochiladi */
+const playButton = (quizId: string, kind: 's' | 'n' = 's') => cb("Guruhda o'ynash", `l:${kind}:${quizId}`);
 
 /** Xona sozlamasi: har tugma guruhni so'raydi va tanlangan son shu xonadagi hammaga bir xil bo'ladi */
 export function roomSetupScreen(quiz: QuizRecord, v: View): Screen {
@@ -290,6 +293,7 @@ export function quizScreen(quiz: QuizRecord, v: View, o: { note?: string; back?:
     [
       ...solveRows(quiz, v),
       [room && roomButton(quiz, v)],
+      [(v.chatType ?? 'private') === 'private' && Boolean(quiz.questions?.some(canAsk)) && playButton(quiz.id)],
       [own && fixButton(quiz, v)],
       own ? temporaryRow(quiz, v) : [],
       [cb('Havola', `q:share:${quiz.id}`), own && Boolean(quiz.total_questions) && (visibility === 'public' ? cb('Kutubxonadan olish', `q:hide:${quiz.id}`) : cb("Kutubxonaga qo'shish", `q:pub:${quiz.id}`))],
@@ -396,7 +400,7 @@ export function quizResultScreen(r: QuizResult, appUrl: string): Screen {
     `<b>${r.total ? `${r.total} tadan ${r.score} tasi to'g'ri` : "Javob berilmagani uchun natija yo'q"}</b>\n${escapeHtml(r.title)}${notes.map((n) => `\n${n}`).join('')}`,
     [
       [r.again && r.wrong > 0 && miniAppButton(`/quiz/${r.quizId}?mode=retry_wrong`, 'private', { text: 'Xatolarni yechish', appUrl })],
-      [r.again && cb('Yana boshlash', setupData('re', r.quizId, r.again))],
+      [r.again && cb('Yana boshlash', setupData('re', r.quizId, r.again)), r.again && playButton(r.quizId, 'n')],
     ],
   );
 }

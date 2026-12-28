@@ -11,7 +11,7 @@ import { SQL_TASHKENT, TASHKENT_MS, addDays, tashkentDay } from '../../shared/ta
 /** Voronka qadamlari, tartibi bilan */
 export const EVENTS = ['file_upload', 'review_done', 'quiz_start', 'quiz_finish', 'room_join', 'paywall_view', 'payment_done'] as const;
 /** Voronkaga kirmaydigan, faqat sanab boriladigan voqealar */
-type CountedName = 'tg_quiz_start' | 'tg_quiz_finish';
+type CountedName = 'tg_quiz_start' | 'tg_quiz_finish' | 'live_start' | 'live_finish' | 'live_to_app';
 export type EventName = (typeof EVENTS)[number] | CountedName;
 type Props = Record<string, string | number | boolean | null | undefined>;
 

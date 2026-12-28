@@ -3,6 +3,7 @@
  *
  *   <slug> yoki q_<slug> → /q/<slug>    quiz_<id> → /quiz/<id>    review_<id> → /create?review=<id>
  *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → /room/<id>    ref_<kod> → /ref/<kod>
+ *   Guruhdagi jonli quiz natijasidan: liveq_<id> → /quiz/<id>?from=live    livex_<id> → o'sha testdagi xatolar
  *
  * Telegram A-Z, a-z, 0-9, _ va - ga ruxsat beradi.
  */
@@ -16,6 +17,8 @@ const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string; prefi
   { prefix: 'pay_', param: new RegExp(`^pay_${VALUE}$`), path: new RegExp(`^/pricing\\?plan=${VALUE}$`), toPath: (v) => `/pricing?plan=${v}` },
   { prefix: 'room_', param: new RegExp(`^room_${VALUE}$`), path: new RegExp(`^/room/${VALUE}$`), toPath: (v) => `/room/${v}` },
   { prefix: 'ref_', param: new RegExp(`^ref_${VALUE}$`), path: new RegExp(`^/ref/${VALUE}$`), toPath: (v) => `/ref/${v}` },
+  { prefix: 'liveq_', param: new RegExp(`^liveq_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}\\?from=live$`), toPath: (v) => `/quiz/${v}?from=live` },
+  { prefix: 'livex_', param: new RegExp(`^livex_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}\\?mode=retry_wrong&from=live$`), toPath: (v) => `/quiz/${v}?mode=retry_wrong&from=live` },
   { prefix: 'q_', param: new RegExp(`^q_${VALUE}$`), path: new RegExp(`^/q/${VALUE}$`), toPath: (v) => `/q/${v}` },
 ];
 

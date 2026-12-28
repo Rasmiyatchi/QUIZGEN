@@ -464,7 +464,7 @@ describe('F8.2: yechish', () => {
     assert.equal(numberOf(last()), 5, "orada javob bor: to'xtamaydi");
     await answer();
     assert.match(last().text, /^5 tadan 2 tasi to'g'ri[\s\S]*Javobsiz: 2/);
-    assert.deepEqual(labels(last()), ['Xatolarni yechish', 'Yana boshlash']);
+    assert.deepEqual(labels(last()), ['Xatolarni yechish', 'Yana boshlash', "Guruhda o'ynash"]);
     assert.equal(mistakes(quiz.id), 1);
   });
 
@@ -474,7 +474,7 @@ describe('F8.2: yechish', () => {
     await answer();
     await wait(17);
     assert.match(last().text, /^2 tadan 1 tasi to'g'ri[\s\S]*Javobsiz: 1/);
-    assert.deepEqual(labels(last()), ['Yana boshlash']);
+    assert.deepEqual(labels(last()), ['Yana boshlash', "Guruhda o'ynash"]);
     assert.equal(mistakes(quiz.id), 0);
   });
 
@@ -520,7 +520,7 @@ describe('F8.2: yechish', () => {
     await say('/stop');
     assert.match(last().text, /natija yo'q/);
     assert.equal((getDatabase().prepare('SELECT COUNT(*) AS n FROM attempts WHERE user_id = ?').get(String(USER)) as any).n, 0);
-    assert.deepEqual(labels(last()), ['Yana boshlash']);
+    assert.deepEqual(labels(last()), ['Yana boshlash', "Guruhda o'ynash"]);
     await press('Yana boshlash');
     assert.match(last().text, /^1\/5\. /);
     assert.ok(seen().some((m) => /natija yo'q/.test(m.text)), 'natija xabari joyida qoladi');

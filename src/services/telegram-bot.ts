@@ -43,6 +43,7 @@ import { generatePaymePaymentUrl } from './payments/payme.ts';
 import { handleSuccessfulPayment, sendInvoice, isTelegramPaymentsConfigured } from './payments/telegram.ts';
 import { createStarsLink, refundStars, starsPrice } from './payments/stars.ts';
 import { tashkentTime } from '../../shared/tashkent.ts';
+import { cameFromLive } from '../bot/live-results.ts';
 
 
 export async function sendTelegramMessage(botToken: string, chatId: number | string, text: string, replyMarkup?: any) {
@@ -441,8 +442,10 @@ Havolani sizga boshqa odam yuborgan bo'lsa, "Yo'q" ni bosing.`,
   const send = (s: Screen) => sendTelegramMessage(botToken, chatId, s.text, s.reply_markup);
 
   // 2. Test havolasi: /start quiz_<slug yoki id>, /start q_<slug yoki id>
-  const link = /^\/start\s+(?:quiz_|q_)(.+)$/.exec(rawText);
+  // liveq_, livex_: guruh quizi natijasidagi tugmalar, Mini App havolasi sozlanmagan botda shu yerga olib keladi
+  const link = /^\/start\s+(?:quiz_|q_|liveq_|livex_)(.+)$/.exec(rawText);
   if (link) {
+    if (user) cameFromLive(botToken, String(user.id), rawText.split(/\s+/)[1]);
     const quiz = getQuizBySlug(link[1].trim());
     return send(quiz && canViewQuiz(quiz, view) ? quizScreen(quiz, view) : { text: NOT_FOUND });
   }

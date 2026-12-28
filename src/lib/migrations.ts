@@ -919,6 +919,76 @@ function migrate022BotQuiz(db: any) {
   `);
 }
 
+/**
+ * 023 — v6/F8.3: guruhda jonli quiz. Faqat jadval va bitta ustun qo'shiladi.
+ *
+ * Ism odam bo'yicha bir marta (live_players), har javobda emas. "Tayyorman" bosgan ham shu yerda: ready = 1.
+ * live_sends: guruhga oxirgi daqiqada ketgan xabarlar. Bazada, chunki server o'yin o'rtasida qayta yonadi, Telegram esa sanashda davom etadi.
+ * bot_polls.game_id: shu so'rovnoma guruh o'yiniga tegishli. Unda user_id va attempt_id bo'sh satr.
+ */
+function migrate023LiveGames(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS live_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id TEXT NOT NULL,
+      quiz_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      started_by TEXT,
+      starter_name TEXT,
+      status TEXT NOT NULL DEFAULT 'waiting',
+      question_order TEXT NOT NULL,
+      current_index INTEGER NOT NULL DEFAULT 0,
+      seconds INTEGER NOT NULL,
+      next_at INTEGER,
+      message_id INTEGER,
+      parts_sent INTEGER NOT NULL DEFAULT 0,
+      asked_at INTEGER,
+      correct INTEGER,
+      empty_run INTEGER NOT NULL DEFAULT 0,
+      lobby_id INTEGER,
+      redraw_at INTEGER,
+      drawn_at INTEGER NOT NULL DEFAULT 0,
+      board_id INTEGER,
+      board_at INTEGER NOT NULL DEFAULT 0,
+      app_only INTEGER NOT NULL DEFAULT 0,
+      queued_at INTEGER,
+      ended TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_live_games_chat ON live_games(chat_id) WHERE status IN ('waiting', 'queued', 'running', 'ending');
+    CREATE INDEX IF NOT EXISTS idx_live_games_next ON live_games(next_at) WHERE next_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_live_games_redraw ON live_games(redraw_at) WHERE redraw_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_live_games_status ON live_games(status);
+
+    CREATE TABLE IF NOT EXISTS live_players (
+      game_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      ready INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (game_id, user_id),
+      FOREIGN KEY (game_id) REFERENCES live_games(id) ON DELETE CASCADE
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS live_answers (
+      game_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      question_index INTEGER NOT NULL,
+      option_index INTEGER NOT NULL,
+      correct INTEGER NOT NULL,
+      ms INTEGER NOT NULL,
+      PRIMARY KEY (game_id, user_id, question_index),
+      FOREIGN KEY (game_id) REFERENCES live_games(id) ON DELETE CASCADE
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_live_answers_user ON live_answers(user_id);
+
+    CREATE TABLE IF NOT EXISTS live_sends (chat_id TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_live_sends ON live_sends(at);
+
+    ALTER TABLE bot_polls ADD COLUMN game_id INTEGER;
+    CREATE INDEX IF NOT EXISTS idx_bot_polls_game ON bot_polls(game_id) WHERE game_id IS NOT NULL;
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -942,6 +1012,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 20, name: 'room_deadline', up: migrate020RoomDeadline },
   { version: 21, name: 'places_referrals_file_mark', up: migrate021Growth },
   { version: 22, name: 'bot_quizzes', up: migrate022BotQuiz },
+  { version: 23, name: 'live_games', up: migrate023LiveGames },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

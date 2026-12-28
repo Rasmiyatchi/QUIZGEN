@@ -5,7 +5,7 @@
  * Ustada odam matn yozsa, botning oldingi savoli o'chiriladi va keyingisi pastda chiqadi (`step`).
  * Fayl kelganda bitta xabar uch holatdan o'tadi: o'qilyapti, tekshirilyapti, test tayyor.
  *
- * Matnlar va tugmalar: cards.ts. Telegram quizi: chat-solve.ts. Usta holati bazada (bot_sessions).
+ * Matnlar va tugmalar: cards.ts. Telegram quizi: chat-solve.ts, guruhdagisi: live-game.ts. Usta holati bazada (bot_sessions).
  * Karta tanlangan bo'lsa, chatga kelgan rasm to'lov cheki hisoblanadi (receipt).
  * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
@@ -31,12 +31,16 @@ import { tooBigFile } from '../../shared/media.ts';
 import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
-import { handlePollAnswer, quizChoices, resumeChatSolve, startChatSolve, stopChatSolve, type Host } from './chat-solve.ts';
+import { handlePollAnswer, quizChoices, resumeChatSolve, startChatSolve, stopChatSolve } from './chat-solve.ts';
+import { handleLiveVote, moveLive, openLive, personOf, pressLive, stopLive } from './live-game.ts';
+import { LIVE_CLOSED, liveSetupScreen, parseLiveParam, parseLiveSetup, type LiveSetup } from './live-cards.ts';
+import type { Host } from './send-question.ts';
 import { botFeatures } from './buttons.ts';
 import {
   accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, weakClosedText, type Screen, type View,
 } from './cards.ts';
+import { canAsk } from './poll.ts';
 import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
 import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
@@ -105,7 +109,8 @@ interface BotOptions {
 /** Xabar qaysi navbatda turadi. Inline so'rov chatdagi faylni kutib qolmasin: uning navbati alohida. */
 function queueKey(ctx: Context): string {
   if (ctx.inlineQuery) return `inline:${ctx.from?.id}`;
-  return String(ctx.chat?.id ?? ctx.from?.id ?? 'other');
+  // So'rovnoma javobida ctx.from bo'lmaydi. Har odamniki o'z navbatida: birovga savol yuborilguncha boshqalar kutmaydi
+  return String(ctx.chat?.id ?? ctx.from?.id ?? ctx.pollAnswer?.user?.id ?? 'other');
 }
 
 export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
@@ -115,7 +120,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   // Token kimniki bo'lsa, nom ham o'shaniki: sozlamadagi nom boshqa botniki bo'lib qolsa, guruhdagi /start@bot buyrug'i javobsiz qolardi
   const botUsername = () => opts.username || (bot.isInited() ? bot.botInfo.username : env.TELEGRAM_BOT_USERNAME);
 
-  const quizHost: Host = { api: bot.api, token, appUrl };
+  const quizHost: Host = { api: bot.api, token, appUrl, get username() { return botUsername(); } };
 
   // ---------- yordamchilar ----------
   const uidOf = (ctx: Context) => String(ctx.from!.id);
@@ -191,9 +196,14 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   bot.use(async (ctx, next) => {
     const from = ctx.from;
     if (from && !from.is_bot) {
-      if (!getUser(String(from.id))) newcomers.add(ctx);
-      upsertUser({ id: String(from.id), first_name: from.first_name || 'Foydalanuvchi', last_name: from.last_name, username: from.username, role: 'student' });
-      clearBotBlocked(String(from.id));
+      const inGroup = Boolean(ctx.chat && ctx.chat.type !== 'private');
+      // Hisob odam botga yozsagina ochiladi. Guruhdagi gap va tugma bunga kirmaydi (v6/F8.3). So'rovnoma javobi bu yerga kelmaydi: unda ctx.from yo'q
+      const wrote = !inGroup || Boolean(ctx.message?.text?.startsWith('/'));
+      const known = Boolean(getUser(String(from.id)));
+      if (!known && wrote) newcomers.add(ctx);
+      if (known || wrote) upsertUser({ id: String(from.id), first_name: from.first_name || 'Foydalanuvchi', last_name: from.last_name, username: from.username, role: 'student' });
+      // Botni bloklagan odam ham guruhda o'ynayveradi
+      if (!inGroup) clearBotBlocked(String(from.id));
       const u: any = getUser(String(from.id));
       if (u?.is_banned) {
         if (ctx.callbackQuery) await ack(ctx, 'Hisobingiz bloklangan');
@@ -207,13 +217,24 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   // Guruh: bot begona suhbatga aralashmaydi, birovning testlari va hisobi u yerda ko'rinmaydi. Kelgan fayldan test ham yaratilmaydi.
   bot.use(async (ctx, next) => {
     if (!ctx.chat || ctx.chat.type === 'private') return next();
-    if (ctx.callbackQuery) return /^q:(pub|hide):/.test(ctx.callbackQuery.data || '') ? next() : void (await ack(ctx, 'Buni bot bilan shaxsiy chatda oching.'));
-    if (ctx.message?.migrate_to_chat_id) return refreshRooms(token, moveRooms(ctx.chat.id, ctx.message.migrate_to_chat_id));
+    if (ctx.callbackQuery) return /^(q:(pub|hide)|l:(in|go|x|stop|re)):/.test(ctx.callbackQuery.data || '') ? next() : void (await ack(ctx, 'Buni bot bilan shaxsiy chatda oching.'));
+    if (ctx.message?.migrate_to_chat_id) {
+      moveLive(ctx.chat.id, ctx.message.migrate_to_chat_id);
+      return refreshRooms(token, moveRooms(ctx.chat.id, ctx.message.migrate_to_chat_id));
+    }
     const command = /^\/([a-z]+)(?:@(\w+))?(?:\s+(\S+))?/i.exec(ctx.message?.text || '');
     if (!command || (command[2] && command[2].toLowerCase() !== botUsername().toLowerCase())) return;
-    const invited = command[1].toLowerCase() === 'start' && parseRoomParam(command[3] || '');
+    const name = command[1].toLowerCase();
+    // Guruhning yashirin admini guruh nomidan yozadi
+    if (name === 'stop') return stopLive(quizHost, ctx.chat.id, ctx.message?.sender_chat?.id === ctx.chat.id ? null : uidOf(ctx));
+    const live = name === 'start' && parseLiveParam(command[3] || '');
+    if (live) {
+      const why = await openLiveHere(ctx, live);
+      return void (why && (await say(ctx, { text: why })));
+    }
+    const invited = name === 'start' && parseRoomParam(command[3] || '');
     if (invited) return openRoomHere(ctx, invited.quizId, invited);
-    if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(command[1].toLowerCase())) await say(ctx, groupScreen(botUsername()));
+    if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(name)) await say(ctx, groupScreen(botUsername()));
   });
 
   /**
@@ -238,6 +259,19 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
       if (!(e instanceof GrammyError) || !uid) throw e;
       console.warn('[Xona] guruhga yozilmadi:', e.description);
       await bot.api.sendMessage(uid, "Guruhga yoza olmadim. Guruh sozlamasida botga xabar yozishga ruxsat bering va xonani qayta oching.").catch(() => {});
+    }
+  }
+
+  /** Guruhda jonli quiz: kutish xabari ochiladi. Bo'lmasa sababini qaytaradi */
+  async function openLiveHere(ctx: Context, o: { quizId: string } & LiveSetup): Promise<string | null> {
+    const by = ctx.from && !ctx.from.is_bot ? personOf(ctx.from) : null;
+    try {
+      return await openLive(quizHost, { chatId: ctx.chat!.id, by, ...o });
+    } catch (e) {
+      if (!(e instanceof GrammyError) || !by) throw e;
+      console.warn('[Guruh quizi] guruhga yozilmadi:', e.description);
+      await bot.api.sendMessage(by.id, "Guruhga yoza olmadim. Guruh sozlamasida botga xabar va so'rovnoma yuborishga ruxsat bering va qayta boshlang.").catch(() => {});
+      return null;
     }
   }
 
@@ -614,6 +648,25 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await ack(ctx, (await startChatSolve(quizHost, uid, id, setup, begun)) ?? undefined);
   });
 
+  // Guruhda jonli quiz. Shaxsiy chatda: s, n — sozlash. Guruhda: in — tayyorman, go — boshlash, x — bekor qilish, stop — to'xtatish, re — yana o'ynash
+  bot.callbackQuery(/^l:(s|n|in|go|x|stop|re):/, async (ctx) => {
+    const [, kind, id, ...choice] = ctx.callbackQuery.data.split(':');
+    const setup = parseLiveSetup(choice);
+    if (kind === 's' || kind === 'n') {
+      const quiz = getQuiz(id);
+      const open = quiz && canViewQuiz(quiz, { uid: uidOf(ctx) });
+      await ack(ctx);
+      const s = !open ? { text: NOT_FOUND } : quiz.questions?.some(canAsk) ? liveSetupScreen(quiz, setup, viewOf(ctx)) : { text: LIVE_CLOSED };
+      return void (await (kind === 's' ? show(ctx, s) : say(ctx, s)));
+    }
+    // Guruhdagi navbat bitta: "Tayyorman" bosganlar bir-birining javobini kutib turmasin
+    const tell = (text?: string) => void ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => {});
+    if (!ctx.chat) return tell();
+    // Test shu guruhda o'ynalgan: savollari ko'rinishiga rozilik olingan
+    if (kind === 're') return tell((await openLiveHere(ctx, { quizId: id, ...setup, agreed: true })) ?? undefined);
+    tell(await pressLive(quizHost, kind, Number(id), ctx.chat.id, personOf(ctx.from)));
+  });
+
   bot.callbackQuery(/^b:/, async (ctx) => {
     await ack(ctx);
     leave(ctx);
@@ -714,7 +767,9 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await legacy.onTelegramPaid(token, ctx.message);
   });
   bot.on('poll_answer', async (ctx) => {
-    await handlePollAnswer(quizHost, ctx.pollAnswer as any);
+    const voter = ctx.pollAnswer.user;
+    if (voter && (getUser(String(voter.id)) as any)?.is_banned) return;
+    if (!handleLiveVote(ctx.pollAnswer as any)) await handlePollAnswer(quizHost, ctx.pollAnswer as any);
   });
   bot.on('inline_query', async (ctx) => {
     await legacy.handleInlineQuery(token, appUrl, ctx.inlineQuery);

@@ -114,6 +114,9 @@ import { flushErrors, reportError, routeOf, serverError, startErrorReports } fro
 import { sendWeeklyReport } from './src/services/weekly-report.ts';
 import { prepareBot, launchBot, createWebhookHandler, botMode, getBot, stopBot } from './src/bot/index.ts';
 import { runQuizTimers } from './src/bot/chat-solve.ts';
+import { runLiveTimers } from './src/bot/live-game.ts';
+import { cameFromLive } from './src/bot/live-results.ts';
+import { dropOldLive, wakeLive } from './src/lib/live-games.ts';
 import { 
   createAccessToken, 
   createRefreshToken, 
@@ -501,6 +504,7 @@ async function startServer() {
       if ((getUser(user.id) as any)?.is_banned) {
         return res.status(403).json({ error: "Hisobingiz bloklangan.", code: 'BANNED' });
       }
+      cameFromLive(telegramBotToken, user.id, res.locals.tma.startParam);
       const sub = getUserSubscription(String(tgUser.id));
       const accessToken = createAccessToken({
         uid: user.id,
@@ -2072,6 +2076,7 @@ async function startServer() {
         sweepStaging();
         if (swept) console.log(`[Rasmlar] hech qaysi testda turmagan ${swept} tasi o'chirildi`);
       });
+      job('eski guruh quizlari', () => dropOldLive());
       job('fayl keshi', async () => {
         const swept = await sweepCache();
         if (swept.files) console.log(`[Kesh] ${CACHE_LIMITS.unusedDays} kun ishlatilmagan ${swept.files} ta yozuv o'chirildi, ${Math.round(swept.bytes / 1024 ** 2)} MB joy bo'shadi`);
@@ -2085,10 +2090,14 @@ async function startServer() {
       if (canTellAdmins()) job('haftalik hisobot', () => sendWeeklyReport());
       void flushErrors();
     }, 60_000));
-    // v6/F8.2: hamma Telegram quizining vaqti shu bitta siklda. Vaqti kelgani bo'lmasa bitta qisqa so'rov
+    // v6/F8: hamma Telegram quizining, guruhdagilarining ham vaqti shu bitta siklda. Vaqti kelgani bo'lmasa ikkita qisqa so'rov
+    wakeLive();
     timers.push(setInterval(() => {
       const bot = getBot();
-      if (bot) job('Telegram quizi', () => runQuizTimers({ api: bot.api, token: telegramBotToken, appUrl: APP_URL }));
+      if (!bot) return;
+      const host = { api: bot.api, token: telegramBotToken, appUrl: APP_URL, username: bot.isInited() ? bot.botInfo.username : undefined };
+      job('Telegram quizi', () => runQuizTimers(host));
+      job('Guruh quizi', () => runLiveTimers(host));
     }, 1000));
     resumeRooms(telegramBotToken);
     // v6/F4: yangilanishdan oldingi urinishlar daftarga bo'laklab yoziladi, tugagach o'zi to'xtaydi

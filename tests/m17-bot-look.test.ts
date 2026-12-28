@@ -353,7 +353,7 @@ describe('Telegram quizi', () => {
     await vote(bot, first, (first.poll.correct_option_ids[0] + 1) % 4);
     await vote(bot, last(), last().poll.correct_option_ids[0]);
     assert.match(last().text, /2 tadan 2 tasi to'g'ri/);
-    assert.deepEqual(labels(last()), ['Yana boshlash']);
+    assert.deepEqual(labels(last()), ['Yana boshlash', "Guruhda o'ynash"]);
     assert.equal(times('sendPoll'), 2);
   });
 
