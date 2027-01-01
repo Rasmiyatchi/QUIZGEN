@@ -520,3 +520,19 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Tezlik** (Windows, 20 ta o'yin, har birida 100 kishi): bitta javob 3,4 ms, uning 2,4 ms diskka yozish. Natijani tarixga yozish har odamga 16 ms, orasida boshqa so'rovlarga navbat beriladi. Ish yo'qda taymer 0,05 ms.
 - **O'zgargan testlar** (talab ataylab o'zgargan). `m17-bot-look` va `m29-tg-quiz`: test kartasi va natijada `Guruhda o'ynash` tugmasi paydo bo'ldi. DEC-041 da u F8.3 bilan kelishi yozilgan edi.
 - **Sinalmadi.** Haqiqiy guruh: so'rovnoma vaqtining telefonda ko'rinishi, 429 ning haqiqiy qiymati, Mini App tugmalari.
+
+## [DEC-043] Promokodni odam ishlata oladi (v6/F9.1)
+- **Topshiriq** `docs/TZ_V6_F9.md`. Migratsiya kerak bo'lmadi. TZ "23 dan" deydi, lekin 23 F8.3 da ishlatilgan: F9.2 va F9.3 24 dan boshlaydi.
+- **Uch yo'l, bitta qoida.** Havola (`promo_<KOD>`), bot (`/promokod`, `Promokodim bor`) va sayt bitta `promoOffer()` dan o'qiydi (`src/lib/promos.ts`). U kod nima berishini aytadi va hech narsani sarflamaydi. Saytda kod manzilda turadi (`/pricing?promo=KOD`): kirib qaytilsa va sahifa yangilansa ham saqlanadi. Mehmon kodi brauzerda ham qoladi, u boshqa sahifadan kirsa ham yo'qolmaydi.
+- **Bepul kun** faqat `Ha, ochish` bosilgandan keyin. Odamda yuqoriroq tarif bo'lsa, kunlar u tugagach boshlanadi, bu so'rashdan oldin yoziladi.
+- **Chegirma** `orders.amount` ga server tomonda yoziladi, klient faqat ko'rsatadi. Kartaga o'tkazishda avval buyurtma ochiladi, karta raqami shundan keyin chiqadi: odam pulni o'tkazib bo'lgach kod eskirib qolmasin.
+- **Stars.** Narxi alohida maydonda, chegirma unga qo'llanmaydi. Promokod bilan Stars taklif qilinmaydi, server ham rad etadi. Stars yagona usul bo'lsa, buni odamga aytamiz.
+- **Bir odam, bir kod, bir marta.** Bitta kod bilan ikkita arzon buyurtma ochib, ikkalasini to'lash mumkin edi. Endi ikkinchisi pul yechilishidan oldin to'xtaydi (Click Prepare, Payme CheckPerform, Telegram pre-checkout, chek yuborish). Pul Telegram'da o'tib bo'lgan yoki chekni admin tasdiqlagan bo'lsa, buyurtma baribir yopiladi: olingan pul evaziga tarif beriladi.
+- **To'lanmagan buyurtma kodni sarflamaydi.** Buyurtma ochilgandan keyin muddat tugasa ham, o'sha summa amal qiladi: odam shu narxni ko'rgan. Soni tugagan bo'lsa, Click, Payme va Telegram to'lovi pul yechilishidan oldin to'xtaydi. Karta cheki esa qabul qilinadi: pul allaqachon o'tgan.
+- **Tanlab topishga qarshi.** Kirgan odamga soatiga 20 urinish. Sayt, Mini App, bot va kodli buyurtma bitta hisobda. Mehmonga IP bo'yicha 100: yotoqxonada yuzlab odam bitta IP'da. Hisob xotirada, server qayta yonsa noldan boshlanadi. Botdagi tugmada turgan kod faqat yaroqsiz chiqsa sanaladi.
+- **Bor kod qayta yaratilmaydi.** `INSERT OR REPLACE` eski kodni yangi raqam bilan almashtirardi: hisobi nolga tushar, ishlatganlar yana ishlata olardi. Endi 409 "Bu kod bor".
+- **O'chirilgan kod** nomi bilan yangisi yaratilsa, oldin ishlatganlar yana ishlata oladi. Admin oynasida yozib qo'yildi, `To'xtatish` tavsiya qilinadi.
+- **Yo'lakay topildi va tuzatildi.** Bot Click va Payme havolasiga buyurtma summasini emas, tarif narxini yozardi. Promokodsiz ikkalasi teng, shuning uchun sezilmagan. Promokod bilan to'lov "Summa noto'g'ri" deb rad etilardi.
+- **Bot holati.** Kod kutilayotgani usta holatiga yozilmaydi: fonda tuzilayotgan AI testi yo'qolib qolardi. Server qayta yonsa, odam tugmani yana bosadi.
+- **Test yordamchisi.** `tests/helpers/server.ts` portni 20000 dan yuqoridan tanlaydi. Windows 1720 yoki 6000 kabi portni ham berardi, `fetch` esa ularni "bad port" deb rad etadi va test sababsiz yiqilardi. Tekshiruvlar o'zgarmadi.
+- **Sinalmadi.** Haqiqiy Telegram'da havolani bosish, haqiqiy Click yoki Payme to'lovi.
