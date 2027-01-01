@@ -549,3 +549,18 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Savol o'rniga rasm** kelsa, matn so'raladi: aks holda u to'lov cheki bo'lib ketardi. `/` bilan boshlangan javob esa odamga bormaydi, buyruq bo'lib bajariladi (`/refund`).
 - **Buyruqlar ro'yxati** beshtaligicha qoldi: `/muallif` ishlaydi, Yordam ekranida tugmasi bor, menyuda yo'q.
 - **Sinalmadi.** Haqiqiy Telegram'da rasm va reply.
+
+## [DEC-045] Majburiy obuna (v6/F9.3)
+- **Topshiriq** `docs/TZ_V6_F9.md`. Migratsiya 25: `gate_channels` (kanallar), `gate_asks` (kimdan so'ralgani va kim qo'shilgani), `gate_waits` (obunani kutib turgan fayllar). Standart o'chiq, `Qachon so'ralsin`: `Ikkinchi fayldan`.
+- **Bitta qaror joyi**: `gateFor` (`src/services/gate.ts`). Bot, sayt va Mini App shundan so'raydi. Sayt 403 va `SUBSCRIBE` kodini oladi, o'chiq bo'lsa API javoblari avvalgidek.
+- **Nima to'siladi.** `Ikkinchi fayldan` va `Birinchi fayldan` da faqat fayl. Matn, AI va qo'lda yozilgan test `Boshidan` da to'siladi: TZ birinchi ikkitasida faqat faylni aytadi.
+- **Birinchi fayl** `file_upload` voqeasidan bilinadi: savoli topilgan birinchi fayl. O'qilmagan fayl hisobga kirmaydi, bot va saytning hisobi bitta.
+- **Hech qachon to'silmaydigan yo'llar** `gateFor` ni chaqirmaydi: ro'yxat alohida yozilmagan, u yerda tekshiruvning o'zi yo'q. Har bandi testda eng qattiq sozlama bilan yuriladi.
+- **"A'zo bo'ldim" yangidan so'raydi.** TZ "a'zo emas" natijasini 30 soniya eslab turishni aytadi. Odam kanalga 10 soniyada qo'shilib qaytadi, eski natija unga "hali a'zo emassiz" derdi. Shuning uchun 30 soniya fayl yuborishda ishlaydi, tugma esa Telegram'dan qayta so'raydi, ko'pi bilan 3 soniyada bir marta.
+- **Bilib bo'lmasa, odam o'tadi.** Telegram 4 soniyada javob bermasa, xato qaytarsa yoki bot admin bo'lmasa. "A'zo emas" degan javobga ham bot o'sha yerda admin bo'lsagina ishoniladi: odam to'xtatilishidan oldin botning adminligi tekshiriladi (daqiqasiga bir marta). Nosoz kanal bir daqiqa qayta so'ralmaydi.
+- **Adminga bitta xabar**: nosozlik boshlanganda. Uzilib-ulanib tursa ham bir kunda bittadan ko'p emas. Telegram bitta odamni tanimagani nosozlik emas.
+- **Fayl qayta so'ralmaydi.** Botda faylning Telegram raqami bazada turadi (ko'pi bilan 10 ta, 7 kun), server qayta yonsa ham yo'qolmaydi. Bir nechta fayl kelsa ham so'rov bitta xabar. Saytda fayl sahifaning o'zida turadi.
+- **"Ketdi"** (`gate_leave`): so'rovni ko'rib, bir kunda a'zo bo'lmagan odam. Buni server yozadi, shuning uchun u qaytganlar hisobiga (voronka va haftalik hisobot) kirmaydi.
+- **Xususiy kanal** -100 raqami yoki undagi post havolasidan (`t.me/c/...`) topiladi. Bot kanalning taklif havolasini ko'rsa, uni yozish shart emas.
+- **Maxfiylik sahifasiga** a'zolik so'ralishi yozildi.
+- **Sinalmadi.** Haqiqiy kanal va haqiqiy `getChatMember`.
