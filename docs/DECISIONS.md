@@ -536,3 +536,16 @@ Ushbu hujjat TZ talablariga muvofiq qabul qilingan barcha texnik va xavfsizlik q
 - **Bot holati.** Kod kutilayotgani usta holatiga yozilmaydi: fonda tuzilayotgan AI testi yo'qolib qolardi. Server qayta yonsa, odam tugmani yana bosadi.
 - **Test yordamchisi.** `tests/helpers/server.ts` portni 20000 dan yuqoridan tanlaydi. Windows 1720 yoki 6000 kabi portni ham berardi, `fetch` esa ularni "bad port" deb rad etadi va test sababsiz yiqilardi. Tekshiruvlar o'zgarmadi.
 - **Sinalmadi.** Haqiqiy Telegram'da havolani bosish, haqiqiy Click yoki Payme to'lovi.
+
+## [DEC-044] Loyiha muallifi va botga savol (v6/F9.2)
+- **Topshiriq** `docs/TZ_V6_F9.md`. Migratsiya 24: bitta jadval (`support_messages`).
+- **Ma'lumot** `app_settings` da (`about`), admin panelning `Loyiha haqida` bo'limida to'ldiriladi. `Ko'rsatish` standart o'chiq. O'chiq bo'lsa: `/muallif` noma'lum buyruq kabi, `/about` 404 sahifasi, `/contacts` avvalgidek, xaritada (sitemap) va Footer'da yo'q.
+- **Pochta** havolalar ro'yxatiga yoziladi (5 talik hisobda). TZ "faqat https:// va t.me" deydi, lekin pochtani ham so'raydi. Pochtani o'zimiz `mailto:` qilamiz, odam boshqa turdagi manzil kirita olmaydi. `https://google.com@boshqa.uz` ko'rinishidagi aldamchi havola ham rad etiladi.
+- **Rasm** savol rasmlari yotadigan `media/` da, haftalik nusxaga ham kiradi. Savolda turmagan rasmlarni o'chiradigan tozalash endi bu rasmga tegmaydi. GIF olinmaydi: Telegram uni surat deb yubormaydi.
+- **`/contacts`** muallif yoqilganda uning Telegrami, kanali va havolalarini ham ko'rsatadi. Pochta kiritilmagan bo'lsa, `support@quizgen.uz` qoladi.
+- **Savolga javob.** Adminga borgan har nusxaning raqami bazaga yoziladi, javob kimga borishi faqat shundan olinadi. Xabar matnidagi ID ga ishonilmaydi: uni odamning o'zi yozishi mumkin. Javob paytida odam hali ham adminmi, qayta tekshiriladi.
+- **Savol matni saqlanmaydi.** Bazada faqat kim, qachon va qaysi xabar. Maxfiylik sahifasiga yozildi.
+- **10 daqiqa** endi bazadan hisoblanadi, server qayta yonsa ham amal qiladi. `/paysupport` hisobi alohida: to'lov muammosi oddiy savol ortidan kutib qolmasin.
+- **Savol o'rniga rasm** kelsa, matn so'raladi: aks holda u to'lov cheki bo'lib ketardi. `/` bilan boshlangan javob esa odamga bormaydi, buyruq bo'lib bajariladi (`/refund`).
+- **Buyruqlar ro'yxati** beshtaligicha qoldi: `/muallif` ishlaydi, Yordam ekranida tugmasi bor, menyuda yo'q.
+- **Sinalmadi.** Haqiqiy Telegram'da rasm va reply.
