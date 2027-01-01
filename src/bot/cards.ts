@@ -5,6 +5,7 @@
  * Emoji yo'q. Narx tarif jadvalidan, limit entitlements.ts dan olinadi, matnga son yozilmaydi.
  */
 import { canEditQuiz } from '../lib/access.ts';
+import { getAbout } from '../lib/about.ts';
 import { countUserQuizzes, getReviewCounts, type OrderRecord, type QuizRecord } from '../lib/db.ts';
 import { env } from '../lib/env.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
@@ -13,6 +14,7 @@ import { escapeHtml } from '../lib/security.ts';
 import type { QuizPart, Visibility } from '../services/quiz-creation.service.ts';
 import { refCode, referralOf } from '../lib/referrals.ts';
 import type { Place, RoomRecord } from '../lib/rooms.ts';
+import { isEmail, tgUrl, type About } from '../../shared/about.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor, type PickOrder } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
@@ -90,7 +92,25 @@ export function helpScreen(v: View): Screen {
     `<b>Yordam</b>\n\nTest faylini yuboring (${FORMATS}), imtihonga aylantirib beraman.\n\n` +
       `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n/promokod: promokodni ishlatish\n` +
       `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish\n/stop: Telegram quizini to'xtatish\n/paysupport: to'lov bo'yicha yordam`,
-    [[cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")]],
+    [
+      [cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")],
+      // Javob beradigan odam bo'lmasa, savol so'ralmaydi
+      [env.ADMIN_TELEGRAM_IDS.length > 0 && cb('Savol yozish', 'a:ask'), getAbout() && cb('Loyiha muallifi', 'a:me')],
+    ],
+  );
+}
+
+/** Loyiha muallifi (v6/F9.2). Rasmi bo'lsa, shu matn rasm ostida turadi. Pochta tugma bo'la olmaydi: Telegram uni matnda o'zi havola qiladi */
+export function aboutScreen(a: About): Screen {
+  const mails = a.links.filter((l) => isEmail(l.url));
+  const links = a.links.filter((l) => !isEmail(l.url)).map((l) => ({ text: l.label, url: l.url }));
+  return screen(
+    `<b>${escapeHtml(a.name)}</b>\n\n${escapeHtml(a.bio)}${mails.length ? `\n\n${mails.map((m) => `${escapeHtml(m.label)}: ${escapeHtml(m.url)}`).join('\n')}` : ''}`,
+    [
+      [a.telegram && { text: 'Yozish', url: tgUrl(a.telegram) }, a.channel && { text: 'Kanal', url: tgUrl(a.channel) }],
+      ...links.map((_, i) => (i % 2 ? [] : links.slice(i, i + 2))),
+      [cb('Yordam', 'a:help')],
+    ],
   );
 }
 

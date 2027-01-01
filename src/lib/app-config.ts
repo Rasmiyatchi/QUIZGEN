@@ -6,6 +6,8 @@ export interface AppConfig {
   hasTelegramBot: boolean;
   telegramBotUsername: string;
   maxUploadMb: number;
+  /** Admin "Loyiha haqida" sahifasini yoqqan */
+  hasAbout: boolean;
 }
 
 let pending: Promise<AppConfig | null> | null = null;

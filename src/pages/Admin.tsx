@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowRight, Download, RefreshCw } from 'lucide-react';
+import AboutPanel from '../components/admin/AboutPanel';
 import AuditPanel from '../components/admin/AuditPanel';
 import BroadcastPanel from '../components/admin/BroadcastPanel';
 import ModerationPanel from '../components/admin/ModerationPanel';
@@ -33,7 +34,7 @@ interface Stats {
 
 const TABS = [
   ['dashboard', 'Umumiy'], ['orders', 'Buyurtmalar'], ['users', 'Foydalanuvchilar'], ['subscriptions', 'Obunalar'], ['payments', "To'lov"],
-  ['plans', 'Tariflar va AI'], ['promos', 'Promokodlar'], ['referrals', 'Takliflar'], ['places', 'OTM va fanlar'], ['moderation', 'Shikoyatlar'], ['broadcast', 'Xabarnoma'], ['audit', 'Jurnal'],
+  ['plans', 'Tariflar va AI'], ['promos', 'Promokodlar'], ['referrals', 'Takliflar'], ['places', 'OTM va fanlar'], ['moderation', 'Shikoyatlar'], ['broadcast', 'Xabarnoma'], ['about', 'Loyiha haqida'], ['audit', 'Jurnal'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -149,6 +150,7 @@ export default function Admin() {
         {tab === 'places' && <PlacesPanel version={version} />}
         {tab === 'moderation' && <ModerationPanel version={version} onChanged={refresh} onUser={(id) => open({ user: id })} />}
         {tab === 'broadcast' && <BroadcastPanel version={version} />}
+        {tab === 'about' && <AboutPanel key={version} />}
         {tab === 'audit' && <AuditPanel version={version} onUser={(id) => open({ user: id })} onOrder={(order) => open({ order })} />}
       </div>
 

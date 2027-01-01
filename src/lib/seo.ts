@@ -9,6 +9,7 @@
  */
 import type express from 'express';
 import { getPublicQuizLinks, getQuizCard } from './db.ts';
+import { getAbout } from './about.ts';
 import { canViewQuiz } from './access.ts';
 import { env } from './env.ts';
 import { getSection, listSections, sectionPath } from './places.ts';
@@ -46,6 +47,10 @@ export function pageMeta(pathname: string): PageMeta {
   const path = pathname.replace(/\/+$/, '') || '/';
   const page = PUBLIC_PAGES[path];
   if (page) return { ...page, canonical: path };
+
+  // Admin ko'rsatishni yoqmagan bo'lsa, bunday sahifa yo'q
+  const about = path === '/about' && getAbout();
+  if (about) return { title: 'Loyiha haqida | QUIZGEN', description: clip(`${about.name}. ${about.bio.replace(/\s+/g, ' ')}`, 160), canonical: path };
 
   const at = /^\/library\/([\w-]{2,80})\/([\w-]{1,80})$/.exec(path);
   const section = at && getSection(at[1], at[2]);
@@ -119,7 +124,7 @@ export function robotsTxt(baseUrl = env.APP_URL): string {
 export function sitemapXml(baseUrl = env.APP_URL): string {
   const base = baseUrl.replace(/\/+$/, '');
   const urls = [
-    ...Object.keys(PUBLIC_PAGES).map((p) => ({ loc: `${base}${p}`, lastmod: '' })),
+    ...[...Object.keys(PUBLIC_PAGES), ...(getAbout() ? ['/about'] : [])].map((p) => ({ loc: `${base}${p}`, lastmod: '' })),
     ...listSections().map((s) => ({ loc: `${base}${sectionPath(s)}`, lastmod: '' })),
     ...getPublicQuizLinks(10_000).map((q) => ({ loc: `${base}/q/${q.slug || q.id}`, lastmod: String(q.created_at || '').slice(0, 10) })),
   ];

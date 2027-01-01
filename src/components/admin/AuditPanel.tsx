@@ -12,7 +12,7 @@ const ACTIONS: Record<string, string> = {
   ban_user: 'Blokladi', unban_user: 'Blokdan chiqardi', send_message: 'Xabar yubordi', broadcast_create: 'Hammaga xabar yubordi',
   promo_create: 'Promokod yaratdi', promo_update: "Promokodni o'zgartirdi", promo_delete: "Promokodni o'chirdi",
   resolve_report_dismiss: 'Shikoyatni asossiz dedi', resolve_report_hide: 'Testni yashirdi', resolve_report_delete: "Testni o'chirdi", resolve_note_dismiss: 'Izohdan shikoyatni asossiz dedi', resolve_note_delete: 'Izohni olib tashladi', quiz_settings: "Test sozlamasini o'zgartirdi",
-  referral_cancelled: "Taklif qilingan do'stni hisobdan chiqardi", referral_restored: "Taklif qilingan do'stni qaytardi", university_added: "OTM qo'shdi", place_updated: "OTM yoki fanni o'zgartirdi",
+  referral_cancelled: "Taklif qilingan do'stni hisobdan chiqardi", referral_restored: "Taklif qilingan do'stni qaytardi", university_added: "OTM qo'shdi", place_updated: "OTM yoki fanni o'zgartirdi", about_update: "Loyiha haqidagi ma'lumotni o'zgartirdi", support_reply: 'Savolga javob berdi',
 };
 const KEYS: Record<string, string> = {
   plan: 'tarif', days: 'kun', durationDays: 'kun', reason: 'sabab', note: 'izoh', limit: 'limit', text: 'matn', code: 'kod', from: 'eski karta', to: 'yangi karta', holder: 'egasi', enabled: 'yoqilgan', source: 'manba', segment: 'kimga', totalCount: 'odam',

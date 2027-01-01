@@ -59,6 +59,8 @@ Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create`
 
 **Promokod** (`src/lib/promos.ts`, `shared/promo.ts`). Odam uni uch yo'l bilan ishlatadi: havola (`t.me/<bot>?start=promo_KOD` yoki `?startapp=promo_KOD`), bot (`/promokod KOD`), sayt va Mini App (`Promokodim bor`, `/pricing?promo=KOD`). Bepul kun tasdiqdan keyin ochiladi. Chegirma buyurtmaga yoziladi va faqat to'langanda sarflanadi. Stars'ga qo'llanmaydi. Admin panelda havola, tayyor post matni va kimlar ishlatgani bor.
 
+**Loyiha muallifi va savollar** (`src/lib/about.ts`, `src/lib/support.ts`). Muallif haqidagi ma'lumot admin panelning `Loyiha haqida` bo'limida to'ldiriladi va `Ko'rsatish` yoqilgandagina chiqadi: botda `/muallif`, saytda `/about` va `/contacts`. Botdagi Yordam ekranida `Savol yozish` bor: savol `ADMIN_TELEGRAM_IDS` dagi adminlarga boradi, admin o'sha xabarga javob (reply) yozsa, bot uni odamga yetkazadi.
+
 **Guruh xonasi.** "Guruh xonasi ochish" botni guruhga qo'shadi va u yerga xona xabarini yuboradi: birinchi 5 o'rin, qatnashchilar soni, eng ko'p xato qilingan savol raqami. Natija kelganda xabar yangilanadi. Reytingga birinchi imtihon kiradi. Xonani ochgan odam muddat qo'yadi, eng qiyin savollar va tugatmaganlarni ko'radi, natijalarni Excel qilib oladi (`src/lib/room-analysis.ts`). **Sessiya taqvimi** va **kunlik eslatma** (bugungi reja, reja bo'lmasa 10 ta ochiq xato, odam o'zi yoqadi) kabinetda va Mini App'da.
 
 ### 6. 📚 Kutubxona va yechish (M6)
@@ -177,9 +179,11 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m29-tg-quiz` | uzun va rasmli savol to'liq chiqishi, sozlash, vaqt, `/stop`, to'xtab turish va davom etish, qayta yonish, 429, xatolar va reyting o'zgarmasligi |
 | `m30-guruh-quiz` | guruhdagi o'yin: kutish xabari, o'rinlar, takror va kechikkan javob, oraliq natija, to'xtatish, qayta yonish, 429, daqiqadagi xabar soni, navbat, yopiq test, hisobsiz odam, tarix va xatolar |
 | `m30-promo` | promokod: havola, bot va sayt, uchala tur, bir vaqtdagi 10 so'rov, ikki buyurtma, Click, Payme va Stars summasi, xato matnlari, urinishlar chegarasi, admin |
+| `m31-muallif` | loyiha muallifi: o'chiq bo'lsa hech qayerda yo'q, havolalar tekshiruvi, rasm; botda savol, adminning javobi aynan o'sha odamga, begona odam javob yubora olmaydi, 10 daqiqa |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
 | `e2e/promo` | havola → kirish → tasdiq → tarif ochildi; chegirma to'lov oynasigacha boradi; admin havolani nusxalaydi (390, 768, 1440 px) |
+| `e2e/muallif` | admin to'ldiradi va yoqadi, mehmon ko'radi, o'chirsa sahifa yo'qoladi; uzun matn 390, 768, 1440 px da |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |
 | `e2e/xona` | xonani ochgan odam muddat qo'yadi, tahlilni ko'radi, Excel oladi, yangi test tuzadi; qatnashchi bularni ko'rmaydi (390, 768, 1440 px) |
 | `e2e/osish` | testga OTM va fan yoziladi, uchinchi test bilan bo'lim ochiladi, admin soxta do'stni chiqaradi, OTM qo'shadi (390, 768, 1440 px) |

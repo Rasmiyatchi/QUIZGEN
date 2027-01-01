@@ -664,3 +664,16 @@ test("promokod havolasi: bepul kun so'raladi va ochiladi; chegirma asosiy tugmad
   expect(db((d) => d.prepare('SELECT amount FROM orders WHERE user_id = ?').all(String(id))).map((o: any) => o.amount)).toEqual([sum]);
   await noSideScroll(page);
 });
+
+test("loyiha muallifi: Profildan ochiladi, Yozish Telegram'ning o'zida ochiladi", async ({ page }) => {
+  const id = newId(), t = tg(page);
+  seed(id);
+  await page.route('**/api/config', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), hasAbout: true } }));
+  await page.route('**/api/about', (r) => r.fulfill({ json: { about: { name: 'Jahongir', bio: 'Loyihani yozganman.', photo: null, telegram: 'jahongir_t', channel: '', links: [] } } }));
+  await open(page, id, { path: '/profile' });
+  await page.getByRole('link', { name: 'Loyiha haqida' }).click();
+  await expect(page.getByRole('heading', { name: 'Jahongir' })).toBeVisible();
+  await page.getByRole('link', { name: 'Yozish' }).click();
+  await expect.poll(async () => (await t.calls()).filter((c) => c === 'openTelegramLink https://t.me/jahongir_t').length).toBe(1);
+  await noSideScroll(page);
+});

@@ -182,6 +182,7 @@ import { buildSession as buildFlashSession, review as reviewFlashcard } from './
 import { exportQuiz, contentDisposition, EXPORT_FORMATS, type ExportFormat } from './src/services/export.ts';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { getAbout } from './src/lib/about.ts';
 import { MEDIA_TYPES, mediaDir, mediaPath, onMediaFull, saveImage, sweepMedia, sweepStaging } from './src/lib/media.ts';
 import { shownImages } from './src/lib/question-order.ts';
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PLACE } from './shared/media.ts';
@@ -467,9 +468,12 @@ async function startServer() {
       hasTelegramBot: Boolean(env.TELEGRAM_BOT_TOKEN),
       telegramBotUsername,
       appUrl: APP_URL,
-      maxUploadMb: env.MAX_UPLOAD_MB
+      maxUploadMb: env.MAX_UPLOAD_MB,
+      hasAbout: getAbout() !== null
     });
   });
+  // v6/F9.2 — loyiha muallifi. null: admin ko'rsatishni yoqmagan
+  app.get('/api/about', (_req, res) => res.json({ about: getAbout() }));
 
   // ===================================================
   // 2. AUTENTIFIKATSIYA (Auth)

@@ -43,7 +43,8 @@ export function mediaPath(file: string): string | null {
 export interface StagedImage { temp: string; sha256: string; ext: string; w: number; h: number; bytes: number }
 
 const one = (sql: string, ...values: any[]) => Number((getDatabase().prepare(sql).get(...values) as any).n);
-const UNUSED = 'NOT EXISTS (SELECT 1 FROM question_media m WHERE m.file = f.file)';
+/** Savolda ham, "Loyiha haqida" sahifasida ham (v6/F9.2) turmagan rasm */
+const UNUSED = "NOT EXISTS (SELECT 1 FROM question_media m WHERE m.file = f.file) AND f.file IS NOT (SELECT json_extract(value, '$.photo') FROM app_settings WHERE key = 'about')";
 export const mediaBytes = () => one('SELECT COALESCE(SUM(bytes), 0) AS n FROM media_files');
 
 let onFull: ((bytes: number) => void) | null = null;
@@ -131,7 +132,7 @@ export function knownImages(files: string[]): Map<string, Img> {
 }
 
 /**
- * Hech bir savolda turmagan va ushlab turish muddati o'tgan rasmlarni o'chiradi. Test o'chirilganda va davriy ishda chaqiriladi.
+ * Hech qayerda turmagan va ushlab turish muddati o'tgan rasmlarni o'chiradi. Test o'chirilganda va davriy ishda chaqiriladi.
  * `media/` dagi ro'yxatda yo'q faylga tegilmaydi: baza eski nusxadan tiklangan bo'lishi mumkin.
  */
 export function sweepMedia(now = Date.now()): number {

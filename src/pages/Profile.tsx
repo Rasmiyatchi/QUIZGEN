@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, useApi } from '../lib/api';
+import { useAppConfig } from '../lib/app-config';
 import { dayText } from '../lib/format';
 import { som } from '../lib/plans';
 import { cn } from '../lib/utils';
@@ -35,6 +36,7 @@ export default function Profile() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const { reminder, save } = useReminder();
+  const hasAbout = useAppConfig()?.hasAbout;
   const [timing, setTiming] = useState(false);
 
   const load = useCallback(async () => {
@@ -135,7 +137,7 @@ export default function Profile() {
         )}
         <nav aria-label="Hujjatlar" className="mt-10 flex flex-wrap gap-x-6 text-ink-2">
           {isTma() && (user.role === 'admin' || user.role === 'superadmin') && <Link to="/admin" className="flex min-h-11 min-w-11 items-center font-bold text-red hover:underline">Admin</Link>}
-          {LEGAL.map(([to, label]) => <Link key={to} to={to} className="flex min-h-11 min-w-11 items-center hover:underline">{label}</Link>)}
+          {[...LEGAL, ...(hasAbout ? [['/about', 'Loyiha haqida']] : [])].map(([to, label]) => <Link key={to} to={to} className="flex min-h-11 min-w-11 items-center hover:underline">{label}</Link>)}
         </nav>
       </div>
     </div>

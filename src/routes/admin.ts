@@ -14,6 +14,7 @@ import {
 import { MAX_QUESTIONS_CEILING, PLAN_SEEDS, PRICING_PLANS, loadPlansFromDb, PLAN_ENTITLEMENTS, realFeatures, type PaidPlanId } from '../lib/plan-defaults.ts';
 import { getEffectiveEntitlements, clearEntitlementsCache } from '../lib/entitlements.ts';
 import { usageReport } from '../lib/events.ts';
+import { aboutForm, aboutSchema, saveAbout } from '../lib/about.ts';
 import { getSetting, isAiEnabled, isStarsEnabled, setSetting } from '../lib/settings.ts';
 import { getReportedNotes, resolveNote } from '../lib/notes.ts';
 import { cacheStats } from '../lib/file-cache.ts';
@@ -118,6 +119,14 @@ export function createAdminRouter(opts: { botToken: string }): Router {
   router.get('/audit', (req, res) => {
     const { limit, offset } = listQuery(req);
     res.json({ success: true, logs: getAuditLogs(Math.min(limit, 200), Math.max(offset, 0)) });
+  });
+
+  // ---------- Loyiha haqida (v6/F9.2) ----------
+  router.get('/about', (_req, res) => res.json({ success: true, about: aboutForm() }));
+  router.put('/about', validateBody(aboutSchema), (req, res) => {
+    saveAbout(req.body, actor(req));
+    addAuditLog(actor(req), 'about_update', 'settings', 'about', { name: req.body.name, enabled: req.body.show });
+    res.json({ success: true, about: aboutForm() });
   });
 
   // ---------- Tariflar CRUD ----------

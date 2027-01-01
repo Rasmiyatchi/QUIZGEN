@@ -35,6 +35,7 @@ const Terms = lazyPage(() => import('./pages/legal/Terms'));
 const Privacy = lazyPage(() => import('./pages/legal/Privacy'));
 const Refund = lazyPage(() => import('./pages/legal/Refund'));
 const Contacts = lazyPage(() => import('./pages/legal/Contacts'));
+const About = lazyPage(() => import('./pages/legal/About'));
 /** Mini App'ning bosh sahifasi */
 const AppHome = lazyPage(() => import('./tma/AppHome'));
 // Komponentlar ko'rgazmasi: build paytida bu shart `false` bo'ladi va fayl productionga umuman kirmaydi
@@ -104,6 +105,7 @@ function Pages() {
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/refund" element={<Refund />} />
         <Route path="/contacts" element={<Contacts />} />
+        <Route path="/about" element={<About />} />
         {UiPage && <Route path="/ui" element={<UiPage />} />}
         {/* 404 sahifa */}
         <Route path="*" element={<NotFound />} />

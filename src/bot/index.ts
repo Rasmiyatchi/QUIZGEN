@@ -9,22 +9,25 @@
  * Karta tanlangan bo'lsa, chatga kelgan rasm to'lov cheki hisoblanadi (receipt).
  * To'lov, kirish, inline va admin buyruqlari telegram-bot.ts dagi ishlovchilarda.
  */
-import { Bot, GrammyError, InlineKeyboard, webhookCallback, type Context } from 'grammy';
+import { Bot, GrammyError, InlineKeyboard, InputFile, webhookCallback, type Context } from 'grammy';
 import { env } from '../lib/env.ts';
 import { escapeHtml } from '../lib/security.ts';
 import { reportError, reportTelegramError } from '../lib/error-report.ts';
 import { getSession, setSession, patchSession, clearSession } from '../lib/bot-state.ts';
 import {
   getDatabase, upsertUser, getUser, getQuiz, getQuizBySlug, getQuizCard, getUserOrders, getUserQuizzes, getUserSavedQuizzes, searchPublicQuizzes,
-  clearBotBlocked, orderAwaitingProof, setQuizVisibility, type QuizRecord,
+  addAuditLog, clearBotBlocked, markBotBlocked, orderAwaitingProof, setQuizVisibility, type QuizRecord,
 } from '../lib/db.ts';
+import { getAbout } from '../lib/about.ts';
 import { canViewQuiz, canEditQuiz } from '../lib/access.ts';
 import { track } from '../lib/events.ts';
 import { getReminder, setReminder } from '../lib/planner.ts';
+import { mediaPath } from '../lib/media.ts';
 import { joinByLink } from '../lib/referrals.ts';
 import { isClosed, moveRooms, openRoom, setRoomMessage } from '../lib/rooms.ts';
 import { FileParseError } from '../lib/file-parse.ts';
 import { PROOF_EXTENSIONS } from '../lib/proofs.ts';
+import { askedBy, saveSupport, supportWait, type SupportKind } from '../lib/support.ts';
 import { PRICING_PLANS } from '../lib/plan-defaults.ts';
 import { countReasons, mediaLines, mergeDraft } from '../../shared/draft.ts';
 import { tooBigFile } from '../../shared/media.ts';
@@ -32,6 +35,7 @@ import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { countedOffer, redeemFreeDaysPromo } from '../lib/promos.ts';
 import { promoFromText } from '../../shared/promo.ts';
+import { momentText } from '../../shared/tashkent.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { handlePollAnswer, quizChoices, resumeChatSolve, startChatSolve, stopChatSolve } from './chat-solve.ts';
 import { handleLiveVote, moveLive, openLive, personOf, pressLive, stopLive } from './live-game.ts';
@@ -39,7 +43,7 @@ import { LIVE_CLOSED, liveSetupScreen, parseLiveParam, parseLiveSetup, type Live
 import type { Host } from './send-question.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, promoDaysScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  aboutScreen, accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, promoDaysScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, weakClosedText, type Screen, type View,
 } from './cards.ts';
 import { canAsk } from './poll.ts';
@@ -150,6 +154,12 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   /** Tugma bosilgan bo'lsa o'sha xabar yangilanadi, buyruq yoki matn kelgan bo'lsa yangi xabar yuboriladi. */
   async function show(ctx: Context, s: Screen): Promise<number> {
     const pressed = ctx.callbackQuery?.message;
+    // Rasmli xabar matnga aylanmaydi: yangisi yuboriladi, rasmlisi o'chadi
+    if (pressed && 'photo' in pressed && pressed.photo) {
+      const id = await say(ctx, s);
+      ctx.api.deleteMessage(pressed.chat.id, pressed.message_id).catch(() => {});
+      return id;
+    }
     return pressed ? edit(pressed.chat.id, pressed.message_id, s) : say(ctx, s);
   }
 
@@ -239,12 +249,56 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status', 'promokod'].includes(name)) await say(ctx, groupScreen(botUsername()));
   });
 
-  /** Promokod so'ralgan xabar: chat -> xabar raqami. Usta holatiga tegmaydi: fonda tuzilayotgan AI testi yoki chala test yo'qolib qolmaydi */
-  const promoAsked = new Map<number, number>();
-  // Odam kod yozmay tugma bosdi, buyruq berdi yoki fayl yubordi: keyingi gapi kod deb o'qilmasin
+  /** Savolga javob (v6/F9.2): admin o'ziga kelgan savolga reply qiladi. Kimga borishini shu xabarning bazadagi yozuvi aytadi */
+  bot.on('message', async (ctx, next) => {
+    const to = ctx.message.reply_to_message;
+    // Savol ostida /refund yozsa, bu buyruq: odamga bormaydi
+    if (!to || ctx.message.text?.startsWith('/') || !env.ADMIN_TELEGRAM_IDS.includes(uidOf(ctx))) return next();
+    const asked = askedBy(uidOf(ctx), to.message_id);
+    if (!asked) return next();
+    const { text, message_id } = ctx.message;
+    const extra = {
+      reply_parameters: { message_id: asked.user_message_id, allow_sending_without_reply: true },
+      reply_markup: new InlineKeyboard().text('Savol yozish', 'a:new'),
+    };
+    try {
+      // Rasm, ovoz va sarlavha bilan sig'maydigan uzun matn o'zicha ko'chiriladi
+      if (text && text.length <= 4000) await bot.api.sendMessage(asked.user_id, `<b>Administrator javobi</b>\n\n${escapeHtml(text)}`, { ...html, ...extra });
+      else await bot.api.copyMessage(asked.user_id, ctx.chat.id, message_id, extra);
+    } catch (e: any) {
+      const blocked = e instanceof GrammyError && e.error_code === 403;
+      if (blocked) markBotBlocked(asked.user_id);
+      else reportTelegramError('Bot: savolga javob', e);
+      return void (await say(ctx, { text: blocked ? "Javob yetib bormadi: bu odam botni bloklagan." : 'Javob yetib bormadi. Birozdan keyin qayta yuboring.' }));
+    }
+    addAuditLog(uidOf(ctx), 'support_reply', 'user', asked.user_id);
+    await say(ctx, { text: `Javob yuborildi: ${escapeHtml(getUser(asked.user_id)?.first_name || asked.user_id)}.` });
+  });
+
+  /**
+   * Bot matn kutyapti: promokod yoki adminga savol. Chat -> nima va qaysi xabarda so'ralgan.
+   * Usta holatiga tegmaydi: fonda tuzilayotgan AI testi yoki chala test yo'qolib qolmaydi
+   */
+  const waiting = new Map<number, { kind: 'promo' | 'ask'; id: number }>();
+  /** Kutish tugadi. Odam yozib javob bergan bo'lsa, so'ralgan xabar ham o'chadi */
+  function stopWaiting(ctx: Context) {
+    const question = waiting.get(ctx.chat!.id)?.id;
+    waiting.delete(ctx.chat!.id);
+    if (question && !ctx.callbackQuery) ctx.api.deleteMessage(ctx.chat!.id, question).catch(() => {});
+  }
+  /** send: say berilsa, bosilgan xabar joyida qoladi */
+  async function wait(ctx: Context, kind: 'promo' | 'ask', s: Screen, send = show) {
+    const id = await send(ctx, s);
+    if (waiting.has(ctx.chat!.id)) stopWaiting(ctx);
+    waiting.set(ctx.chat!.id, { kind, id });
+  }
+  // Odam yozmay tugma bosdi, buyruq berdi yoki fayl yubordi: keyingi gapi kod yoki savol deb o'qilmasin
   bot.use((ctx, next) => {
-    const text = ctx.message?.text;
-    if (ctx.chat && (!text || text.startsWith('/') || (Object.values(MENU) as string[]).includes(text))) promoAsked.delete(ctx.chat.id);
+    const m = ctx.message;
+    if (!ctx.chat || !waiting.has(ctx.chat.id)) return next();
+    // Savol o'rniga kelgan rasm to'lov cheki bo'lib ketmasin
+    if (m && waiting.get(ctx.chat.id)!.kind === 'ask' && (m.photo || m.voice || m.audio || m.video || m.video_note)) return askQuestion(ctx, "Savolni matn bilan yozing. To'lov chekini yubormoqchi bo'lsangiz, avval «Bekor qilish» tugmasini bosing.");
+    if (!m?.text || m.text.startsWith('/') || (Object.values(MENU) as string[]).includes(m.text)) waiting.delete(ctx.chat.id);
     return next();
   });
 
@@ -329,16 +383,12 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   });
 
   // ====================== PROMOKOD (v6/F9.1) ======================
-  async function askPromo(ctx: Context, text = 'Promokodni shu yerga yozing.') {
-    const id = await show(ctx, { text, reply_markup: new InlineKeyboard().text('Tariflar', 'view_plans').text('Bekor qilish', 's:start') });
-    promoAsked.set(ctx.chat!.id, id);
-  }
+  const askPromo = (ctx: Context, text = 'Promokodni shu yerga yozing.') =>
+    wait(ctx, 'promo', { text, reply_markup: new InlineKeyboard().text('Tariflar', 'view_plans').text('Bekor qilish', 's:start') });
   /** Kod nima berishi ko'rsatiladi, lekin sarflanmaydi. typed: odam kodni yozgan yoki havolani bosgan */
   async function showPromo(ctx: Context, code: string, typed = true) {
     const offer = countedOffer(uidOf(ctx), code, typed);
-    const question = promoAsked.get(ctx.chat!.id);
-    promoAsked.delete(ctx.chat!.id);
-    if (question && !ctx.callbackQuery) ctx.api.deleteMessage(ctx.chat!.id, question).catch(() => {});
+    stopWaiting(ctx);
     if (offer.valid === false) return offer.reason === 'tries' ? void (await show(ctx, { text: offer.message })) : askPromo(ctx, `${offer.message}\n\nBoshqa kod bo'lsa, shu yerga yozing.`);
     await show(ctx, offer.kind === 'days' ? promoDaysScreen(offer) : plansScreen(offer));
   }
@@ -361,20 +411,80 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     await show(ctx, { text: `<b>${escapeHtml(done.message)}</b>`, reply_markup: new InlineKeyboard().text('Hisobim', 'view_status') });
   });
 
-  // To'lov bo'yicha murojaat: matni adminlarga boradi, 10 daqiqada bittadan ko'p emas
-  const supportAt = new Map<string, number>();
+  // ====================== LOYIHA MUALLIFI VA SAVOL (v6/F9.2) ======================
+  /** Yuborilgan rasm Telegram'da qoladi: keyingi safar faylning o'zi emas, raqami ketadi */
+  let sentPhoto = { file: '', id: '' };
+  /** false: admin ko'rsatishni yoqmagan */
+  async function showAbout(ctx: Context): Promise<boolean> {
+    const about = getAbout();
+    if (!about) return false;
+    const { text, ...extra } = aboutScreen(about);
+    const file = about.photo?.file;
+    if (file) {
+      try {
+        const m = await ctx.replyWithPhoto(sentPhoto.file === file ? sentPhoto.id : new InputFile(mediaPath(file)!), { caption: text, parse_mode: 'HTML', ...extra });
+        sentPhoto = { file, id: m.photo?.at(-1)?.file_id ?? '' };
+        if (!sentPhoto.id) sentPhoto.file = '';
+        if (ctx.callbackQuery?.message) ctx.api.deleteMessage(ctx.chat!.id, ctx.callbackQuery.message.message_id).catch(() => {});
+        return true;
+      } catch (e) {
+        // Telegram rasmni olmadi: matni va tugmalari baribir ko'rinsin
+        sentPhoto = { file: '', id: '' };
+        reportTelegramError('Bot: muallif rasmi', e);
+      }
+    }
+    await show(ctx, { text, ...extra });
+    return true;
+  }
+  // O'chiq bo'lsa, boshqa noma'lum buyruq kabi javob beriladi
+  bot.command('muallif', async (ctx, next) => void ((await showAbout(ctx)) || (await next())));
+
+  const QUESTION_MAX = 3000;
+  const askQuestion = (ctx: Context, text = 'Savolingizni bitta xabarda yozing. U administratorga boradi, javobi shu chatga keladi.', send = show) =>
+    wait(ctx, 'ask', { text, reply_markup: new InlineKeyboard().text('Bekor qilish', 's:start') }, send);
+  const tooSoon = (ms: number) => `Oldingi savolingiz administratorga yetgan. Yangisini ${Math.ceil(ms / 60_000)} daqiqadan keyin yozsangiz bo'ladi.`;
+
+  // me: muallif, ask: savol, new: javob ostidagi tugma (javob o'chmasin, yangi xabar yuboriladi), help: Yordam ekrani
+  bot.callbackQuery(/^a:(me|ask|new|help)$/, async (ctx) => {
+    const kind = (ctx.match as RegExpMatchArray)[1];
+    if (kind === 'help') { await ack(ctx); return void (await show(ctx, helpScreen(viewOf(ctx)))); }
+    if (kind === 'me') {
+      if (getAbout()) { await ack(ctx); return void (await showAbout(ctx)); }
+      await ack(ctx, "Bu bo'lim yopilgan.");
+      return void (await show(ctx, helpScreen(viewOf(ctx))));
+    }
+    const left = supportWait(uidOf(ctx), 'ask');
+    if (!env.ADMIN_TELEGRAM_IDS.length || left) return void (await ack(ctx, left ? tooSoon(left) : "Hozir savol qabul qilinmayapti."));
+    await ack(ctx);
+    return askQuestion(ctx, undefined, kind === 'new' ? say : show);
+  });
+
+  /** Xabar hamma adminga boradi va kimning savoli ekani yozib qo'yiladi. false: hech kimga yetmadi */
+  async function toAdmins(ctx: Context, kind: SupportKind, title: string, body: string): Promise<boolean> {
+    const from = `${escapeHtml(ctx.from!.first_name)}${ctx.from!.username ? ` (@${escapeHtml(ctx.from!.username)})` : ''}, ID <code>${uidOf(ctx)}</code>`;
+    const card = `<b>${title}</b>\n${from}\n${momentText(Date.now())}\n\n${body}`;
+    const copies = await Promise.all(env.ADMIN_TELEGRAM_IDS.map((adminId) => bot.api.sendMessage(adminId, card, html).then((m) => ({ adminId, messageId: m.message_id }), () => null)));
+    saveSupport({ user_id: uidOf(ctx), user_message_id: ctx.message!.message_id, kind }, copies.filter(Boolean) as { adminId: string; messageId: number }[]);
+    return copies.some(Boolean);
+  }
+  async function sendQuestion(ctx: Context, text: string): Promise<void> {
+    if (text.length > QUESTION_MAX) return askQuestion(ctx, `Savol ${QUESTION_MAX} belgidan oshmasin. Qisqaroq qilib yozing.`);
+    const left = supportWait(uidOf(ctx), 'ask');
+    if (!left && !(await toAdmins(ctx, 'ask', 'Savol', `${escapeHtml(text)}\n\nJavob berish uchun shu xabarga javob (reply) yozing.`))) return askQuestion(ctx, 'Savol yetib bormadi. Birozdan keyin qayta yuboring.');
+    stopWaiting(ctx);
+    await say(ctx, { text: left ? tooSoon(left) : 'Savolingiz administratorga yetdi. Javob shu chatga keladi.' });
+  }
+
+  // To'lov bo'yicha murojaat: o'sha yo'l, 10 daqiqada bittadan ko'p emas
   bot.command('paysupport', async (ctx) => {
     leave(ctx);
     const text = String(ctx.match || '').trim().slice(0, 2000);
     if (!text || !env.ADMIN_TELEGRAM_IDS.length) return void (await say(ctx, paySupportScreen(viewOf(ctx), env.ADMIN_TELEGRAM_IDS.length > 0)));
     const uid = uidOf(ctx);
-    if (Date.now() - (supportAt.get(uid) ?? 0) < 10 * 60_000) return void (await say(ctx, { text: 'Oldingi xabaringiz yetib borgan. Javobini shu yerda kuting.' }));
+    if (supportWait(uid, 'pay')) return void (await say(ctx, { text: 'Oldingi xabaringiz yetib borgan. Javobini shu yerda kuting.' }));
     const orders = getUserOrders(uid).slice(0, 3).map((o) => `<code>${o.id}</code> ${o.plan}, ${orderPrice(o)}, ${o.status}`);
-    const from = `${escapeHtml(ctx.from!.first_name)}${ctx.from!.username ? ` (@${escapeHtml(ctx.from!.username)})` : ''}, ID <code>${uid}</code>`;
-    const card = `<b>To'lov bo'yicha murojaat</b>\n${from}\n\n${escapeHtml(text)}\n\n${orders.length ? orders.join('\n') : "Buyurtmasi yo'q."}\n\nJavob: admin panel, Foydalanuvchilar. Stars'ni qaytarish: /refund va buyurtma raqami`;
-    const sent = await Promise.all(env.ADMIN_TELEGRAM_IDS.map((id) => bot.api.sendMessage(id, card, html).then(() => true, () => false)));
-    if (!sent.some(Boolean)) return void (await say(ctx, { text: "Xabar yetib bormadi. Birozdan keyin qayta yuboring." }));
-    supportAt.set(uid, Date.now());
+    const body = `${escapeHtml(text)}\n\n${orders.length ? orders.join('\n') : "Buyurtmasi yo'q."}\n\nJavob berish uchun shu xabarga javob (reply) yozing. Stars'ni qaytarish: /refund va buyurtma raqami`;
+    if (!(await toAdmins(ctx, 'pay', "To'lov bo'yicha murojaat", body))) return void (await say(ctx, { text: "Xabar yetib bormadi. Birozdan keyin qayta yuboring." }));
     await say(ctx, { text: 'Xabaringiz administratorga yetdi. Javob shu chatga keladi.' });
   });
 
@@ -759,7 +869,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const uid = uidOf(ctx);
     const text = ctx.message.text.trim();
     if (text.startsWith('/')) return next();
-    if (promoAsked.has(ctx.chat.id)) return showPromo(ctx, promoFromText(text));
+    const asked = waiting.get(ctx.chat.id)?.kind;
+    if (asked) return asked === 'promo' ? showPromo(ctx, promoFromText(text)) : sendQuestion(ctx, text);
     const s = getSession(uid);
 
     switch (s.state) {

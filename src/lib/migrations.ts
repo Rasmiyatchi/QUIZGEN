@@ -989,6 +989,22 @@ function migrate023LiveGames(db: any) {
   `);
 }
 
+/** 024 — v6/F9.2: botdagi savol adminlarga qaysi xabar bo'lib borgani (src/lib/support.ts). Har adminga bitta qator. */
+function migrate024Support(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS support_messages (
+      admin_id TEXT NOT NULL,
+      message_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      user_message_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (admin_id, message_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_support_user ON support_messages(user_id, kind, created_at);
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -1013,6 +1029,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 21, name: 'places_referrals_file_mark', up: migrate021Growth },
   { version: 22, name: 'bot_quizzes', up: migrate022BotQuiz },
   { version: 23, name: 'live_games', up: migrate023LiveGames },
+  { version: 24, name: 'support_messages', up: migrate024Support },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {
