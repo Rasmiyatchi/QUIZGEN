@@ -10,6 +10,7 @@ import { cn } from '../lib/utils';
 import { useBackButton, useHaptic, useMainButton } from '../tma/hooks';
 import FileDrop, { type FileDropHandle } from '../components/FileDrop';
 import FormatGuide from '../components/FormatGuide';
+import GateNotice from '../components/GateNotice';
 import QuestionList from '../components/editor/QuestionList';
 import QuizFields, { EMPTY_META, type QuizMeta } from '../components/editor/QuizFields';
 import SaveBar from '../components/editor/SaveBar';
@@ -117,16 +118,20 @@ export default function CreateQuiz() {
   const backToSource = () => { setProblem(null); setEditing(false); };
   // Fayl oynasini faqat sahifaning o'zidagi bosish ochadi, Telegram tugmasi emas: u yerda FileDrop'ning tugmasi qoladi
   const hasStart = method !== 'file' && !(method === 'ai' && aiOff);
-  const native = useMainButton(editing ? { text: 'Testni saqlash', loading: busy, onClick: save }
+  // Obuna so'ralganda ekranda bitta asosiy tugma: "A'zo bo'ldim". U to'xtagan ishni o'zi davom ettiradi
+  const gated = problem?.code === 'SUBSCRIBE';
+  const native = useMainButton(gated ? null : editing ? { text: 'Testni saqlash', loading: busy, onClick: save }
     : hasStart ? { text: startText, disabled: !canStart, loading: busy, onClick: start } : null);
   useBackButton(editing ? backToSource : null);
 
-  const failure = problem && (
+  const failure = problem && (gated ? (
+    <GateNotice key={problem.message} action="create" channels={problem.data.channels} onJoined={editing ? save : start} />
+  ) : (
     <div role="alert" className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <p className="font-semibold text-red">{problem.data?.details?.[0]?.message || problem.message}</p>
       {problem.paywall && <Link to="/pricing" className="flex min-h-11 items-center font-bold text-link underline">Tariflarni ko'rish</Link>}
     </div>
-  );
+  ));
 
   if (editing) {
     const read = draft?.source === 'manual' ? 'Savollarni yozing' : `${list.questions.length} savol ${draft?.source === 'gemini' ? 'tuzildi' : "o'qildi"}`;
@@ -143,7 +148,7 @@ export default function CreateQuiz() {
             <QuestionList questions={list.questions} strict={strict} onEdit={list.edit} onRemove={list.remove} onAdd={list.add} />
           </div>
         </div>
-        <SaveBar problem={strict ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={!native && <Button loading={busy} onClick={save} className="max-sm:w-full">Testni saqlash</Button>}>
+        <SaveBar problem={strict ? list.problem : null} undo={list.removed && { at: list.removed.at, onUndo: list.undo }} action={!native && !gated && <Button loading={busy} onClick={save} className="max-sm:w-full">Testni saqlash</Button>}>
           {failure || <span className={native ? 'block py-2' : 'max-sm:hidden'}>Hali saqlanmagan: sahifani yopsangiz, savollar yo'qoladi.</span>}
         </SaveBar>
       </div>
@@ -191,7 +196,7 @@ export default function CreateQuiz() {
 
         {failure}
         {busy && method === 'ai' && <p role="status" className="text-ink-2">AI savollarni tuzyapti. Sahifani yopmang.</p>}
-        {hasStart && !native && <Button size="lg" loading={busy} disabled={!canStart} onClick={start} className="w-full sm:w-fit">{startText}</Button>}
+        {hasStart && !native && !gated && <Button size="lg" loading={busy} disabled={!canStart} onClick={start} className="w-full sm:w-fit">{startText}</Button>}
         {draft && list.questions.length > 0 && !busy && <button type="button" onClick={() => setEditing(true)} className="min-h-11 w-fit font-bold text-link">Boshlangan testga qaytish, {list.questions.length} savol</button>}
         {(method === 'file' || method === 'text') && <FormatGuide />}
       </div>

@@ -32,6 +32,7 @@ import { PRICING_PLANS } from '../lib/plan-defaults.ts';
 import { countReasons, mediaLines, mergeDraft } from '../../shared/draft.ts';
 import { tooBigFile } from '../../shared/media.ts';
 import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
+import { gateLeft, type GateAction } from '../../shared/gate.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
 import { countedOffer, redeemFreeDaysPromo } from '../lib/promos.ts';
 import { promoFromText } from '../../shared/promo.ts';
@@ -43,7 +44,7 @@ import { LIVE_CLOSED, liveSetupScreen, parseLiveParam, parseLiveSetup, type Live
 import type { Host } from './send-question.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  aboutScreen, accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, promoDaysScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  aboutScreen, accountScreen, FORMATS, gateScreen, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, promoDaysScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, weakClosedText, type Screen, type View,
 } from './cards.ts';
 import { canAsk } from './poll.ts';
@@ -51,6 +52,7 @@ import { sampleQuiz } from './sample.ts';
 import { UpdateQueue } from './update-queue.ts';
 import { enqueueAiJob, onAiJobFinished, publicJobError } from '../services/ai-jobs.ts';
 import { MANUAL_PAYMENT_CONFIG, receiveProof } from '../services/payments/manual.ts';
+import { addHeld, gateFor, heldFiles, holdFiles, takeHeld, type HeldFile } from '../services/gate.ts';
 import { answerPreCheckout } from '../services/payments/telegram.ts';
 import { buildRoom, refreshRooms } from '../services/room-board.ts';
 import * as legacy from '../services/telegram-bot.ts';
@@ -180,6 +182,15 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
   function leave(ctx: Context) {
     clearSession(uidOf(ctx));
     dropQuestion(ctx);
+  }
+
+  /** Majburiy obuna (v6/F9.3): kerak bo'lsa, shu yerda so'raladi. true: odam hozircha to'xtadi */
+  async function held(ctx: Context, action: Exclude<GateAction, 'file'>): Promise<boolean> {
+    const chats = await gateFor(uidOf(ctx), action);
+    if (!chats) return false;
+    leave(ctx);
+    await show(ctx, gateScreen(chats, action));
+    return true;
   }
 
   if (opts.queue) {
@@ -369,6 +380,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if (newcomers.has(ctx)) joinByLink(uidOf(ctx), String(ctx.match || '')); // ref_: do'stning havolasi bilan yangi kelgan odam
     const promo = /^promo_([\w-]+)$/.exec(String(ctx.match || ''));
     if (promo) return showPromo(ctx, promo[1]);
+    // Birovning testi, xonasi va saytga kirish havolasi obuna so'ramaydi
+    if (/^(?:ref_.*)?$/.test(String(ctx.match || '')) && (await held(ctx, 'start'))) return;
     if (ctx.match) return next(); // havola orqali: login_, q_, quiz_ (telegram-bot.ts)
     await answer(startOf)(ctx);
   });
@@ -499,6 +512,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     new InlineKeyboard().text('Fayl', 'w:m:file').text('Matn', 'w:m:text').row().text('AI bilan', 'w:m:ai').text('Savolma-savol', 'w:m:manual').row().text("Telegram so'rovnomalaridan", 'w:m:poll'),
   );
   async function askMethod(ctx: Context) {
+    if (await held(ctx, 'create')) return;
     leave(ctx);
     await step(ctx, '<b>Test yaratish</b>\n\nTest fayli bo\'lsa, uni shu yerga yuborsangiz kifoya. Boshqa usullar:', methods());
     if (!ctx.callbackQuery) await dropOldKeyboard(ctx);
@@ -574,12 +588,38 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     if (!['docx', 'pdf', 'txt'].includes(ext)) return void (await say(ctx, { text: "Faqat <b>.docx</b>, <b>.pdf</b> va <b>.txt</b> fayllarni o'qiyman." }));
     if ((doc.file_size || 0) > MAX_FILE_BYTES) return void (await say(ctx, { text: tooBigFile(env.MAX_UPLOAD_MB) }));
 
+    const uid = uidOf(ctx);
+    const file: HeldFile = { id: doc.file_id, key: doc.file_unique_id, name: fileName, mime: doc.mime_type };
+    const chats = await gateFor(uid, 'file');
+    if (!chats) return readFiles(ctx, file);
+    // Bir nechta fayl birdan kelsa, so'rov bitta xabar bo'lib turadi: oldingisi o'chadi
+    const before = heldFiles(uid);
+    const files = addHeld(before.files, file);
+    holdFiles(uid, files, await say(ctx, gateScreen(chats, 'file', { files: files.length })));
+    if (before.message) ctx.api.deleteMessage(ctx.chat.id, before.message).catch(() => {});
+  });
+
+  /** Obunani kutib turgan fayllar va hozir kelgani. Tugma bosilgan bo'lsa, birinchisi o'sha xabarning o'rnida o'qiladi */
+  async function readFiles(ctx: Context, sent?: HeldFile): Promise<void> {
+    const { files, message } = takeHeld(uidOf(ctx));
+    let here = ctx.callbackQuery?.message?.message_id;
+    if (message && message !== here) ctx.api.deleteMessage(ctx.chat!.id, message).catch(() => {});
+    for (const f of sent ? addHeld(files, sent) : files) {
+      await readFile(ctx, f, here);
+      here = undefined;
+    }
+    if (!sent && !files.length) await show(ctx, { text: 'Test faylini shu yerga yuboring.' });
+  }
+
+  async function readFile(ctx: Context, file: HeldFile, here?: number): Promise<void> {
+    const fileName = file.name;
     const label = escapeHtml(fileName);
-    const message = await say(ctx, { text: `${label}\nO'qiyapman…` });
-    const update = (s: Screen) => edit(ctx.chat.id, message, s);
+    const reading = { text: `${label}\nO'qiyapman…` };
+    const message = here ? await edit(ctx.chat!.id, here, reading) : await say(ctx, reading);
+    const update = (s: Screen) => edit(ctx.chat!.id, message, s);
     try {
-      const buf = await downloadFile(ctx, doc.file_id);
-      const d = await QuizCreationService.draftFromFile(buf, fileName, doc.mime_type, { userId: uidOf(ctx) });
+      const buf = await downloadFile(ctx, file.id);
+      const d = await QuizCreationService.draftFromFile(buf, fileName, file.mime, { userId: uidOf(ctx) });
       if (!d.success) return void (await update({ text: `${label}\n\n${UNREADABLE}`, reply_markup: new InlineKeyboard().text('Qanday ishlaydi?', 's:how') }));
       const questions = mergeDraft(d.questions, d.review);
       track('file_upload', uidOf(ctx), { from: 'bot', questions: questions.length, unclear: d.review.length });
@@ -596,6 +636,20 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
         : e.code === 'PARSE_BUSY' ? "Hozir fayllar ko'p. Bir daqiqadan keyin qayta yuboring." : escapeHtml(e.message);
       await update({ text: `${label}\n\n${reason}` });
     }
+  }
+
+  // Majburiy obuna: "A'zo bo'ldim". To'xtagan joyidan davom etadi, a'zo bo'lmagan bo'lsa shu xabarning o'zi o'zgaradi
+  bot.callbackQuery(/^g:(start|create|file)$/, async (ctx) => {
+    const action = (ctx.match as RegExpMatchArray)[1] as GateAction;
+    const chats = await gateFor(uidOf(ctx), action, { pressed: true });
+    if (chats) {
+      await ctx.answerCallbackQuery({ text: gateLeft(chats.map((c) => c.title)).slice(0, 200) }).catch(() => {});
+      return void (await show(ctx, gateScreen(chats, action, { again: true, files: action === 'file' ? heldFiles(uidOf(ctx)).files.length : 0 })));
+    }
+    await ack(ctx);
+    if (action === 'file') return readFiles(ctx);
+    if (action === 'create') return askMethod(ctx);
+    await show(ctx, startOf(ctx));
   });
 
   interface NewQuiz {

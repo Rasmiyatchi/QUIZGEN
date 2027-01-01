@@ -20,6 +20,7 @@ import { getReportedNotes, resolveNote } from '../lib/notes.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { aiUsageSummary } from '../services/ai.service.ts';
 import { giftText, sendTelegramMessage } from '../services/telegram-bot.ts';
+import { createAdminGateRouter } from './admin-gate.ts';
 import { createAdminGrowthRouter } from './admin-growth.ts';
 import { createAdminPaymentsRouter } from './admin-payments.ts';
 import { tashkentDay } from '../../shared/tashkent.ts';
@@ -84,6 +85,7 @@ export function createAdminRouter(opts: { botToken: string }): Router {
   router.use(requireAuth, requireAdmin);
   router.use(createAdminPaymentsRouter(opts));
   router.use(createAdminGrowthRouter());
+  router.use('/gate', createAdminGateRouter());
   const actor = (req: any) => String(req.user.uid);
   /** Ro'yxat so'rovi: ?q=&limit=&offset= */
   const listQuery = (req: any) => ({ q: String(req.query.q ?? '').slice(0, 100), limit: Number(req.query.limit) || 30, offset: Number(req.query.offset) || 0 });

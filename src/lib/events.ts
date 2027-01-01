@@ -11,8 +11,10 @@ import { SQL_TASHKENT, TASHKENT_MS, addDays, tashkentDay } from '../../shared/ta
 /** Voronka qadamlari, tartibi bilan */
 export const EVENTS = ['file_upload', 'review_done', 'quiz_start', 'quiz_finish', 'room_join', 'paywall_view', 'payment_done'] as const;
 /** Voronkaga kirmaydigan, faqat sanab boriladigan voqealar */
-type CountedName = 'tg_quiz_start' | 'tg_quiz_finish' | 'live_start' | 'live_finish' | 'live_to_app';
+type CountedName = 'tg_quiz_start' | 'tg_quiz_finish' | 'live_start' | 'live_finish' | 'live_to_app' | 'gate_view' | 'gate_pass' | 'gate_leave';
 export type EventName = (typeof EVENTS)[number] | CountedName;
+/** Odamning o'zi qilmagan, server yozib qo'ygan voqea: u shu kuni kelgan deb sanalmaydi */
+export const NOT_A_VISIT = "name <> 'gate_leave'";
 type Props = Record<string, string | number | boolean | null | undefined>;
 
 export function track(name: EventName, userId: string | null, props?: Props): void {
@@ -50,7 +52,7 @@ export function usageReport(days: number, now = Date.now()): UsageReport {
   const back = (gap: number): Retention => {
     const r = db.prepare(`
       WITH visits AS (
-        SELECT DISTINCT user_id, date(created_at, '${SQL_TASHKENT}') AS day FROM events WHERE user_id IS NOT NULL
+        SELECT DISTINCT user_id, date(created_at, '${SQL_TASHKENT}') AS day FROM events WHERE user_id IS NOT NULL AND ${NOT_A_VISIT}
       ), first AS (
         SELECT user_id, MIN(day) AS day FROM visits GROUP BY user_id
       )

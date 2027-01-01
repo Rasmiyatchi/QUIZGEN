@@ -173,6 +173,8 @@ import { startCatchUp } from './src/lib/progress.ts';
 import { track } from './src/lib/events.ts';
 import { starsPrices } from './src/services/payments/stars.ts';
 import { runReminders } from './src/services/reminders.ts';
+import { closeGateAsks, gateFor } from './src/services/gate.ts';
+import { gateLeft, gateTitle, type GateAction } from './shared/gate.ts';
 import { CACHE_LIMITS, sweepCache } from './src/lib/file-cache.ts';
 import { tellWrongAnswers } from './src/services/wrong-answers.ts';
 import { createNotesRouter } from './src/routes/notes.ts';
@@ -343,6 +345,14 @@ async function startServer() {
   const noteLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(300), keyGenerator: (req) => `u:${req.user!.uid}` });
   // Tayyor AI izohi limitdan yechilmaydi, shuning uchun bosishlar soni alohida chegaralanadi
   const explainLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
+
+  // v6/F9.3: majburiy obuna. Yangi fayl va yangi test oldida turadi, mehmonga va o'chiq bo'lsa hech kimga ta'sir qilmaydi
+  const gate = (action: GateAction): express.RequestHandler => async (req, res, next) => {
+    const channels = await gateFor(req.user?.uid, action);
+    if (!channels) return next();
+    res.status(403).json({ error: `${gateTitle(channels)}: ${channels.map((c) => c.title).join(', ')}.`, code: 'SUBSCRIBE', channels });
+  };
+  const gateLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
 
   // v6/F5: xona tahlili hamma javobni qayta o'qiydi, Excel va yangi test ham shundan
   const roomAnalysisLimiter = rateLimit({ ...limiterBase, windowMs: 60 * 1000, max: limit(30), keyGenerator: (req) => `u:${req.user!.uid}` });
@@ -1011,7 +1021,12 @@ async function startServer() {
   // 4. TEST GENERATSIYA (AI + HEMIS)
   // ===================================================
   const AI_FILE_STATUS = { AI_DISABLED: 503, AI_BUDGET: 503, AI_NO_KEY: 400, QUOTA_EXCEEDED: 402, AI_FAILED: 500 } as const;
-  app.post('/api/generate-quiz', optionalAuth, aiLimiter, upload.single('file'), async (req, res) => {
+  // "A'zo bo'ldim": faqat tekshiradi, to'xtagan ishni sahifaning o'zi davom ettiradi
+  app.post('/api/gate/check', requireAuth, gateLimiter, validateBody(z.object({ action: z.enum(['file', 'create']) }).strict()), async (req, res) => {
+    const channels = await gateFor(req.user!.uid, req.body.action, { pressed: true });
+    res.json(channels ? { joined: false, channels, message: gateLeft(channels.map((c) => c.title)) } : { joined: true });
+  });
+  app.post('/api/generate-quiz', optionalAuth, aiLimiter, upload.single('file'), gate('file'), async (req, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "Hech qanday fayl yuklanmadi." });
@@ -1057,7 +1072,7 @@ async function startServer() {
   });
 
   // 4.1. Fayldan test yaratish (HEMIS & Docx parser) — M4
-  app.post('/api/quizzes/from-file', requireAuth, upload.single('file'), async (req, res) => {
+  app.post('/api/quizzes/from-file', requireAuth, upload.single('file'), gate('file'), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ error: "Fayl yuklanmadi." });
       const result = await QuizCreationService.createFromFile({
@@ -1119,7 +1134,7 @@ async function startServer() {
   const quizLimitResponse = (res: express.Response, message?: string) =>
     res.status(402).json({ error: message || "Testlar limiti to'lgan.", code: 'QUIZ_LIMIT_EXCEEDED', paywall: true });
 
-  app.post('/api/quizzes/from-text', requireAuth, validateBody(textQuizSchema), (req, res) => {
+  app.post('/api/quizzes/from-text', requireAuth, validateBody(textQuizSchema), gate('create'), (req, res) => {
     try {
       const { text, title, timeLimitMinutes, visibility, category, otm, fan } = req.body as z.infer<typeof textQuizSchema>;
       const result = QuizCreationService.createFromText({
@@ -1143,12 +1158,12 @@ async function startServer() {
   });
 
   // Veb ustasi uchun QORALAMA: tahlil qiladi va hisobot beradi, test YARATMAYDI (nashr — POST /api/quizzes)
-  app.post('/api/drafts/text', requireAuth, validateBody(z.object({ text: z.string().trim().min(10).max(2_000_000) })), (req, res) => {
+  app.post('/api/drafts/text', requireAuth, validateBody(z.object({ text: z.string().trim().min(10).max(2_000_000) })), gate('create'), (req, res) => {
     const d = QuizCreationService.draftFromText(req.body.text);
     if (!d.success) return res.status(400).json({ error: d.message, report: { ...d.report, questions: undefined } });
     res.json({ success: true, questions: d.questions, review: d.review, report: { ...d.report, questions: undefined } });
   });
-  app.post('/api/drafts/file', requireAuth, upload.single('file'), async (req, res) => {
+  app.post('/api/drafts/file', requireAuth, upload.single('file'), gate('file'), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'Fayl yuklanmadi.' });
       const d = await QuizCreationService.draftFromFile(req.file.buffer, req.file.originalname, req.file.mimetype, { userId: req.user!.uid });
@@ -1168,7 +1183,7 @@ async function startServer() {
   });
 
   // 4.3. AI orqali test yaratish
-  app.post('/api/quizzes/from-ai', requireAuth, aiLimiter, async (req, res) => {
+  app.post('/api/quizzes/from-ai', requireAuth, aiLimiter, gate('create'), async (req, res) => {
     try {
       const { prompt, count, difficulty, subject } = req.body;
       if (!prompt || !prompt.trim()) return res.status(400).json({ error: "Mavzu yoki matn kiritilmadi." });
@@ -1200,7 +1215,7 @@ async function startServer() {
     count: z.coerce.number().int().min(5).max(50).optional(),
     difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
   });
-  app.post('/api/ai/jobs', requireAuth, aiLimiter, validateBody(aiJobSchema), (req, res) => {
+  app.post('/api/ai/jobs', requireAuth, aiLimiter, validateBody(aiJobSchema), gate('create'), (req, res) => {
     const r = enqueueAiJob({ userId: req.user!.uid, ...req.body, source: 'web' });
     if (r.ok === false) {
       const status = r.code === 'QUOTA_EXCEEDED' ? 402 : r.code === 'AI_DISABLED' || r.code === 'AI_BUDGET' ? 503 : r.code === 'TOO_MANY_JOBS' ? 429 : 400;
@@ -1255,14 +1270,14 @@ async function startServer() {
       serverError(res, err, err.message || 'Testni saqlashda xatolik');
     }
   };
-  app.post('/api/quizzes/manual', requireAuth, validateBody(quizCreateSchema), publishHandler);
+  app.post('/api/quizzes/manual', requireAuth, validateBody(quizCreateSchema), gate('create'), publishHandler);
 
   // ===================================================
   // 5. TESTLAR BOSHQARUVI (CRUD)
   // ===================================================
 
   // Test yaratish — foydalanuvchi kirgan bo'lishi shart
-  app.post('/api/quizzes', requireAuth, validateBody(quizCreateSchema), publishHandler);
+  app.post('/api/quizzes', requireAuth, validateBody(quizCreateSchema), gate('create'), publishHandler);
 
   // Test sozlamalari (nom, kategoriya, vaqt, KO'RINISH) — faqat egasi; Editor (Pro) talab qilinmaydi: ulashish bepul
   const settingsSchema = z.object({ ...publishMeta }).strict();
@@ -2091,6 +2106,7 @@ async function startServer() {
         if (swept) console.log(`[Rasmlar] hech qaysi testda turmagan ${swept} tasi o'chirildi`);
       });
       job('eski guruh quizlari', () => dropOldLive());
+      job('majburiy obuna', () => void closeGateAsks());
       job('fayl keshi', async () => {
         const swept = await sweepCache();
         if (swept.files) console.log(`[Kesh] ${CACHE_LIMITS.unusedDays} kun ishlatilmagan ${swept.files} ta yozuv o'chirildi, ${Math.round(swept.bytes / 1024 ** 2)} MB joy bo'shadi`);

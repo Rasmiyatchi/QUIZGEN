@@ -210,6 +210,14 @@ sudo journalctl -u quizgen --since "2 days ago" | grep -A 12 "Xato a1b2c3"
 
 Bu xabarga kirmaydi: odamning o'z xatosi (buzuq fayl, eskirgan havola), botni bloklaganlar, AI xatolari (ular admin panelda, "Tariflar va AI" bo'limida). Sayt butunlay o'chib qolsa ham xabar kelmaydi: uni tashqi kuzatuvchi aytadi (masalan, UptimeRobot `/api/health` ga qarab tursin).
 
+### "Majburiy obuna tekshirilmayapti" xabari
+
+Bot kanaldagi a'zolikni bila olmayapti. Shu paytda odamlar a'zo bo'lmasdan o'tadi, bot va sayt ishlayveradi.
+
+- "Bot u yerda admin emas yoki kanal topilmadi": kanal sozlamalari, Administratorlar, botni qayta qo'shing. Keyin admin panel, `Majburiy obuna`, shu kanalda `Tekshirish`.
+- "Telegram javob bermadi": hech narsa qilish shart emas.
+- Kanal kerak bo'lmay qolgan bo'lsa: admin panelda `O'chirish` yoki `Olib tashlash`.
+
 ### Haftalik hisobot
 
 Dushanba 09:00 da (Toshkent) bitta xabar: yangi odam, qaytganlar, yuklangan fayl, to'lov, AI xarajati va disk. Qavs ichida undan oldingi hafta. "Qaytganlar" shu haftadan oldin ro'yxatdan o'tib, shu haftada test yechgan, fayl yuklagan yoki xonaga kirganlar. Shu paytda server o'chiq bo'lsa, dushanba kuni yongan zahoti yuboriladi.

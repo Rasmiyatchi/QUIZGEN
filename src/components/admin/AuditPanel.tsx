@@ -1,3 +1,4 @@
+import { GATE_WHEN } from '../../../shared/gate';
 import { timeText } from '../../lib/format';
 import { ListState, METHODS, PLAN_NAMES, useList } from './shared';
 import { SOURCES } from './SubscriptionsPanel';
@@ -13,13 +14,14 @@ const ACTIONS: Record<string, string> = {
   promo_create: 'Promokod yaratdi', promo_update: "Promokodni o'zgartirdi", promo_delete: "Promokodni o'chirdi",
   resolve_report_dismiss: 'Shikoyatni asossiz dedi', resolve_report_hide: 'Testni yashirdi', resolve_report_delete: "Testni o'chirdi", resolve_note_dismiss: 'Izohdan shikoyatni asossiz dedi', resolve_note_delete: 'Izohni olib tashladi', quiz_settings: "Test sozlamasini o'zgartirdi",
   referral_cancelled: "Taklif qilingan do'stni hisobdan chiqardi", referral_restored: "Taklif qilingan do'stni qaytardi", university_added: "OTM qo'shdi", place_updated: "OTM yoki fanni o'zgartirdi", about_update: "Loyiha haqidagi ma'lumotni o'zgartirdi", support_reply: 'Savolga javob berdi',
+  gate_settings: "Majburiy obuna sozlamasini o'zgartirdi", gate_channel_add: "Majburiy obunaga kanal qo'shdi", gate_channel_update: "Majburiy obuna kanalini o'zgartirdi", gate_channel_delete: 'Majburiy obunadan kanalni olib tashladi',
 };
 const KEYS: Record<string, string> = {
   plan: 'tarif', days: 'kun', durationDays: 'kun', reason: 'sabab', note: 'izoh', limit: 'limit', text: 'matn', code: 'kod', from: 'eski karta', to: 'yangi karta', holder: 'egasi', enabled: 'yoqilgan', source: 'manba', segment: 'kimga', totalCount: 'odam',
   priceSom: 'narx', starsPrice: 'Stars', isActive: 'faol', name: 'nomi', start: 'Start', pro: 'Pro', master: 'Master', type: 'turi', value: 'qiymat', maxUses: 'necha marta', expiresDays: 'amal qiladi, kun', orderId: 'buyurtma', mode: 'tur', resetToday: 'bugungi hisob nollandi',
-  subtitle: 'izohi', badge: 'belgisi', popular: 'ajratilgan', features: "sahifadagi ro'yxat", ai_daily_limit: "AI so'rov, kuniga", ai_explain_daily: 'AI izoh, kuniga', room_analysis_people: 'xona tahlili, kishigacha', max_questions: 'bitta testda savol', max_quizzes: 'testlar soni', library_saves: 'saqlangan testlar', editor: 'tahrirlash', flashcards: 'kartochkalar', wrong_only: 'faqat xatolar', export_formats: 'yuklab olish', title: 'test', otm: 'OTM', fan: 'fan', visibility: "ko'rinishi", short: 'qisqa nomi', aliases: 'boshqa nomlari', friendId: "do'st", changed: 'nechta odam', given: 'berilgan mukofot', takenBack: 'olingan kunlar',
+  subtitle: 'izohi', badge: 'belgisi', popular: 'ajratilgan', features: "sahifadagi ro'yxat", ai_daily_limit: "AI so'rov, kuniga", ai_explain_daily: 'AI izoh, kuniga', room_analysis_people: 'xona tahlili, kishigacha', max_questions: 'bitta testda savol', max_quizzes: 'testlar soni', library_saves: 'saqlangan testlar', editor: 'tahrirlash', flashcards: 'kartochkalar', wrong_only: 'faqat xatolar', export_formats: 'yuklab olish', title: 'test', otm: 'OTM', fan: 'fan', visibility: "ko'rinishi", short: 'qisqa nomi', aliases: 'boshqa nomlari', friendId: "do'st", changed: 'nechta odam', given: 'berilgan mukofot', takenBack: 'olingan kunlar', endsOn: 'tugash sanasi', when: "qachon so'raladi",
 };
-const NAMES: Record<string, Record<string, string>> = { plan: PLAN_NAMES, source: { ...METHODS, ...SOURCES }, mode: { new: 'yangi', extend: 'uzaytirildi', upgrade: 'almashtirildi' } };
+const NAMES: Record<string, Record<string, string>> = { plan: PLAN_NAMES, source: { ...METHODS, ...SOURCES }, mode: { new: 'yangi', extend: 'uzaytirildi', upgrade: 'almashtirildi' }, when: GATE_WHEN };
 const value = (key: string, v: unknown): string => (v === true ? 'ha' : v === false ? "yo'q" : v === null ? "bo'sh" : NAMES[key] ? NAMES[key][String(v)] ?? String(v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const detailsText = (l: Log) => Object.entries({ ...(l.target_type === 'plan' && { plan: l.target_id }), ...l.details }).filter(([k, v]) => v !== '' && k !== 'quiz_id').map(([k, v]) => `${KEYS[k] ?? k}: ${value(k, v)}`).join(', ');
 

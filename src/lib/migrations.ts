@@ -1005,6 +1005,41 @@ function migrate024Support(db: any) {
   `);
 }
 
+/** 025 — v6/F9.3: majburiy obuna (src/services/gate.ts). Kanallar, kim so'ralgani va obunani kutib turgan fayllar. */
+function migrate025Gate(db: any) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gate_channels (
+      chat_id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      ends_on TEXT,
+      problem TEXT,
+      told TEXT,
+      told_at INTEGER,
+      created_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS gate_asks (
+      user_id TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      asked_at INTEGER NOT NULL,
+      joined_at INTEGER,
+      left_at INTEGER,
+      PRIMARY KEY (user_id, chat_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_gate_asks_chat ON gate_asks(chat_id, joined_at);
+
+    CREATE TABLE IF NOT EXISTS gate_waits (
+      user_id TEXT PRIMARY KEY,
+      files TEXT NOT NULL,
+      message_id INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+  `);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'baseline', up: migrate001Baseline },
   { version: 2, name: 'domain_tables_plans_categories', up: migrate002Domain },
@@ -1030,6 +1065,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 22, name: 'bot_quizzes', up: migrate022BotQuiz },
   { version: 23, name: 'live_games', up: migrate023LiveGames },
   { version: 24, name: 'support_messages', up: migrate024Support },
+  { version: 25, name: 'subscription_gate', up: migrate025Gate },
 ];
 
 export function runMigrations(db: any): { applied: number[] } {

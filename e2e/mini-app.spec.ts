@@ -677,3 +677,20 @@ test("loyiha muallifi: Profildan ochiladi, Yozish Telegram'ning o'zida ochiladi"
   await expect.poll(async () => (await t.calls()).filter((c) => c === 'openTelegramLink https://t.me/jahongir_t').length).toBe(1);
   await noSideScroll(page);
 });
+
+test("majburiy obuna: kanal Telegram'ning o'zida ochiladi, a'zo bo'lgach fayl o'zi davom etadi", async ({ page }) => {
+  const id = newId(), t = tg(page);
+  seed(id);
+  let joined = false;
+  const channels = [{ title: 'QuizGen yangiliklari', url: 'https://t.me/qg_news', kind: 'channel' }];
+  await page.route('**/api/generate-quiz', (r) => (joined ? r.fallback() : r.fulfill({ status: 403, json: { error: "Davom etish uchun kanalimizga a'zo bo'ling.", code: 'SUBSCRIBE', channels } })));
+  await page.route('**/api/gate/check', (r) => r.fulfill({ json: { joined: true } }));
+  await open(page, id, { path: '/create' });
+  await page.getByTestId('file').setInputFiles({ name: 'Fiziologiya.txt', mimeType: 'text/plain', buffer: Buffer.from(FILE) });
+  await page.getByRole('link', { name: 'QuizGen yangiliklari' }).click();
+  await expect.poll(async () => (await t.calls()).filter((c) => c === 'openTelegramLink https://t.me/qg_news').length).toBe(1);
+  await noSideScroll(page);
+  joined = true;
+  await page.getByRole('button', { name: "A'zo bo'ldim" }).click();
+  await expect(page).toHaveURL(/\/review\//);
+});

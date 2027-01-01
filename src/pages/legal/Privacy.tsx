@@ -2,7 +2,7 @@ import LegalPage from '../../components/LegalPage';
 
 export default function Privacy() {
   return (
-    <LegalPage title="Maxfiylik siyosati" updated="2027-yil 1-yanvar">
+    <LegalPage title="Maxfiylik siyosati" updated="2027-yil 2-yanvar">
       <h2>1. Qanday ma'lumotlarni yig'amiz?</h2>
       <p>QUIZGEN xizmatidan foydalanishda faqat xizmat ko'rsatish uchun eng zarur bo'lgan minimal ma'lumotlar saqlanadi:</p>
       <ul>
@@ -20,6 +20,8 @@ export default function Privacy() {
       <p>Birovning taklif havolasi bilan birinchi marta kirsangiz, kim taklif qilganini yozib qo'yamiz. U faqat nechta do'sti kirgani va nechtasi test yechganini ko'radi, ismingiz va natijangiz unga ko'rsatilmaydi. Soxta hisoblarni ajratish uchun administrator taklif qilganlar ro'yxatini va birinchi test natijasini ko'radi.</p>
 
       <p>Botda savol yoki to'lov bo'yicha murojaat yozsangiz, matni, ismingiz, @username va ID raqamingiz Telegram orqali administratorga boradi. Biz matnni saqlamaymiz, faqat kim va qachon yozganini yozib qo'yamiz: javob aynan sizga borishi uchun.</p>
+
+      <p>Davom etish uchun Telegram kanalimizga a'zo bo'lishingizni so'rashimiz mumkin. Bunda Telegram'dan faqat shu kanalga a'zo ekaningizni bilamiz, qachon so'ralgani va a'zo bo'lganingizni yozib qo'yamiz. Boshqa kanallaringiz bizga ko'rinmaydi.</p>
 
       <p>Testga OTM va fan yozsangiz, ular test bilan birga kutubxonada ko'rinadi. Yozish shart emas.</p>
 

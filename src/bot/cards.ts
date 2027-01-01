@@ -18,6 +18,7 @@ import { isEmail, tgUrl, type About } from '../../shared/about.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor, type PickOrder } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
+import { gateLeft, gateTitle, keptFiles, type GateAction, type GateChat } from '../../shared/gate.ts';
 import { DAYS_LATER, daysQuestion, onlyFor, type PromoDays, type PromoDiscount } from '../../shared/promo.ts';
 import { momentText } from '../../shared/tashkent.ts';
 import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
@@ -111,6 +112,14 @@ export function aboutScreen(a: About): Screen {
       ...links.map((_, i) => (i % 2 ? [] : links.slice(i, i + 2))),
       [cb('Yordam', 'a:help')],
     ],
+  );
+}
+
+/** Majburiy obuna (v6/F9.3). files: kutib turgan fayllar soni, again: "A'zo bo'ldim" bosildi, lekin hali a'zo emas */
+export function gateScreen(chats: GateChat[], action: GateAction, { files = 0, again = false } = {}): Screen {
+  return screen(
+    `<b>${gateTitle(chats)}</b>\n\n${again ? `${gateLeft(chats.map((c) => escapeHtml(c.title)))}\n` : ''}A'zo bo'lgach, «A'zo bo'ldim» tugmasini bosing.${files ? ` ${keptFiles(files)}` : ''}`,
+    [...chats.map((c) => [{ text: c.title, url: c.url }]), [cb("A'zo bo'ldim", `g:${action}`)]],
   );
 }
 

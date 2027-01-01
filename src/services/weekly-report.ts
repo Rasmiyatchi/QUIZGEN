@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import { DATA_DIR, getDatabase } from '../lib/db.ts';
+import { NOT_A_VISIT } from '../lib/events.ts';
 import { cacheStats } from '../lib/file-cache.ts';
 import { mediaBytes } from '../lib/media.ts';
 import { getSetting, setSetting } from '../lib/settings.ts';
@@ -45,7 +46,7 @@ export function weekNumbers(from: string): WeekNumbers {
     newUsers: row("SELECT COUNT(*) AS n FROM users WHERE id NOT LIKE 'demo_%' AND created_at >= ? AND created_at < ?", ...range).n,
     returned: row(`
       SELECT COUNT(DISTINCT e.user_id) AS n FROM events e JOIN users u ON u.id = e.user_id
-      WHERE e.created_at >= ? AND e.created_at < ? AND u.created_at < ?`, ...range, range[0]).n,
+      WHERE e.created_at >= ? AND e.created_at < ? AND u.created_at < ? AND ${NOT_A_VISIT}`, ...range, range[0]).n,
     files: row("SELECT COUNT(*) AS n FROM events WHERE name = 'file_upload' AND created_at >= ? AND created_at < ?", ...range).n,
     payments: paid.n,
     som: paid.som,

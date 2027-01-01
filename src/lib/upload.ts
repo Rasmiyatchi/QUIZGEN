@@ -1,4 +1,5 @@
 /** Fayl yuklash: fayl → savollar → saqlangan test. Kabinet va "Yangi test" sahifasi shu yerdan foydalanadi. */
+import type { GateChat } from '../../shared/gate';
 import { tooBigFile } from '../../shared/media';
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, useApi } from './api';
@@ -9,8 +10,9 @@ export const FILE_TYPES = '.docx,.pdf,.txt';
 
 export interface UploadProblem {
   text: string;
-  /** pick — boshqa fayl tanlash, retry — shu faylni qayta yuborish, plans — tariflar */
-  action: 'pick' | 'retry' | 'plans';
+  /** pick — boshqa fayl tanlash, retry — shu faylni qayta yuborish, plans — tariflar, join — avval kanalga a'zo bo'lish (v6/F9.3) */
+  action: 'pick' | 'retry' | 'plans' | 'join';
+  channels?: GateChat[];
 }
 
 /** Bitta testga sig'magan fayl bir nechta testga bo'lingan: tekshirish sahifasi qismlarini shu yerdan biladi (sahifa manzili bilan birga saqlanadi) */
@@ -38,6 +40,7 @@ export function uploadProblem(e: unknown, maxMb: number): UploadProblem {
   if (!(e instanceof ApiError)) return { text: UNREADABLE, action: 'pick' };
   if (e.status === 413) return { text: maxMb ? tooBigFile(maxMb) : e.message, action: 'pick' };
   if (e.status === 402) return { text: e.message, action: 'plans' };
+  if (e.code === 'SUBSCRIBE') return { text: e.message, action: 'join', channels: e.data.channels };
   if (e.code === 'VALIDATION') {
     // "questions.241.options.2": fayldagi bitta savol sig'magan, qolganlari joyida
     const at = /^questions\.(\d+)/.exec(e.data?.details?.[0]?.field || '')?.[1];
