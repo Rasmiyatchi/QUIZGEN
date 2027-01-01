@@ -5,6 +5,7 @@ import type { OrderItem, QuestionOrder } from './question-order.ts';
 import { activateSubscription, cancelSubscription, getSubscriptionStatus, getEffectiveEntitlements, inTransaction } from './entitlements.ts';
 import { PRICING_PLANS } from './plan-defaults.ts';
 import { runMigrations } from './migrations.ts';
+import { orderDiscount, PROMO_ERRORS, promoTaken, recordPromoRedemption } from './promos.ts';
 import { openMistakesByQuiz, VISIBLE } from './mistakes.ts';
 import { track } from './events.ts';
 import { reportError } from './error-report.ts';
@@ -51,6 +52,9 @@ export interface OrderRecord {
   payment_method: PaymentMethod;
   /** Stars narxi so'ralgan bo'lsa. amount bu holda ham so'mda qoladi */
   stars_amount?: number | null;
+  promo_code?: string | null;
+  /** Promokod chegirmasi, so'mda. amount undan keyingi summa */
+  discount?: number;
   proof_image?: string;
   admin_note?: string;
   reviewed_by?: string;
@@ -1472,6 +1476,8 @@ export function getQuizLeaderboard(quizId: string, limit = 10) {
 // 4. OBUNA VA TARIFLAR TIZIMI (Subscriptions & Plans)
 // Tariflar `plans` jadvalidan jonli yuklanadi (plan-defaults.ts). Moslik uchun shu yerdan ham eksport qilinadi.
 export { PRICING_PLANS };
+// Promokodlar promos.ts da (v6/F9.1), bu yerdan ham olsa bo'ladi
+export { createPromoCode, deletePromoCode, getPromoCodes, promoCodeById, recordPromoRedemption, redeemFreeDaysPromo, updatePromoCode, validatePromoCode } from './promos.ts';
 
 /** Moslik: eski nom. Haqiqiy ish — entitlements.activateSubscription (muddat qoidalari bitta joyda). */
 export function updateUserSubscription(userId: string, plan: 'start' | 'pro' | 'master', durationDays: number): UserRecord | null {
@@ -1500,22 +1506,13 @@ export function createOrder(data: {
   const orderId = crypto.randomUUID();
   const method = (data.paymentMethod === 'pending' ? 'demo' : data.paymentMethod) || 'demo';
 
-  let amount = planInfo.price;
-  let discount = 0;
-  let promoCode: string | null = null;
-  if (data.promoCode && data.promoCode.trim()) {
-    const chk = validatePromoCode(data.promoCode, data.plan, data.userId);
-    if (!chk.valid) throw new Error(chk.message || "Promokod yaroqsiz");
-    if (chk.freeDays) throw new Error("Bu promokod to'lovda emas, 'Promokodni faollashtirish' orqali ishlatiladi.");
-    discount = Math.min(chk.discountAmount, planInfo.price - 1000);
-    amount = planInfo.price - Math.max(0, discount);
-    promoCode = chk.promo?.code || data.promoCode.trim().toUpperCase();
-  }
+  const promo = data.promoCode?.trim() ? orderDiscount(data.promoCode, data.plan, data.userId) : null;
+  const discount = promo?.discount ?? 0;
 
   dbInstance.prepare(`
     INSERT INTO orders (id, user_id, plan, amount, status, payment_method, promo_code, discount, created_at)
     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, datetime('now'))
-  `).run(orderId, data.userId, data.plan, amount, method, promoCode, discount);
+  `).run(orderId, data.userId, data.plan, planInfo.price - discount, method, promo?.code ?? null, discount);
 
   return getOrder(orderId)!;
 }
@@ -1545,6 +1542,8 @@ export function completeOrder(
   }
   if (order.status === 'cancelled') return { success: false, message: "Bekor qilingan buyurtmani bajarib bo'lmaydi." };
   if (!PRICING_PLANS[order.plan]) return { success: false, message: "Tarif ma'lumoti xato" };
+  // Click va Payme rad javobida pulni qaytaradi. Boshqa usulda pul o'tib bo'lgan, shuning uchun u yerda buyurtma baribir yopiladi
+  if ((paymentMethod === 'click' || paymentMethod === 'payme') && promoTaken(order)) return { success: false, message: PROMO_ERRORS.used };
 
   try {
     const done = inTransaction(() => {
@@ -1557,8 +1556,7 @@ export function completeOrder(
       }
       const act = activateSubscription(order.user_id, order.plan, { source: 'payment', orderId });
       if (!act.success) throw new Error(act.message || 'Obuna faollashtirilmadi');
-      const promoCode = (order as any).promo_code as string | null;
-      if (promoCode) recordPromoRedemption(promoCode, order.user_id, orderId);
+      if (order.promo_code) recordPromoRedemption(order.promo_code, order.user_id, orderId);
       return {
         success: true,
         user: getUser(order.user_id) || undefined,
@@ -2226,90 +2224,6 @@ export function hideQuiz(quizId: string, isHidden: boolean): boolean {
   }
 }
 
-export function createPromoCode(
-  code: string,
-  type: 'percent' | 'fixed' | 'free_days',
-  value: number,
-  planId?: string,
-  maxUses = 100,
-  /** 0: muddatsiz */
-  expiresDays = 30
-): any {
-  if (!dbInstance) return { id: generateId(), code, type, value };
-  const id = generateId();
-  const cleanCode = code.trim().toUpperCase();
-  const expiresAt = expiresDays > 0 ? Date.now() + expiresDays * 24 * 60 * 60 * 1000 : 0;
-  dbInstance.prepare(`
-    INSERT OR REPLACE INTO promo_codes (id, code, type, value, plan_id, max_uses, current_uses, expires_at, is_active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1, datetime('now'))
-  `).run(id, cleanCode, type, value, planId || null, maxUses, expiresAt);
-  return { id, code: cleanCode, type, value, plan_id: planId, max_uses: maxUses, expires_at: expiresAt };
-}
-
-export function getPromoCodes(): any[] {
-  if (!dbInstance) return [];
-  try {
-    return dbInstance.prepare('SELECT * FROM promo_codes ORDER BY created_at DESC').all();
-  } catch {
-    return [];
-  }
-}
-
-export function validatePromoCode(code: string, planId: string, userId?: string): {
-  valid: boolean;
-  discountAmount: number;
-  freeDays?: number;
-  promo?: any;
-  message?: string;
-} {
-  if (!dbInstance) return { valid: false, discountAmount: 0, message: "Promokod topilmadi" };
-  const clean = (code || '').trim().toUpperCase();
-  const promo = dbInstance.prepare('SELECT * FROM promo_codes WHERE code = ? AND is_active = 1').get(clean) as any;
-  if (!promo) {
-    return { valid: false, discountAmount: 0, message: "Yaroqsiz promokod" };
-  }
-  if (promo.expires_at > 0 && promo.expires_at < Date.now()) {
-    return { valid: false, discountAmount: 0, message: "Promokod muddati tugagan" };
-  }
-  if (promo.max_uses > 0 && promo.current_uses >= promo.max_uses) {
-    return { valid: false, discountAmount: 0, message: "Promokod limiti to'lgan" };
-  }
-  if (userId) {
-    const used = dbInstance.prepare('SELECT 1 FROM promo_redemptions WHERE promo_id = ? AND user_id = ?').get(promo.id, userId);
-    if (used) return { valid: false, discountAmount: 0, message: "Bu promokodni avval ishlatgansiz" };
-  }
-  if (promo.plan_id && promo.plan_id !== planId) {
-    return { valid: false, discountAmount: 0, message: `Ushbu promokod faqat ${promo.plan_id} tarifi uchun amal qiladi` };
-  }
-
-  const plan = (PRICING_PLANS as any)[planId];
-  const planPrice = plan?.price || 0;
-  let discountAmount = 0;
-  let freeDays = 0;
-
-  if (promo.type === 'percent') {
-    discountAmount = Math.round((planPrice * promo.value) / 100);
-  } else if (promo.type === 'fixed') {
-    discountAmount = Math.min(planPrice, promo.value);
-  } else if (promo.type === 'free_days') {
-    freeDays = promo.value;
-  }
-
-  return { valid: true, discountAmount, freeDays, promo };
-}
-
-export const promoCodeById = (id: string): string | undefined => (dbInstance?.prepare('SELECT code FROM promo_codes WHERE id = ?').get(id) as any)?.code;
-
-export function deletePromoCode(id: string): boolean {
-  if (!dbInstance) return true;
-  try {
-    const res = dbInstance.prepare('DELETE FROM promo_codes WHERE id = ?').run(id);
-    return res.changes > 0;
-  } catch {
-    return false;
-  }
-}
-
 /** CSV katagi. "=", "+", "-", "@" bilan boshlangan ism Excel'da formula bo'lib ishlab ketmasin: oldiga apostrof qo'yiladi. */
 const csvCell = (v: unknown) => {
   const text = String(v ?? '');
@@ -2328,52 +2242,6 @@ export const exportQuizzesCsv = () => csvOf('id,title,category,total_questions,v
 
 export const exportOrdersCsv = () => csvOf('id,created_at,completed_at,user_id,first_name,username,plan,amount,stars_amount,discount,promo_code,payment_method,status,reviewed_by,admin_note',
   dbInstance.prepare('SELECT o.*, u.first_name, u.username FROM orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC').all());
-
-
-/** Promo ishlatilganini yozadi (har foydalanuvchi bitta promokodni bir marta). Tranzaksiya ichida chaqiriladi. */
-export function recordPromoRedemption(code: string, userId: string, orderId?: string): boolean {
-  const promo = dbInstance.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code.trim().toUpperCase()) as any;
-  if (!promo) return false;
-  const ins = dbInstance.prepare('INSERT OR IGNORE INTO promo_redemptions (id, promo_id, user_id, order_id) VALUES (?, ?, ?, ?)')
-    .run(crypto.randomUUID(), promo.id, userId, orderId || null);
-  if (Number(ins.changes) !== 1) return false;
-  dbInstance.prepare('UPDATE promo_codes SET current_uses = current_uses + 1 WHERE id = ?').run(promo.id);
-  return true;
-}
-
-/** 'free_days' promokodni faollashtirish: obuna activateSubscription (source=promo) orqali beriladi. */
-export function redeemFreeDaysPromo(userId: string, code: string): { success: boolean; message: string; plan?: string; days?: number } {
-  const clean = (code || '').trim().toUpperCase();
-  const promo = dbInstance.prepare('SELECT * FROM promo_codes WHERE code = ? AND is_active = 1').get(clean) as any;
-  if (!promo) return { success: false, message: "Yaroqsiz promokod" };
-  if (promo.type !== 'free_days') return { success: false, message: "Bu promokod chegirma uchun — to'lov paytida kiriting." };
-  const plan = (promo.plan_id || 'start') as 'start' | 'pro' | 'master';
-  const chk = validatePromoCode(clean, plan, userId);
-  if (!chk.valid) return { success: false, message: chk.message || "Promokod yaroqsiz" };
-  const days = Math.max(1, Math.round(Number(promo.value)));
-  try {
-    return inTransaction(() => {
-      if (!recordPromoRedemption(clean, userId)) return { success: false, message: "Bu promokodni avval ishlatgansiz" };
-      const act = activateSubscription(userId, plan, { source: 'promo', customDays: days, note: `Promo: ${clean}` });
-      if (!act.success) throw new Error(act.message || 'Obuna faollashtirilmadi');
-      return { success: true, message: `${PRICING_PLANS[plan].name} tarifi ${days} kunga faollashtirildi!`, plan, days };
-    });
-  } catch (e: any) {
-    return { success: false, message: e.message };
-  }
-}
-
-export function updatePromoCode(id: string, patch: { isActive?: boolean; maxUses?: number; expiresAt?: number; value?: number }): boolean {
-  const sets: string[] = [];
-  const vals: any[] = [];
-  if (patch.isActive !== undefined) { sets.push('is_active = ?'); vals.push(patch.isActive ? 1 : 0); }
-  if (patch.maxUses !== undefined) { sets.push('max_uses = ?'); vals.push(patch.maxUses); }
-  if (patch.expiresAt !== undefined) { sets.push('expires_at = ?'); vals.push(patch.expiresAt); }
-  if (patch.value !== undefined) { sets.push('value = ?'); vals.push(patch.value); }
-  if (!sets.length) return false;
-  vals.push(id);
-  return Number(dbInstance.prepare(`UPDATE promo_codes SET ${sets.join(', ')} WHERE id = ?`).run(...vals).changes) > 0;
-}
 
 
 /** To'lov hodisasini `payments` jadvaliga yozadi (audit/solishtirish uchun). Dublikat (provider, tx) e'tiborsiz. */

@@ -2,7 +2,7 @@
  * Mini App havolasidagi `startapp` qiymati va sayt sahifasi orasidagi moslik (bot va klient uchun umumiy).
  *
  *   <slug> yoki q_<slug> → /q/<slug>    quiz_<id> → /quiz/<id>    review_<id> → /create?review=<id>
- *   pay_<tarif> → /pricing?plan=<tarif>    room_<id> → /room/<id>    ref_<kod> → /ref/<kod>
+ *   pay_<tarif> → /pricing?plan=<tarif>    promo_<KOD> → /pricing?promo=<KOD>    room_<id> → /room/<id>    ref_<kod> → /ref/<kod>
  *   Guruhdagi jonli quiz natijasidan: liveq_<id> → /quiz/<id>?from=live    livex_<id> → o'sha testdagi xatolar
  *
  * Telegram A-Z, a-z, 0-9, _ va - ga ruxsat beradi.
@@ -15,6 +15,7 @@ const RULES: { param: RegExp; path: RegExp; toPath: (v: string) => string; prefi
   { prefix: 'quiz_', param: new RegExp(`^quiz_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}$`), toPath: (v) => `/quiz/${v}` },
   { prefix: 'review_', param: new RegExp(`^review_${VALUE}$`), path: new RegExp(`^/create\\?review=${VALUE}$`), toPath: (v) => `/create?review=${v}` },
   { prefix: 'pay_', param: new RegExp(`^pay_${VALUE}$`), path: new RegExp(`^/pricing\\?plan=${VALUE}$`), toPath: (v) => `/pricing?plan=${v}` },
+  { prefix: 'promo_', param: new RegExp(`^promo_${VALUE}$`), path: new RegExp(`^/pricing\\?promo=${VALUE}$`), toPath: (v) => `/pricing?promo=${v}` },
   { prefix: 'room_', param: new RegExp(`^room_${VALUE}$`), path: new RegExp(`^/room/${VALUE}$`), toPath: (v) => `/room/${v}` },
   { prefix: 'ref_', param: new RegExp(`^ref_${VALUE}$`), path: new RegExp(`^/ref/${VALUE}$`), toPath: (v) => `/ref/${v}` },
   { prefix: 'liveq_', param: new RegExp(`^liveq_${VALUE}$`), path: new RegExp(`^/quiz/${VALUE}\\?from=live$`), toPath: (v) => `/quiz/${v}?from=live` },

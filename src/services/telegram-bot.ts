@@ -27,7 +27,8 @@ import {
 import { escapeHtml } from '../lib/security.ts';
 import { formatSom } from '../lib/plan-defaults.ts';
 import { keyboardRows, miniAppButton, siteButton } from '../bot/buttons.ts';
-import { FORMATS, NOT_FOUND, orderPrice, quizScreen, roomDoorScreen, sizeLine, startScreen, type Screen, type View } from '../bot/cards.ts';
+import { countedOffer } from '../lib/promos.ts';
+import { FORMATS, NOT_FOUND, orderPrice, quizScreen, roomDoorScreen, sizeLine, startScreen, wasNow, type Screen, type View } from '../bot/cards.ts';
 import { getRoom } from '../lib/rooms.ts';
 import { startBroadcast } from './broadcast.ts';
 import { canViewQuiz } from '../lib/access.ts';
@@ -230,6 +231,9 @@ function hasPaymentMethod(): boolean {
   );
 }
 
+/** Chegirmali buyurtmadan chegirmali narxlarga qaytiladi */
+const backToPlans = (order: { promo_code?: string | null }) => ({ text: 'Orqaga', callback_data: order.promo_code ? `p:see:${order.promo_code}` : 'view_plans' });
+
 export async function handleCallbackQuery(botToken: string, appUrl: string, query: any) {
   const queryId = query.id;
   const data = query.data || '';
@@ -242,27 +246,33 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
     return answerCallbackQuery(botToken, queryId);
   }
 
-  // 1. Obuna tarifini tanlash
+  // 1. Obuna tarifini tanlash: buy_plan_<tarif> yoki chegirma bilan buy_plan_<tarif>:<KOD>
   if (data.startsWith('buy_plan_')) {
-    const planKey = data.replace('buy_plan_', '') as 'start' | 'pro' | 'master';
+    const [planKey, promoCode] = data.replace('buy_plan_', '').split(':') as ['start' | 'pro' | 'master', string?];
     const planInfo = PRICING_PLANS[planKey];
 
     if (!planInfo?.isActive) return refuse('Tarif topilmadi.');
     // Birorta usul sozlanmagan bo'lsa buyurtma ochilmaydi: odam to'lay olmaydigan buyurtma qoladi
-    const stars = starsPrice(planKey);
-    if (!stars && !hasPaymentMethod()) return refuse("Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.");
+    // Stars narxi alohida maydonda, chegirma unga qo'llanmaydi: promokod bilan taklif qilinmaydi
+    const stars = promoCode ? null : starsPrice(planKey);
+    if (!stars && !hasPaymentMethod()) {
+      return refuse(starsPrice(planKey) ? "Promokod Stars to'loviga qo'llanmaydi, boshqa usul esa hozircha ulanmagan." : "Hozircha to'lov usuli ulanmagan. Keyinroq qayta urinib ko'ring.");
+    }
+    const offer = promoCode ? countedOffer(String(user.id), promoCode, false) : null;
+    if (offer?.valid === false) return refuse(offer.message);
 
-    const order = createOrder({
-      userId: String(user.id),
-      plan: planKey,
-      paymentMethod: 'pending' as any
-    });
+    let order: ReturnType<typeof createOrder>;
+    try {
+      order = createOrder({ userId: String(user.id), plan: planKey, paymentMethod: 'pending' as any, promoCode });
+    } catch (e: any) {
+      return refuse(e.message);
+    }
     await answerCallbackQuery(botToken, queryId);
 
     const returnUrl = `${appUrl}/pricing?paid=1&order=${order.id}`;
     const starsUrl = stars && await createStarsLink(order).catch((e) => { console.warn('[Stars]', e.message); return null; });
     return show({
-      text: `<b>${escapeHtml(planInfo.name)}</b>\n${planInfo.priceFormatted}, ${planInfo.durationDays} kun\n\n` +
+      text: `<b>${escapeHtml(planInfo.name)}</b>\n${wasNow(planInfo.price, order.amount)}, ${planInfo.durationDays} kun\n${order.promo_code ? `Promokod: ${escapeHtml(order.promo_code)}\n` : ''}\n` +
         planInfo.features.map((f) => `• ${escapeHtml(f)}`).join('\n') +
         `\n\nBuyurtma: <code>${order.id}</code>\nTo'lov usulini tanlang.`,
       reply_markup: {
@@ -270,15 +280,15 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
           // Har bir usul faqat sozlangan bo'lsa ko'rinadi
           [starsUrl && { text: `Telegram Stars: ${stars}`, url: starsUrl }],
           [env.CLICK_SERVICE_ID && env.CLICK_MERCHANT_ID && env.CLICK_SECRET_KEY && {
-            text: 'Click', url: generateClickPaymentUrl({ serviceId: env.CLICK_SERVICE_ID, merchantId: env.CLICK_MERCHANT_ID, amount: planInfo.price, orderId: order.id, returnUrl }),
+            text: 'Click', url: generateClickPaymentUrl({ serviceId: env.CLICK_SERVICE_ID, merchantId: env.CLICK_MERCHANT_ID, amount: order.amount, orderId: order.id, returnUrl }),
           }],
           [env.PAYME_MERCHANT_ID && env.PAYME_KEY && {
-            text: 'Payme', url: generatePaymePaymentUrl({ merchantId: env.PAYME_MERCHANT_ID, orderId: order.id, amount: planInfo.price, callbackUrl: returnUrl }),
+            text: 'Payme', url: generatePaymePaymentUrl({ merchantId: env.PAYME_MERCHANT_ID, orderId: order.id, amount: order.amount, callbackUrl: returnUrl }),
           }],
           [isTelegramPaymentsConfigured() && { text: "Telegram'ning o'zida", callback_data: `pay_tg_${order.id}` }],
           [MANUAL_PAYMENT_CONFIG.cardNumber && { text: "Kartaga o'tkazish, chek bilan", callback_data: `manual_pay_${order.id}` }],
           [isDemoPaymentEnabled() && { text: "Sinov to'lovi (dasturchi uchun)", callback_data: `pay_demo_${order.id}` }],
-          [{ text: 'Orqaga', callback_data: 'view_plans' }],
+          [backToPlans(order)],
         ]),
       },
     });
@@ -305,7 +315,7 @@ export async function handleCallbackQuery(botToken: string, appUrl: string, quer
         `3. Chek tekshirilgach obuna ochiladi, shu yerga yozamiz.`,
       reply_markup: {
         inline_keyboard: keyboardRows<any>([
-          [{ text: 'Orqaga', callback_data: 'view_plans' }],
+          [backToPlans(order)],
         ]),
       },
     });

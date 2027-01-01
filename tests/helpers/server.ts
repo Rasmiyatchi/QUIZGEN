@@ -14,15 +14,17 @@ export interface TestServer {
   stop: () => Promise<void>;
 }
 
+/** listen(0) Windows'da 1720 yoki 6000 kabi portni ham beradi, fetch esa ularni "bad port" deb rad etadi. Bunday portlar 10080 gacha */
 async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const port = (srv.address() as net.AddressInfo).port;
-      srv.close(() => resolve(port));
+  for (let attempt = 0; ; attempt++) {
+    const port = 20_000 + Math.floor(Math.random() * 29_000);
+    const free = await new Promise<boolean>((resolve, reject) => {
+      const srv = net.createServer();
+      srv.on('error', (e) => (attempt < 50 ? resolve(false) : reject(e)));
+      srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
     });
-    srv.on('error', reject);
-  });
+    if (free) return port;
+  }
 }
 
 export async function startTestServer(extraEnv: Record<string, string> = {}): Promise<TestServer> {

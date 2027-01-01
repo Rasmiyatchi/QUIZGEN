@@ -100,12 +100,6 @@ import {
   resolveReport,
   featureQuiz,
   hideQuiz,
-  createPromoCode,
-  getPromoCodes,
-  validatePromoCode,
-  redeemFreeDaysPromo,
-  deletePromoCode,
-  promoCodeById,
   exportUsersCsv,
   exportQuizzesCsv
 } from './src/lib/db.ts';
@@ -117,6 +111,10 @@ import { runQuizTimers } from './src/bot/chat-solve.ts';
 import { runLiveTimers } from './src/bot/live-game.ts';
 import { cameFromLive } from './src/bot/live-results.ts';
 import { dropOldLive, wakeLive } from './src/lib/live-games.ts';
+import {
+  createPromoCode, deletePromoCode, getPromoCodes, MIN_ORDER_SOM, PROMO_TRIES, promoByCode, promoCodeById, promoLink, promoOffer, promoPost,
+  promoProblem, promoTry, promoUses, redeemFreeDaysPromo, validatePromoCode
+} from './src/lib/promos.ts';
 import { 
   createAccessToken, 
   createRefreshToken, 
@@ -325,8 +323,11 @@ async function startServer() {
     skip: (_req, res) => Boolean(res.locals.tma?.user),
   });
 
-  // Promokodni tanlab topishga qarshi (requireAuth dan keyin ishlaydi)
-  const promoLimiter = rateLimit({ ...limiterBase, windowMs: HOUR, max: limit(20), keyGenerator: (req) => `u:${req.user!.uid}` });
+  // v6/F9.1: promokodni tanlab topishga qarshi. Tekshirish, ishlatish, kodli buyurtma va botdagi urinish bitta hisobda
+  const promoGuard: express.RequestHandler = (req, res, next) => {
+    const ok = req.user ? promoTry(`u:${req.user.uid}`, limit(PROMO_TRIES.user)) : promoTry(ipKey(req), limit(PROMO_TRIES.guest));
+    if (ok) next(); else res.status(429).json(TOO_MANY);
+  };
 
   const aiLimiter = rateLimit({
     windowMs: 60 * 1000, // 1 daqiqa
@@ -788,7 +789,7 @@ async function startServer() {
     paymentMethod: z.enum(['click', 'payme', 'telegram', 'stars', 'manual', 'demo', 'pending']).optional(),
     promoCode: z.string().trim().max(40).optional(),
   });
-  app.post('/api/subscriptions/order', requireAuth, validateBody(orderSchema), (req, res) => {
+  app.post('/api/subscriptions/order', requireAuth, validateBody(orderSchema), (req, res, next) => (req.body.promoCode ? promoGuard(req, res, next) : next()), (req, res) => {
     try {
       const { plan, paymentMethod, promoCode } = req.body as z.infer<typeof orderSchema>;
       const order = createOrder({
@@ -878,6 +879,8 @@ async function startServer() {
       if (order.user_id !== req.user!.uid) return res.status(403).json({ error: "Ruxsat yo'q." });
       if (order.status === 'completed') return res.status(400).json({ error: "Buyurtma allaqachon to'langan." });
       if (order.status === 'cancelled' || order.status === 'refunded') return res.status(400).json({ error: "Buyurtma bekor qilingan." });
+      const promo = promoProblem(order);
+      if (promo) return res.status(409).json({ error: promo });
 
       const co = await provider.createCheckout(order, `${APP_URL}/pricing?paid=1&order=${order.id}`);
       res.json({ success: true, ...co, redirectUrl: co.url });
@@ -1935,11 +1938,17 @@ async function startServer() {
   // 7.15. Promokodlar boshqaruvi
   app.get('/api/admin/promo-codes', requireAuth, requireAdmin, (req, res) => {
     try {
-      const promos = getPromoCodes();
-      res.json({ success: true, promos });
+      const promos = getPromoCodes().map((p) => ({ ...p, link: promoLink(p.code), post: promoPost(p) }));
+      res.json({ success: true, promos, minPrice: MIN_ORDER_SOM });
     } catch (err: any) {
       serverError(res, err);
     }
+  });
+
+  // Kimlar ishlatgani: ism, vaqt, buyurtma
+  app.get('/api/admin/promo-codes/:id/uses', requireAuth, requireAdmin, (req, res) => {
+    if (!promoCodeById(req.params.id)) return res.status(404).json({ error: 'Promokod topilmadi.' });
+    res.json({ success: true, ...promoUses(req.params.id, Math.max(1, Number(req.query.limit) || 30), Math.max(0, Number(req.query.offset) || 0)) });
   });
 
   const promoCreateSchema = z.object({
@@ -1953,6 +1962,7 @@ async function startServer() {
   app.post('/api/admin/promo-codes', requireAuth, requireAdmin, validateBody(promoCreateSchema), (req, res) => {
     try {
       const { code, type, value, planId, maxUses, expiresDays } = req.body as z.infer<typeof promoCreateSchema>;
+      if (promoByCode(code)) return res.status(409).json({ error: "Bu kod bor. Boshqa kod yozing yoki ro'yxatdagisini tahrirlang." });
       const promo = createPromoCode(code, type, value, planId, maxUses, expiresDays);
       addAuditLog(req.user!.uid, 'promo_create', 'promo', promo.id, { code: promo.code, type, value, planId, maxUses, expiresDays });
       res.json({ success: true, promo });
@@ -1972,11 +1982,11 @@ async function startServer() {
     }
   });
 
-  // 7.16. Promokodni tekshirish (Foydalanuvchilar checkout paytida)
-  app.post('/api/promos/validate', optionalAuth, validateBody(z.object({ code: z.string().trim().min(1).max(40), planId: z.string().max(20) })), (req, res) => {
+  // 7.16. Promokodni tekshirish: planId bilan bitta tarif uchun, usiz kod nima berishi (PromoOffer)
+  app.post('/api/promos/validate', optionalAuth, validateBody(z.object({ code: z.string().trim().min(1).max(40), planId: z.string().max(20).optional() })), promoGuard, (req, res) => {
     try {
       const { code, planId } = req.body;
-      res.json(validatePromoCode(code, planId, req.user?.uid));
+      res.json(planId === undefined ? promoOffer(code, req.user?.uid) : validatePromoCode(code, planId, req.user?.uid));
     } catch (err: any) {
       reportError(routeOf(req), err);
       res.status(500).json({ valid: false, discountAmount: 0, message: err.message });
@@ -1984,10 +1994,10 @@ async function startServer() {
   });
 
   // Promokodni faollashtirish ('free_days' turi): obuna activateSubscription (source=promo) orqali beriladi
-  app.post('/api/promos/redeem', requireAuth, promoLimiter, validateBody(z.object({ code: z.string().trim().min(1).max(40) })), (req, res) => {
+  app.post('/api/promos/redeem', requireAuth, validateBody(z.object({ code: z.string().trim().min(1).max(40) })), promoGuard, (req, res) => {
     const r = redeemFreeDaysPromo(req.user!.uid, req.body.code);
     if (!r.success) return res.status(400).json({ error: r.message });
-    res.json({ success: true, message: r.message, entitlements: getEffectiveEntitlements(req.user!.uid) });
+    res.json({ ...r, entitlements: getEffectiveEntitlements(req.user!.uid) });
   });
 
   // 7.17. CSV Eksport

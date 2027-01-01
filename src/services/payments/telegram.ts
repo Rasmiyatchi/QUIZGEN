@@ -9,6 +9,7 @@ import { env } from '../../lib/env.ts';
 import { getOrder, completeOrder, recordPayment, type OrderRecord } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
 import { PRICING_PLANS } from '../../lib/plan-defaults.ts';
+import { promoProblem } from '../../lib/promos.ts';
 
 export function isTelegramPaymentsConfigured(): boolean {
   return Boolean(env.TELEGRAM_PAYMENT_TOKEN);
@@ -47,6 +48,8 @@ export async function sendInvoice(botToken: string, chatId: number | string, ord
   const order = getOrder(orderId);
   if (!order || order.user_id !== String(requesterId)) return { ok: false, message: 'Buyurtma topilmadi.' };
   if (order.status !== 'pending' && order.status !== 'pending_review') return { ok: false, message: "Buyurtma allaqachon yopilgan." };
+  const promo = promoProblem(order);
+  if (promo) return { ok: false, message: promo };
   const inv = buildInvoice(order);
   const res = await fetch(`https://api.telegram.org/bot${botToken}/sendInvoice`, {
     method: 'POST',
@@ -74,7 +77,8 @@ export function validatePreCheckout(q: PreCheckoutQuery): { ok: boolean; error?:
   const v = validate(q, q.from.id);
   if (!v.ok) return v;
   if (v.order.status === 'completed') return { ok: false, error: "Buyurtma allaqachon to'langan" };
-  return { ok: true };
+  const promo = promoProblem(v.order);
+  return promo ? { ok: false, error: promo } : { ok: true };
 }
 
 export async function answerPreCheckout(botToken: string, q: PreCheckoutQuery) {

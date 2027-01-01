@@ -22,6 +22,7 @@ import {
 } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
 import { reportError } from '../../lib/error-report.ts';
+import { promoProblem } from '../../lib/promos.ts';
 
 /** Payme xato xabarlari ru/uz/en da bo'lishi shart. -31050..-31099 — buyurtma (account) xatolari. */
 function E(code: number, ru: string, uz: string, en: string, data?: string) {
@@ -143,6 +144,11 @@ async function handleCheckPerformTransaction(id: number | string, params: any): 
   const expectedTiyin = order.amount * 100;
   if (amountTiyin !== expectedTiyin) {
     return { jsonrpc: '2.0', id, error: PAYME_ERRORS.INCORRECT_AMOUNT };
+  }
+
+  // Shu promokod boshqa buyurtmada ishlatilgan: pul yechilishidan oldin to'xtatiladi
+  if (promoProblem(order)) {
+    return { jsonrpc: '2.0', id, error: PAYME_ERRORS.ORDER_ALREADY_PAID };
   }
 
   return {

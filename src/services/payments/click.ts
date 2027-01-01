@@ -16,6 +16,7 @@ import {
   markPayment,
 } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
+import { promoProblem } from '../../lib/promos.ts';
 
 export const CLICK_ERRORS = {
   SUCCESS: 0,
@@ -116,6 +117,9 @@ export function handleClickPrepare(body: ClickRequestBody, secretKey: string, ex
 
   if (order.status === 'completed') return fail(body, CLICK_ERRORS.ALREADY_PAID, "Buyurtma allaqachon to'langan");
   if (order.status === 'cancelled' || order.status === 'refunded') return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, 'Buyurtma bekor qilingan');
+  // Pul yechilishidan oldin: shu kod boshqa buyurtmada ishlatilgan bo'lsa, arzon narx endi amal qilmaydi
+  const promo = promoProblem(order);
+  if (promo) return fail(body, CLICK_ERRORS.TRANSACTION_CANCELLED, promo);
 
   saveClickTransaction({
     click_trans_id: clickTransId,

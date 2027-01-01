@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useApi } from '../lib/api';
 import { som, type PlanInfo } from '../lib/plans';
 import { cn } from '../lib/utils';
 import { isTma, openUrl, payInvoice, supports } from '../tma/sdk';
+import { PromoField, type Promo } from './Promo';
 import { useToast } from './Toast';
 import { Button, buttonClass } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -39,18 +40,28 @@ export const paymentMethods = (config: PaymentConfig | null, planId?: string) =>
  * To'lov oynasi. Buyurtma "To'lash" bosilganda ochiladi. Tarifni server yoqadi:
  * Click va Payme'da to'lov tizimi xabari bilan, kartada administrator chekni tasdiqlagach.
  */
-export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened }: { plan: PlanInfo; config: PaymentConfig; onClose: () => void; onPaid: () => void; /** Tasdiq to'lov tizimidan kelishi kutiladi. browser: Mini App'da to'lov sahifasi brauzerda ochildi */ onOpened: (orderId: string, browser: boolean) => void }) {
+export default function PaymentDialog({ plan, config, promo, onClose, onPaid, onOpened }: { plan: PlanInfo; config: PaymentConfig; promo: Promo; onClose: () => void; onPaid: () => void; /** Tasdiq to'lov tizimidan kelishi kutiladi. browser: Mini App'da to'lov sahifasi brauzerda ochildi */ onOpened: (orderId: string, browser: boolean) => void }) {
   const api = useApi();
   const toast = useToast();
   const { refreshSubscription } = useAuth();
-  const methods = paymentMethods(config, plan.id);
-  const [method, setMethod] = useState<Method | undefined>(methods[0]?.[0]);
+  const reduced = promo.priceOf(plan.id);
+  /** Chegirma shu tarifga tegishli bo'lsagina buyurtmaga yoziladi */
+  const promoCode = reduced === undefined ? undefined : promo.offer!.code;
+  const all = paymentMethods(config, plan.id);
+  // Stars narxi alohida maydonda, chegirma unga qo'llanmaydi: promokod bilan taklif qilinmaydi
+  const methods = all.filter(([m]) => m !== 'stars' || !promoCode);
+  const [chosen, setMethod] = useState<Method | undefined>();
+  const method = methods.some(([m]) => m === chosen) ? chosen : methods[0]?.[0];
   const [proof, setProof] = useState<File | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<'paid' | 'review' | null>(null);
   /** Chek yuklanmay qolsa, keyingi urinish yangi buyurtma ochmaydi */
-  const order = useRef<{ id: string; method: Method } | null>(null);
+  const [order, setOrder] = useState<{ id: string; method: Method; promoCode?: string; amount: number } | null>(null);
+  const ready = order?.method === method && order.promoCode === promoCode ? order : null;
+  /** Kartaga chegirmali summa o'tkaziladi: avval buyurtma ochilib, narx band qilinadi, keyin karta raqami chiqadi */
+  const mustOpen = method === 'manual' && Boolean(promoCode) && !ready;
+  const price = ready?.amount ?? reduced ?? plan.price;
   useEffect(() => setError(''), [method, proof]);
 
   const copy = async (number: string) => {
@@ -59,16 +70,17 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
 
   const pay = async () => {
     if (!method) return;
-    if (method === 'manual' && !proof) { setError("Chek rasmini tanlang."); return; }
+    if (method === 'manual' && !proof && !mustOpen) { setError("Chek rasmini tanlang."); return; }
     setBusy(true);
     setError('');
     try {
-      if (order.current?.method !== method) {
-        const d = await api('POST', '/api/subscriptions/order', { plan: plan.id, paymentMethod: method });
-        order.current = { id: d.order.id, method };
+      let id = ready?.id;
+      if (!id) {
+        const d = await api('POST', '/api/subscriptions/order', { plan: plan.id, paymentMethod: method, promoCode });
+        id = d.order.id as string;
+        setOrder({ id, method, promoCode, amount: d.order.amount });
       }
-      const id = order.current.id;
-      if (method === 'manual') {
+      if (mustOpen) { /* karta raqami endi ko'rinadi */ } else if (method === 'manual') {
         const form = new FormData();
         form.append('proof', proof!);
         await api('POST', `/api/orders/${id}/proof`, form);
@@ -78,6 +90,7 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
         await api('POST', '/api/subscriptions/pay-demo', { orderId: id });
         await refreshSubscription();
         setDone('paid');
+        onPaid();
       } else if (method === 'stars') {
         const d = await api('POST', '/api/payments/checkout/stars', { orderId: id });
         const status = await payInvoice(d.redirectUrl);
@@ -114,11 +127,13 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
       onClose={busy ? undefined : onClose}
       actions={<>
         <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>{method ? 'Bekor qilish' : 'Yopish'}</Button>
-        {method && <Button size="sm" loading={busy} onClick={pay}>{method === 'manual' ? 'Chekni yuborish' : "To'lash"}</Button>}
+        {method && <Button size="sm" loading={busy} onClick={pay}>{mustOpen ? 'Davom etish' : method === 'manual' ? 'Chekni yuborish' : "To'lash"}</Button>}
       </>}
     >
-      <p className="font-mono text-[26px] font-bold text-ink [word-spacing:-0.28em]">{method === 'stars' ? `${config.stars![plan.id]} Stars` : som(plan.price)}</p>
-      {!method ? <p className="mt-3">Saytda to'lov hozircha yoqilmagan. Keyinroq qayta kirib ko'ring.</p> : (
+      <p className="font-mono text-[26px] font-bold text-ink [word-spacing:-0.28em]">{price < plan.price && <s className="mr-3 text-lg font-normal text-ink-3"><span className="sr-only">Eski narx </span>{som(plan.price)}</s>}{method === 'stars' ? `${config.stars![plan.id]} Stars` : som(price)}</p>
+      <PromoField promo={promo} planId={plan.id} disabled={busy} className="mt-3" />
+      {methods.length < all.length && <p className="mt-2 text-[15px]">Promokod Stars to'loviga qo'llanmaydi.</p>}
+      {!method ? <p className="mt-3">{all.length ? "Boshqa to'lov usuli hozircha yoqilmagan." : "Saytda to'lov hozircha yoqilmagan. Keyinroq qayta kirib ko'ring."}</p> : (
         <fieldset className="mt-4 flex flex-col gap-2.5" disabled={busy}>
           <legend className="mb-2 font-semibold text-ink">To'lov usuli</legend>
           {methods.map(([id, name, note]) => (
@@ -129,9 +144,10 @@ export default function PaymentDialog({ plan, config, onClose, onPaid, onOpened 
           ))}
         </fieldset>
       )}
-      {method === 'manual' && card && (
+      {mustOpen && <p className="mt-4 border-t border-line pt-4">Davom etsangiz, chegirmali summa buyurtmaga yoziladi va karta raqami chiqadi.</p>}
+      {method === 'manual' && card && !mustOpen && (
         <div className="mt-4 border-t border-line pt-4">
-          <p className="font-semibold text-ink">1. Shu kartaga {som(plan.price)} o'tkazing</p>
+          <p className="font-semibold text-ink">1. Shu kartaga {som(price)} o'tkazing</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3">
             <span className="font-mono text-lg font-bold text-ink">{card.cardNumber}</span>
             <button type="button" onClick={() => copy(card.cardNumber)} className="inline-flex min-h-11 items-center gap-2 font-bold text-link"><Copy className="size-5" aria-hidden="true" />Nusxalash</button>

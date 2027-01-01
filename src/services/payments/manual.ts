@@ -18,6 +18,7 @@ import {
 } from '../../lib/db.ts';
 import { inTransaction } from '../../lib/entitlements.ts';
 import { env } from '../../lib/env.ts';
+import { promoTaken } from '../../lib/promos.ts';
 import { paymentCard, type PaymentCard } from '../../lib/settings.ts';
 import { checkFileMagicBytes, escapeHtml } from '../../lib/security.ts';
 import { PRICING_PLANS } from '../../lib/entitlements.ts';
@@ -50,6 +51,7 @@ export function receiveProof(
   const ext = extension.toLowerCase();
   if (!PROOF_EXTENSIONS.includes(ext)) return { ok: false, status: 400, message: 'Faqat rasm fayllar (.jpg, .png, .webp) qabul qilinadi.' };
   if (!checkFileMagicBytes(file, ext)) return { ok: false, status: 400, message: 'Rasm formati mos kelmadi.' };
+  if (promoTaken(order)) return { ok: false, status: 409, message: "Bu promokodni oldin ishlatgansiz. Pul o'tkazgan bo'lsangiz, botda /paysupport buyrug'ini yuboring." };
   const proofUrl = saveProof(file, ext);
   if (!submitOrderProof(order.id, proofUrl, proofHash(file))) return { ok: false, status: 409, message: "Buyurtma holati o'zgargan. Sahifani yangilang." };
   // Javob adminlarga xabar ketishini kutmaydi
@@ -98,7 +100,9 @@ export async function notifyAdminsNewPaymentProof(options: {
     `Buyurtma: <code>${order.id}</code>\n` +
     `Foydalanuvchi: <b>${userName}</b> (${username})\n` +
     `Tarif: ${escapeHtml(planInfo?.name || order.plan)}\n` +
-    `Summa: <b>${formatSom(order.amount)}</b>\n\n` +
+    `Summa: <b>${formatSom(order.amount)}</b>\n` +
+    (order.promo_code ? `Promokod: ${escapeHtml(order.promo_code)}, chegirma ${formatSom(order.discount || 0)}\n` : '') +
+    `\n` +
     (repeated ? `<b>Diqqat:</b> aynan shu rasm avval ham yuborilgan (buyurtma <code>${repeated.id}</code>).\n\n` : '') +
     `Bank ilovangizda summani tekshiring, so'ng tasdiqlang yoki rad eting.`;
   const proofFile = proofFilePath(proofUrl);

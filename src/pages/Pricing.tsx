@@ -10,6 +10,7 @@ import { isTma } from '../tma/sdk';
 import Footer from '../components/Footer';
 import PageLoading from '../components/PageLoading';
 import PaymentDialog, { paymentMethods, type PaymentConfig } from '../components/PaymentDialog';
+import { PromoDaysDialog, PromoField, usePromo } from '../components/Promo';
 import { useToast } from '../components/Toast';
 import { Button } from '../components/ui/Button';
 import { DayGrid } from '../components/ui/DayGrid';
@@ -46,6 +47,7 @@ export default function Pricing() {
   /** To'lov tizimidan qaytgan buyurtma: ?paid=1&order=... Mini App'da: brauzerda ochilgan to'lov */
   const [returned, setReturned] = useState(() => (params.get('paid') === '1' ? params.get('order') || '' : null));
   const [inBrowser, setInBrowser] = useState(false);
+  const promo = usePromo();
 
   const loadConfig = () => api('GET', '/api/payments/config').then((d) => { setConfig(d); return true; });
   useEffect(() => { loadConfig().catch(() => {}); }, []);
@@ -62,7 +64,7 @@ export default function Pricing() {
     let id = 0, left = returned === null ? 0 : 10;
     const look = async () => {
       const list = await loadOrders();
-      if (returned !== null && list.some((o) => o.id === returned && o.status === 'completed')) { refreshSubscription(); return; }
+      if (returned !== null && list.some((o) => o.id === returned && o.status === 'completed')) { refreshSubscription(); promo.clear(); return; }
       if (left-- > 0) id = window.setTimeout(look, 3000);
     };
     look();
@@ -76,14 +78,22 @@ export default function Pricing() {
   // Kirib qaytgan mehmon: /pricing?plan=pro. Parametr darhol olinadi, sahifa yangilansa oyna qayta ochilmaydi.
   const wanted = params.get('plan');
   useEffect(() => {
-    if (!user || !wanted || state !== 'ready') return;
-    setParams({}, { replace: true });
+    if (!user || !wanted || state !== 'ready' || promo.pending) return;
+    setParams((old) => { const q = new URLSearchParams(old); q.delete('plan'); return q; }, { replace: true });
     const p = plans.find((x) => x.id === wanted);
     if (p) { setDays(p.durationDays); setBuying(p); }
-  }, [user, wanted, state]);
+  }, [user, wanted, state, promo.pending]);
+  // Bitta tarifga tegishli kod: o'sha tarif tanlanadi. To'lov oynasidan kiritilgan bepul kun ham shu yerda so'raladi
+  const offer = promo.offer;
+  useEffect(() => {
+    const p = offer?.kind === 'discount' && offer.planId && !buying && !wanted && plans.find((x) => x.id === offer.planId);
+    if (p) setDays(p.durationDays);
+    if (offer?.kind === 'days') setBuying(null);
+  }, [offer, state]);
 
   const plan = plans.find((p) => days <= p.durationDays) || plans[plans.length - 1];
-  const native = useMainButton(state === 'ready' && plan ? { text: `${som(plan.price)} to'lash`, onClick: () => buy(plan) } : null);
+  const price = plan && (promo.priceOf(plan.id) ?? plan.price);
+  const native = useMainButton(state === 'ready' && plan ? { text: `${som(price)} to'lash`, onClick: () => buy(plan) } : null);
 
   if (state === 'loading') return <PageLoading />;
   if (state === 'error' || !plans.length) return <div className={cn(WRAP, 'py-12')}><EmptyState title="Tariflar yuklanmadi." action={<Button variant="outline" onClick={reload}>Qayta urinish</Button>}>Internetni tekshirib, qayta urinib ko'ring.</EmptyState></div>;
@@ -100,6 +110,7 @@ export default function Pricing() {
   const methods = paymentMethods(config).filter(([m]) => m !== 'demo').map(([, name]) => name);
 
   const cols = [{ id: 'free', name: 'Bepul', price: 0, durationDays: 0, popular: false }, ...plans];
+  const reduced = (c: { id: string; price: number }) => (promo.priceOf(c.id) ?? c.price) < c.price;
   const yes = (on?: boolean) => (on ? 'bor' : "yo'q");
   const rows: [string, (c: (typeof cols)[number], l?: PlanLimits) => string][] = [
     ['Narxi', (c) => som(c.price)],
@@ -121,6 +132,7 @@ export default function Pricing() {
       <div className="border-b border-line bg-grid-paper">
         <div className={cn(WRAP, 'pt-7 pb-16 md:pt-10')}>
           <h1 className="text-[clamp(36px,5vw,68px)] leading-[1.04] font-extrabold tracking-[-0.032em] text-balance">Imtihongacha necha kun qoldi?</h1>
+          {promo.fromLink && <PromoField promo={promo} planId={plan.id} className="mt-5 max-w-[520px]" />}
 
           {returned !== null && user && (
             <p role="status" className={cn('mt-6 rounded-2xl border-[1.5px] px-5 py-4 text-[17px]', back?.status === 'completed' ? 'border-green-line bg-green-soft' : 'border-marker bg-marker-soft')}>
@@ -146,9 +158,10 @@ export default function Pricing() {
               <h2 className="text-[32px] leading-tight font-extrabold tracking-[-0.02em]">{plan.name}</h2>
               <p className="mt-2 max-w-[520px] text-[17px] text-on-block-2">{gives(limits[plan.id])} {rest > 0 ? `Imtihondan keyin yana ${rest} kun ishlaydi.` : 'Imtihon kunigacha yetadi.'} {joins}</p>
             </div>
-            <div className="font-mono text-[34px] leading-tight font-bold whitespace-nowrap [word-spacing:-0.28em]">{som(plan.price)}</div>
+            <div className="font-mono text-[34px] leading-tight font-bold whitespace-nowrap [word-spacing:-0.28em]">{price < plan.price && <s className="block text-[22px] font-normal text-on-block-2"><span className="sr-only">Eski narx </span>{som(plan.price)}</s>}{som(price)}</div>
             {!native && <button type="button" onClick={() => buy(plan)} className="min-h-14.5 rounded-[15px] bg-marker px-7.5 text-lg font-bold text-on-marker hover:bg-marker/90 focus-visible:outline-on-block">{current?.id === plan.id ? 'Muddatni uzaytirish' : 'Shu tarifni olish'}</button>}
           </section>
+          {!promo.fromLink && <PromoField promo={promo} planId={plan.id} className="mt-4 max-w-[520px]" />}
         </div>
       </div>
 
@@ -168,7 +181,7 @@ export default function Pricing() {
                   <th scope="row" className="sticky left-0 border-b border-line bg-page py-4 pr-3 font-semibold sm:pr-4.5 group-last:border-b-0">{label}</th>
                   {cols.map((c) => {
                     const v = value(c, limits[c.id]);
-                    return <td key={c.id} className={cn('border-b border-line px-4.5 py-4 group-last:border-b-0', c.popular && 'bg-pen-soft', v === "yo'q" && 'text-ink-3', i === 0 && c.price > 0 && 'font-bold')}>{v}</td>;
+                    return <td key={c.id} className={cn('border-b border-line px-4.5 py-4 group-last:border-b-0', c.popular && 'bg-pen-soft', v === "yo'q" && 'text-ink-3', i === 0 && c.price > 0 && 'font-bold')}>{i === 0 && reduced(c) ? <><s className="relative block font-normal text-ink-3"><span className="sr-only">Eski narx </span>{v}</s>{som(promo.priceOf(c.id)!)}</> : v}</td>;
                   })}
                 </tr>
               ))}
@@ -182,12 +195,13 @@ export default function Pricing() {
       </section>
       <Footer />
 
-      {buying && config && <PaymentDialog plan={buying} config={config} onClose={() => setBuying(null)} onPaid={loadOrders} onOpened={(id, browser) => { setBuying(null); setReturned(id); setInBrowser(browser); window.scrollTo(0, 0); }} />}
+      {buying && config && <PaymentDialog plan={buying} config={config} promo={promo} onClose={() => setBuying(null)} onPaid={() => { promo.clear(); loadOrders(); }} onOpened={(id, browser) => { setBuying(null); setReturned(id); setInBrowser(browser); window.scrollTo(0, 0); }} />}
+      {promo.asking && <PromoDaysDialog promo={promo} />}
       {login && (
         <Dialog
           title="Avval kiring"
           onClose={() => setLogin(null)}
-          actions={<><Button variant="outline" size="sm" onClick={() => setLogin(null)}>Bekor qilish</Button><Button size="sm" onClick={() => navigate(loginPath(`/pricing?plan=${login.id}`))}>Telegram orqali kirish</Button></>}
+          actions={<><Button variant="outline" size="sm" onClick={() => setLogin(null)}>Bekor qilish</Button><Button size="sm" onClick={() => navigate(loginPath(`/pricing?plan=${login.id}${offer ? `&promo=${offer.code}` : ''}`))}>Telegram orqali kirish</Button></>}
         >
           Tarif hisobingizga yozilishi uchun kirish kerak. Kirgach, {login.name} to'loviga qaytasiz.
         </Dialog>

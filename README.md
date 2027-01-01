@@ -57,6 +57,8 @@ Buyruqlar: `/start`, `/testlarim`, `/tariflar`, `/hisobim`, `/yordam`. `/create`
 
 **Guruhda jonli quiz** (`src/bot/live-game.ts`, `live-cards.ts`, `live-results.ts`, holati `src/lib/live-games.ts`). Test kartasidagi `Guruhda o'ynash` guruhga kutish xabarini yuboradi. Kamida ikki kishi `Tayyorman` bosgach o'yin boshlanadi: hamma bir vaqtda bir xil savolga javob beradi, oxirida o'rinlar chiqadi. Xabarlarni faqat server taymeri yuboradi va guruh limitini o'zi sanaydi. To'xtatish: `/stop`. Hisobi bor odamning javoblari tarixiga tushadi, hisobi yo'qniki 30 kundan keyin o'chadi.
 
+**Promokod** (`src/lib/promos.ts`, `shared/promo.ts`). Odam uni uch yo'l bilan ishlatadi: havola (`t.me/<bot>?start=promo_KOD` yoki `?startapp=promo_KOD`), bot (`/promokod KOD`), sayt va Mini App (`Promokodim bor`, `/pricing?promo=KOD`). Bepul kun tasdiqdan keyin ochiladi. Chegirma buyurtmaga yoziladi va faqat to'langanda sarflanadi. Stars'ga qo'llanmaydi. Admin panelda havola, tayyor post matni va kimlar ishlatgani bor.
+
 **Guruh xonasi.** "Guruh xonasi ochish" botni guruhga qo'shadi va u yerga xona xabarini yuboradi: birinchi 5 o'rin, qatnashchilar soni, eng ko'p xato qilingan savol raqami. Natija kelganda xabar yangilanadi. Reytingga birinchi imtihon kiradi. Xonani ochgan odam muddat qo'yadi, eng qiyin savollar va tugatmaganlarni ko'radi, natijalarni Excel qilib oladi (`src/lib/room-analysis.ts`). **Sessiya taqvimi** va **kunlik eslatma** (bugungi reja, reja bo'lmasa 10 ta ochiq xato, odam o'zi yoqadi) kabinetda va Mini App'da.
 
 ### 6. 📚 Kutubxona va yechish (M6)
@@ -174,8 +176,10 @@ npm run build && npm run e2e  # brauzerda to'liq oqim: sayt 3 ekran o'lchamida v
 | `m28-ishonch` | xato haqida xabar (bir soatda bir marta, matnsiz, yiqilishdan keyin ham), haftalik hisobot, 60 kunlik kesh, cookie bilan sessiya |
 | `m29-tg-quiz` | uzun va rasmli savol to'liq chiqishi, sozlash, vaqt, `/stop`, to'xtab turish va davom etish, qayta yonish, 429, xatolar va reyting o'zgarmasligi |
 | `m30-guruh-quiz` | guruhdagi o'yin: kutish xabari, o'rinlar, takror va kechikkan javob, oraliq natija, to'xtatish, qayta yonish, 429, daqiqadagi xabar soni, navbat, yopiq test, hisobsiz odam, tarix va xatolar |
+| `m30-promo` | promokod: havola, bot va sayt, uchala tur, bir vaqtdagi 10 so'rov, ikki buyurtma, Click, Payme va Stars summasi, xato matnlari, urinishlar chegarasi, admin |
 | `m19-admin` | karta va Stars paneldan, chek saytdan va botdan, takror chek, rad etish va qaytarish, tushum, ro'yxatlar, jurnal |
 | `e2e/admin` | admin kartani kiritadi, talaba chek yuboradi, tarifni admin tasdig'i ochadi (390, 768, 1440 px) |
+| `e2e/promo` | havola → kirish → tasdiq → tarif ochildi; chegirma to'lov oynasigacha boradi; admin havolani nusxalaydi (390, 768, 1440 px) |
 | `e2e/oqim` | fayl yuklash → tekshirish → yechish → natija → xatolar, taqvim va guruhlar, reja va katak daftar (390, 768, 1440 px) |
 | `e2e/xona` | xonani ochgan odam muddat qo'yadi, tahlilni ko'radi, Excel oladi, yangi test tuzadi; qatnashchi bularni ko'rmaydi (390, 768, 1440 px) |
 | `e2e/osish` | testga OTM va fan yoziladi, uchinchi test bilan bo'lim ochiladi, admin soxta do'stni chiqaradi, OTM qo'shadi (390, 768, 1440 px) |

@@ -16,6 +16,7 @@ import type { Place, RoomRecord } from '../lib/rooms.ts';
 import { mediaLines } from '../../shared/draft.ts';
 import { ASK_FROM, COUNT_CHOICES, examSize, minutesFor, type PickOrder } from '../../shared/exam.ts';
 import { percentText } from '../../shared/percent.ts';
+import { DAYS_LATER, daysQuestion, onlyFor, type PromoDays, type PromoDiscount } from '../../shared/promo.ts';
 import { momentText } from '../../shared/tashkent.ts';
 import { drillPath, planLine, TASK_TEXT, type Plan } from '../../shared/progress.ts';
 import { temporaryText } from '../../shared/temporary.ts';
@@ -87,7 +88,7 @@ export function howScreen(): Screen {
 export function helpScreen(v: View): Screen {
   return screen(
     `<b>Yordam</b>\n\nTest faylini yuboring (${FORMATS}), imtihonga aylantirib beraman.\n\n` +
-      `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n` +
+      `/testlarim: testlaringiz\n/tariflar: narxlar va imkoniyatlar\n/hisobim: tarifingiz va bugungi limit\n/promokod: promokodni ishlatish\n` +
       `/create: matndan, mavzudan yoki savolma-savol test tuzish\n/cancel: boshlangan ishni to'xtatish\n/stop: Telegram quizini to'xtatish\n/paysupport: to'lov bo'yicha yordam`,
     [[cb('Qanday ishlaydi?', 's:how'), app(v, '/contacts', "Bog'lanish")]],
   );
@@ -423,16 +424,30 @@ export function listScreen(title: string, quizzes: ListItem[], v: View, o: { emp
 
 // ---------- Tariflar va hisob ----------
 
-export function plansScreen(): Screen {
+/** promo: chegirma kodi kiritilgan. Eski narx ustidan chiziladi, kod tegishli bo'lmagan tarifda sababi yoziladi */
+export function plansScreen(promo?: PromoDiscount): Screen {
   const plans = Object.values(PRICING_PLANS).filter((p) => p.isActive);
-  const account = [cb('Hisobim', 'view_status')];
+  const account = [promo ? cb('Promokodsiz', 'view_plans') : cb('Promokodim bor', 'p:ask'), cb('Hisobim', 'view_status')];
   if (!plans.length) return screen("Hozircha sotuvda tarif yo'q.", [account]);
+  const reduced = (p: (typeof plans)[number]) => promo?.prices[p.id];
   return screen(
     `<b>Tariflar</b>\n\n` +
-      plans.map((p) => `<b>${escapeHtml(p.name)}</b>: ${p.priceFormatted}, ${p.durationDays} kun\n${p.features.map((f) => `• ${escapeHtml(f)}`).join('\n')}`).join('\n\n') +
+      (promo ? `Promokod <b>${escapeHtml(promo.code)}</b>: ${promo.text}\n\n` : '') +
+      plans.map((p) => `<b>${escapeHtml(p.name)}</b>: ${reduced(p) ? wasNow(p.price, reduced(p)!) : p.priceFormatted}, ${p.durationDays} kun\n` +
+        (promo && !reduced(p) ? `${escapeHtml(onlyFor(promo))}\n` : '') +
+        p.features.map((f) => `• ${escapeHtml(f)}`).join('\n')).join('\n\n') +
       `\n\nHEMIS faylini yuklash va test yechish bepul.`,
-    [...plans.map((p) => [cb(`${p.name}: ${p.priceFormatted}`, `buy_plan_${p.id}`)]), account],
+    [...plans.map((p) => [reduced(p) ? cb(`${p.name}: ${formatSom(reduced(p)!)}`, `buy_plan_${p.id}:${promo!.code}`) : cb(`${p.name}: ${p.priceFormatted}`, `buy_plan_${p.id}`)]), account],
   );
+}
+/** Chegirma: eski narx ustidan chizilgan, yangisi yonida */
+export const wasNow = (was: number, now: number) => (now < was ? `<s>${formatSom(was)}</s> ${formatSom(now)}` : formatSom(was));
+
+/** Bepul kun: havola bosilishi kodni sarflamaydi, tarif shu tugmadan keyin ochiladi */
+export function promoDaysScreen(o: PromoDays): Screen {
+  return screen(`Promokod <b>${escapeHtml(o.code)}</b>\n\n${escapeHtml(daysQuestion(o))}${o.later ? `\n${DAYS_LATER}` : ''}`, [
+    [cb('Ha, ochish', `p:use:${o.code}`), cb('Hozir emas', 's:start')],
+  ]);
 }
 
 /** Imkoniyat qaysi tarifdan ochiladi: "«Start» tarifida" */
@@ -455,7 +470,7 @@ export function accountScreen(uid: string, firstName?: string): Screen {
       `Test muharriri: ${access((e) => e.editor)}\n` +
       `HEMIS faylini yuklash: bepul\n\n` +
       `Telegram ID: <code>${escapeHtml(uid)}</code>`,
-    [[cb('Tariflar', 'view_plans'), mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')], [cb("Do'st taklif qilish", 'b:invite')]],
+    [[cb('Tariflar', 'view_plans'), mine > 0 && cb(`Mening testlarim (${mine})`, 'b:mine')], [cb('Promokodim bor', 'p:ask'), cb("Do'st taklif qilish", 'b:invite')]],
   );
 }
 

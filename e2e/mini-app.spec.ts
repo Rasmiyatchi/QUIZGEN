@@ -639,3 +639,28 @@ test('mavzu Telegram bilan birga almashadi, tugma rangi ham; eski Telegram\'da s
   const calls = await t.calls();
   expect(calls.filter((c) => /^(bottomBar|swipes)/.test(c))).toEqual([]);
 });
+
+test("promokod havolasi: bepul kun so'raladi va ochiladi; chegirma asosiy tugmada va Click summasida", async ({ page }) => {
+  const id = newId(), t = tg(page), free = `TMAK${id}`, off = `TMAF${id}`;
+  seed(id);
+  db((d) => {
+    d.prepare('DELETE FROM subscriptions WHERE user_id = ?').run(String(id));
+    for (const [code, type, value, plan] of [[free, 'free_days', 7, null], [off, 'percent', 20, 'pro']]) d.prepare('INSERT INTO promo_codes (id, code, type, value, plan_id, max_uses, current_uses, expires_at, is_active) VALUES (?, ?, ?, ?, ?, 10, 0, 0, 1)').run(code, code, type, value, plan);
+  });
+  await open(page, id, { start: `promo_${free}` });
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText(/tarifi 7 kunga ochiladi\. Ishlataymi\?/);
+  await ask.getByRole('button', { name: 'Ha, ochish' }).click();
+  await expect(ask).toContainText(/Ochildi\. .+ gacha\./);
+  expect(db((d) => d.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE user_id = ? AND source = 'promo'").get(String(id)).n)).toBe(1);
+
+  await open(page, id, { start: `promo_${off}` });
+  const price = (await (await page.request.get('/api/pricing/plans')).json()).plans.pro.price as number;
+  const sum = price - Math.round(price * 0.2);
+  await expect(t.main).toHaveText(new RegExp(`${String(sum).replace(/\B(?=(\d{3})+$)/g, '\\s')}\\sso'm to'lash`));
+  await t.main.click();
+  await page.getByRole('dialog').getByRole('button', { name: "To'lash" }).click();
+  await expect.poll(async () => (await t.calls()).join('\n')).toContain(`amount=${sum}`);
+  expect(db((d) => d.prepare('SELECT amount FROM orders WHERE user_id = ?').all(String(id))).map((o: any) => o.amount)).toEqual([sum]);
+  await noSideScroll(page);
+});

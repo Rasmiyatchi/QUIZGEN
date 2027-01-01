@@ -39,6 +39,8 @@ async function call(method: string, body: object): Promise<any> {
 export async function createStarsLink(order: OrderRecord): Promise<string> {
   const stars = starsPrice(order.plan);
   if (!stars) throw new Error("Bu tarif Stars bilan sotilmaydi.");
+  // Stars narxi alohida maydonda, chegirma unga qo'llanmaydi: chegirmali buyurtmani to'liq narxda sotib qo'ymaymiz
+  if (order.promo_code) throw new Error("Promokod Stars to'loviga qo'llanmaydi.");
   const { name, durationDays } = PRICING_PLANS[order.plan];
   setOrderStars(order.id, stars);
   return call('createInvoiceLink', {

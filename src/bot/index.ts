@@ -30,6 +30,8 @@ import { countReasons, mediaLines, mergeDraft } from '../../shared/draft.ts';
 import { tooBigFile } from '../../shared/media.ts';
 import { parseRoomParam, type RoomSetup } from '../../shared/exam.ts';
 import { getEffectiveEntitlements } from '../lib/entitlements.ts';
+import { countedOffer, redeemFreeDaysPromo } from '../lib/promos.ts';
+import { promoFromText } from '../../shared/promo.ts';
 import { autoMinutes, QuizCreationService, type DraftQuestion, type Visibility } from '../services/quiz-creation.service.ts';
 import { handlePollAnswer, quizChoices, resumeChatSolve, startChatSolve, stopChatSolve } from './chat-solve.ts';
 import { handleLiveVote, moveLive, openLive, personOf, pressLive, stopLive } from './live-game.ts';
@@ -37,7 +39,7 @@ import { LIVE_CLOSED, liveSetupScreen, parseLiveParam, parseLiveSetup, type Live
 import type { Host } from './send-question.ts';
 import { botFeatures } from './buttons.ts';
 import {
-  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
+  accountScreen, FORMATS, groupScreen, helpScreen, howScreen, inviteScreen, listScreen, NO_PICK, NO_TESTS, NOT_FOUND, orderPrice, parseSetup, partsScreen, paySupportScreen, plansScreen, promoDaysScreen, quizBegunScreen, quizScreen, quizSetupScreen, readyScreen, reminderOffScreen, ROOM_CLOSED, roomSetupScreen, sampleScreen, shareScreen, sizeLine, startScreen,
   UNREADABLE, VISIBILITY_TEXT, weakClosedText, type Screen, type View,
 } from './cards.ts';
 import { canAsk } from './poll.ts';
@@ -234,7 +236,16 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     }
     const invited = name === 'start' && parseRoomParam(command[3] || '');
     if (invited) return openRoomHere(ctx, invited.quizId, invited);
-    if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status'].includes(name)) await say(ctx, groupScreen(botUsername()));
+    if ([...COMMANDS.map((c) => c.command), 'create', 'premium', 'status', 'promokod'].includes(name)) await say(ctx, groupScreen(botUsername()));
+  });
+
+  /** Promokod so'ralgan xabar: chat -> xabar raqami. Usta holatiga tegmaydi: fonda tuzilayotgan AI testi yoki chala test yo'qolib qolmaydi */
+  const promoAsked = new Map<number, number>();
+  // Odam kod yozmay tugma bosdi, buyruq berdi yoki fayl yubordi: keyingi gapi kod deb o'qilmasin
+  bot.use((ctx, next) => {
+    const text = ctx.message?.text;
+    if (ctx.chat && (!text || text.startsWith('/') || (Object.values(MENU) as string[]).includes(text))) promoAsked.delete(ctx.chat.id);
+    return next();
   });
 
   /**
@@ -302,6 +313,8 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
   bot.command('start', async (ctx, next) => {
     if (newcomers.has(ctx)) joinByLink(uidOf(ctx), String(ctx.match || '')); // ref_: do'stning havolasi bilan yangi kelgan odam
+    const promo = /^promo_([\w-]+)$/.exec(String(ctx.match || ''));
+    if (promo) return showPromo(ctx, promo[1]);
     if (ctx.match) return next(); // havola orqali: login_, q_, quiz_ (telegram-bot.ts)
     await answer(startOf)(ctx);
   });
@@ -313,6 +326,39 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
 
   bot.command('stop', async (ctx) => {
     if (!(await stopChatSolve(quizHost, uidOf(ctx)))) await say(ctx, { text: "Hozir boshlangan quiz yo'q." });
+  });
+
+  // ====================== PROMOKOD (v6/F9.1) ======================
+  async function askPromo(ctx: Context, text = 'Promokodni shu yerga yozing.') {
+    const id = await show(ctx, { text, reply_markup: new InlineKeyboard().text('Tariflar', 'view_plans').text('Bekor qilish', 's:start') });
+    promoAsked.set(ctx.chat!.id, id);
+  }
+  /** Kod nima berishi ko'rsatiladi, lekin sarflanmaydi. typed: odam kodni yozgan yoki havolani bosgan */
+  async function showPromo(ctx: Context, code: string, typed = true) {
+    const offer = countedOffer(uidOf(ctx), code, typed);
+    const question = promoAsked.get(ctx.chat!.id);
+    promoAsked.delete(ctx.chat!.id);
+    if (question && !ctx.callbackQuery) ctx.api.deleteMessage(ctx.chat!.id, question).catch(() => {});
+    if (offer.valid === false) return offer.reason === 'tries' ? void (await show(ctx, { text: offer.message })) : askPromo(ctx, `${offer.message}\n\nBoshqa kod bo'lsa, shu yerga yozing.`);
+    await show(ctx, offer.kind === 'days' ? promoDaysScreen(offer) : plansScreen(offer));
+  }
+  bot.command('promokod', async (ctx) => {
+    const code = promoFromText(String(ctx.match || ''));
+    return code ? showPromo(ctx, code) : askPromo(ctx);
+  });
+  // ask — kod so'raladi, see — chegirmali tariflar, use — bepul kun ochiladi
+  bot.callbackQuery(/^p:(ask|see|use)(?::([A-Z0-9_-]{3,32}))?$/, async (ctx) => {
+    const [, kind, code] = ctx.match as RegExpMatchArray;
+    if (kind !== 'use' || !code) {
+      await ack(ctx);
+      return kind === 'see' && code ? showPromo(ctx, code, false) : askPromo(ctx);
+    }
+    // Ikki marta bosilsa, "Ochildi" degan xabar xato bilan almashmaydi: sabab oynachada chiqadi
+    const offer = countedOffer(uidOf(ctx), code, false);
+    const done = offer.valid === false ? { success: false, message: offer.message } : redeemFreeDaysPromo(uidOf(ctx), code);
+    if (!done.success) return void (await ack(ctx, done.message));
+    await ack(ctx);
+    await show(ctx, { text: `<b>${escapeHtml(done.message)}</b>`, reply_markup: new InlineKeyboard().text('Hisobim', 'view_status') });
   });
 
   // To'lov bo'yicha murojaat: matni adminlarga boradi, 10 daqiqada bittadan ko'p emas
@@ -713,6 +759,7 @@ export function createBot(opts: BotOptions & { botInfo?: any }): Bot {
     const uid = uidOf(ctx);
     const text = ctx.message.text.trim();
     if (text.startsWith('/')) return next();
+    if (promoAsked.has(ctx.chat.id)) return showPromo(ctx, promoFromText(text));
     const s = getSession(uid);
 
     switch (s.state) {
